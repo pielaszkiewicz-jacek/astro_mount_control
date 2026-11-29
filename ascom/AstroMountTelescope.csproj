@@ -8,6 +8,20 @@
     <LangVersion>8.0</LangVersion>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Platforms>AnyCPU</Platforms>
+    <!--
+      The standalone installer lives in ascom/installer and is its own project.
+      Without this exclusion the driver's default **/*.cs glob would also pull in
+      installer/obj/*.AssemblyInfo.cs and
+      installer/obj/*/.NETFramework,Version=v4.8.AssemblyAttributes.cs, causing
+      error CS0579 "Duplicate ... attribute" as soon as the installer has been
+      built once.
+    -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);installer/**</DefaultItemExcludes>
+    <!-- SetupDialog uses System.Windows.Forms (only available when the
+         Windows Desktop reference assemblies are included). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- The telescope class is registered as a COM/ASCOM driver. -->
+    <ComVisible>true</ComVisible>
   </PropertyGroup>
 
   <!--
@@ -24,20 +38,15 @@
   -->
 
   <ItemGroup>
-    <PackageReference Include="ASCOM.Tools" Version="2.0.0" />
+    <!-- ASCOM Platform interface definitions (ITelescopeV3 and legacy
+         ASCOM.DeviceInterface enums).  ASCOM.Tools is not used by this driver. -->
+    <PackageReference Include="ASCOM.DeviceInterfaces" Version="7.1.2" />
     <PackageReference Include="Grpc.Core" Version="2.46.6" />
-    <PackageReference Include="Google.Protobuf" Version="3.21.12" />
-    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="AstroMountTelescope.cs" />
-    <Compile Include="ConversionHelper.cs" />
-    <Compile Include="GrpcClient.cs" />
-    <Compile Include="StateCache.cs" />
-    <Compile Include="SetupDialog.cs" />
-    <Compile Include="MountController.cs" />
-    <Compile Include="MountControllerGrpc.cs" />
+    <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+    <!-- System.Memory/Google.Protobuf/Grpc.Core reference Unsafe 4.0.4.1
+         (package 4.5.3).  Pinning 6.0.0 caused a FileNotFoundException in the
+         ASCOM host process, which has no binding redirects for our driver. -->
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="4.5.3" />
   </ItemGroup>
 
 </Project>

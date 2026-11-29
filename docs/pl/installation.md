@@ -1218,16 +1218,40 @@ cmake --build build -j$(nproc)
 Sterownik teleskopu ASCOM to projekt C# wymagający .NET SDK lub Mono:
 
 ```bash
-# Korzystając z .NET SDK
+# Skrypt budujący + paczka ZIP
+./scripts/build_ascom.sh
+
+# Instalator graficzny EXE z wbudowanym payloadem
+./scripts/build_ascom_installer.sh
+
+# albo ręcznie:
 cd ascom
 dotnet build -c Release
 cd ..
 ```
 
-Sterownik ASCOM musi być zarejestrowany przez COM (po zbudowaniu na Windows):
-```bash
-C:\Windows\Microsoft.NET\Framework\v4.0.30319\regasm.exe ascom\bin\Release\AstroMountTelescope.dll /codebase
+Wynik:
+
+- `ascom/bin/Release/net48/AstroMountTelescope.dll` z zależnościami,
+- `dist/AstroMountTelescope-Release.zip`,
+- `dist/AstroMountAscomSetup.exe` — graficzny instalator ASCOM (UAC, COM 32/64-bit, profil ASCOM, deinstalacja).
+
+W katalogu `ascom/bin/Release/net48/` znajdują się też skrypty `install_ascom.ps1` i `install_ascom.cmd`.
+
+Instalacja na Windows (jako administrator) wymaga skopiowania **całego katalogu**
+`ascom/bin/Release/net48` (np. do `C:\Program Files\AstroMount\`), rejestracji COM
+oraz wpisu w profilu ASCOM:
+```bat
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe /codebase "C:\Program Files\AstroMount\AstroMountTelescope.dll"
 ```
+```powershell
+$p = New-Object -ComObject ASCOM.Utilities.Profile
+$p.DeviceType = 'Telescope'
+$p.Register('AstroMount.Telescope', 'AstroMount Telescope Controller')
+```
+
+Pełna instrukcja (wymagania, obie bitności, konfiguracja, troubleshooting):
+[`docs/pl/integracja_indi_ascom.md`](integracja_indi_ascom.md#52-instalacja-i-rejestracja-windows-administrator).
 
 > **Uwaga:** w repozytorium nie ma osobnego sterownika rotatora ASCOM — derotacja jest dostępna przez `DerotatorService` na porcie 50051.
 

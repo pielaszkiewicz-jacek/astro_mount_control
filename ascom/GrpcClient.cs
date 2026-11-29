@@ -24,7 +24,7 @@ namespace AstroMount
         private bool _disposed;
 
         /// <summary>Connection state.</summary>
-        public bool IsConnected => _channel?.State == ConnectivityState.Ready;
+        public bool IsConnected => _channel?.State == ChannelState.Ready;
 
         /// <summary>Underlying gRPC channel (exposed for advanced scenarios).</summary>
         public Channel Channel => _channel;
@@ -225,6 +225,88 @@ namespace AstroMount
         }
 
         // ============================================
+        // Configuration / status management
+        // ============================================
+
+        public void SetBootstrapMode(BootstrapModeRequest request)
+        {
+            EnsureConnected();
+            _stub.SetBootstrapMode(request);
+        }
+
+        public AxisStatus GetAxisStatus()
+        {
+            EnsureConnected();
+            return _stub.GetAxisStatus(new Empty());
+        }
+
+        public void Home(MountHomingRequest request)
+        {
+            EnsureConnected();
+            _stub.Home(request);
+        }
+
+        public HALConfig GetHALConfig()
+        {
+            EnsureConnected();
+            return _stub.GetHALConfig(new Empty());
+        }
+
+        public void SetHALConfig(HALConfig config)
+        {
+            EnsureConnected();
+            _stub.SetHALConfig(new HALConfigRequest { Config = config });
+        }
+
+        public void EnableEncoders(EncoderConfig config)
+        {
+            EnsureConnected();
+            _stub.EnableEncoders(config);
+        }
+
+        public void DisableEncoders()
+        {
+            EnsureConnected();
+            _stub.DisableEncoders(new Empty());
+        }
+
+        public StateSaveResponse SaveState(StateSaveRequest request)
+        {
+            EnsureConnected();
+            return _stub.SaveState(request);
+        }
+
+        public void LoadState(StateLoadRequest request)
+        {
+            EnsureConnected();
+            _stub.LoadState(request);
+        }
+
+        public void StartGamepad()
+        {
+            EnsureConnected();
+            _stub.StartGamepad(new Empty());
+        }
+
+        public void StopGamepad()
+        {
+            EnsureConnected();
+            _stub.StopGamepad(new Empty());
+        }
+
+        public Lx200Status StartLx200()
+        {
+            EnsureConnected();
+            return _stub.StartLx200(new Empty());
+        }
+
+        public Lx200Status StopLx200()
+        {
+            EnsureConnected();
+            return _stub.StopLx200(new Empty());
+        }
+
+        // ============================================
         // Faza 2: Bootstrap calibration
         // ============================================
 
@@ -262,6 +344,40 @@ namespace AstroMount
         {
             EnsureConnected();
             _stub.ClearBootstrapMeasurements(new Empty());
+        }
+
+        // ============================================
+        // Auto-bootstrap / TPOINT management
+        // ============================================
+
+        public void RunAutomaticBootstrap(AutoBootstrapRequest request)
+        {
+            EnsureConnected();
+            _stub.RunAutomaticBootstrap(request);
+        }
+
+        public AutoBootstrapStatus GetAutoBootstrapStatus()
+        {
+            EnsureConnected();
+            return _stub.GetAutoBootstrapStatus(new Empty());
+        }
+
+        public TPointParameters GetTPointParameters()
+        {
+            EnsureConnected();
+            return _stub.GetTPointParameters(new Empty());
+        }
+
+        public void RunTPointCalibration()
+        {
+            EnsureConnected();
+            _stub.RunTPointCalibration(new Empty());
+        }
+
+        public void ClearTPointMeasurements()
+        {
+            EnsureConnected();
+            _stub.ClearTPointMeasurements(new Empty());
         }
 
         // ============================================
@@ -324,46 +440,6 @@ namespace AstroMount
         {
             EnsureConnected();
             _stub.SendGuiderCorrection(correction);
-        }
-
-        // ============================================
-        // Faza 5: Derotator / Field Rotation
-        // ============================================
-
-        /// <summary>
-        /// Enable or disable field rotation compensation.
-        /// </summary>
-        public void EnableFieldRotation(FieldRotationParams request)
-        {
-            EnsureConnected();
-            _stub.EnableFieldRotation(request);
-        }
-
-        /// <summary>
-        /// Control field rotation (position, rate, mode).
-        /// </summary>
-        public void ControlFieldRotation(FieldRotationControlRequest request)
-        {
-            EnsureConnected();
-            _stub.ControlFieldRotation(request);
-        }
-
-        /// <summary>
-        /// Get current derotator status.
-        /// </summary>
-        public DerotatorStatus GetDerotatorStatus()
-        {
-            EnsureConnected();
-            return _stub.GetDerotatorStatus(new Empty());
-        }
-
-        /// <summary>
-        /// Home the derotator (find zero position).
-        /// </summary>
-        public void HomeDerotator(DerotatorHomingRequest request)
-        {
-            EnsureConnected();
-            _stub.HomeDerotator(request);
         }
 
         // ============================================

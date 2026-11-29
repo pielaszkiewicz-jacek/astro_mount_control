@@ -306,7 +306,7 @@ Logi INFO/ERROR są widoczne zawsze; logi DEBUG tylko po włączeniu DEBUG.
 | **Goto (RA/Dec)** | `EQUATORIAL_EOD_COORD` | `SlewToCoordinates` |
 | **Goto (J2000)** | `EQUATORIAL_J2000` (RW) | `SlewToCoordinates` (po precesji J2000→JNow) |
 | **Goto (Alt/Az)** | `HORIZONTAL_COORD` | `SlewToHorizontal` |
-| **Sync** | `EQUATORIAL_EOD_COORD` | `AddBootstrapMeasurement` + `RunBootstrapCalibration` |
+| **Sync** | `EQUATORIAL_EOD_COORD` | `AddBootstrapMeasurement` + `RunBootstrapCalibration` (ignored while auto-bootstrap is active) |
 | **MoveNS / MoveWE** | `TELESCOPE_MOTION_NS/WE` | `ControlAxis` (velocity) / `StopAxis` |
 | **Abort** | `TELESCOPE_ABORT_MOTION` | `Stop` |
 | **Park / Unpark** | `TELESCOPE_PARK` | `Park` / `Unpark` |
@@ -315,6 +315,14 @@ Logi INFO/ERROR są widoczne zawsze; logi DEBUG tylko po włączeniu DEBUG.
 | **Śledzenie (tryb/tempo)** | `TELESCOPE_TRACK_MODE/RATE/STATE` | `TrackObject` (z `tracking_mode` i `custom_track_rate_*`) |
 | **Bootstrap** | `BOOTSTRAP_CALIBRATION` (RUN/CLEAR/STATUS) | `AddBootstrapMeasurement`, `RunBootstrapCalibration`, `GetBootstrapStatus` |
 | **Auto-bootstrap** | `AUTO_BOOTSTRAP` (RUN/STATUS) | `RunAutomaticBootstrap`, `GetAutoBootstrapStatus` |
+
+> **Uwaga (korekta przez INDI podczas auto-bootstrapu):** gdy sesja auto-bootstrapu
+> prowadzona przez Web UI jest aktywna, sterownik INDI wykrywa flagę
+> `ControllerState.auto_bootstrap_active` i **ignoruje** `Sync` oraz ręczne
+> `BOOTSTRAP_CALIBRATION` (zwraca sukces, ale nie dodaje pomiaru ani nie uruchamia
+> kalibracji). Wycentrowany montaż jest i tak zapisywany przez przycisk
+> **Potwierdź Pomiar** w Web UI, który odczytuje aktualną pozycję osi. Zapobiega
+> to dokładaniu zdublowanych pomiarów i kalibracji w połowie sesji.
 | **TPOINT status** | `TPOINT_STATUS` (read-only) | z `GetState().tpoint_params` |
 | **TPOINT kalibracja** | `TPOINT_CALIBRATION` (RUN/CLEAR/STATUS) | `AddTPointMeasurement`, `RunTPointCalibration`, `ClearTPointMeasurements`, `GetTPointParameters` |
 | **Enkodery** | `ENCODERS` (ENABLE/DISABLE) | `EnableEncoders` / `DisableEncoders` |
@@ -346,15 +354,48 @@ dotnet build -c Release
 msbuild AstroMountTelescope.csproj -p:Configuration=Release
 ```
 
-Efekt: `bin/Release/AstroMountTelescope.dll`.
+Efekt: `ascom/bin/Release/net48/AstroMountTelescope.dll` wraz z zależnościami
+(`Grpc.Core.dll`, `Google.Protobuf.dll`, `ASCOM.DeviceInterfaces.dll`, natywne
+`grpc_csharp_ext.*.dll`).
 
-### 5.2 Rejestracja (Windows, administrator)
+### 5.2 Instalacja i rejestracja (Windows, administrator)
 
-```bash
-regasm /codebase ascom/bin/Release/AstroMountTelescope.dll
-```
+**Wymagania na maszynie docelowej:** Windows 10/11, .NET Framework 4.8,
+ASCOM Platform 6.6+ oraz uruchomiony kontroler `astro_mount_controller`.
 
-Driver dostępny pod **ProgId `AstroMount.Telescope`** i nazwą **„AstroMount Telescope Controller”**.
+1. Skopiuj **cały katalog** `ascom/bin/Release/net48` na maszynę Windows, np. do
+   `C:\Program Files\AstroMount\`. Sterownik ładuje zależności z tego samego
+   katalogu, więc nie kopiuj tylko samego `AstroMountTelescope.dll`.
+2. Zarejestruj bibliotekę COM (wiersz poleceń **jako administrator**).
+   Dla klientów 64-bitowych (NINA 64-bit, SGP 64-bit):
+   ```bat
+   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe /codebase "C:\Program Files\AstroMount\AstroMountTelescope.dll"
+   ```
+   Dla klientów 32-bitowych użyj `Framework` zamiast `Framework64`:
+   ```bat
+   C:\Windows\Microsoft.NET\Framework\v4.0.30319\RegAsm.exe /codebase "C:\Program Files\AstroMount\AstroMountTelescope.dll"
+   ```
+   Można zarejestrować w obu widokach rejestru, jeśli używasz klientów 32- i
+   64-bitowych.
+3. Dodaj wpis do profilu ASCOM, aby sterownik pojawił się w chooserze. Najprościej
+   przez 32-bitowy PowerShell (ASCOM Platform 6 używa 32-bitowego profilu):
+   ```powershell
+   $p = New-Object -ComObject ASCOM.Utilities.Profile
+   $p.DeviceType = 'Telescope'
+   $p.Register('AstroMount.Telescope', 'AstroMount Telescope Controller')
+   ```
+   Równoważnie można utworzyć klucz rejestru (domyślna wartość = nazwa w chooserze):
+   ```powershell
+   $key = 'HKLM:\SOFTWARE\WOW6432Node\ASCOM\Telescope Drivers\AstroMount.Telescope'
+   New-Item -Path $key -Force | Out-Null
+   Set-Item -Path $key -Value 'AstroMount Telescope Controller'
+   ```
+4. Uruchom klienta ASCOM — na liście teleskopów wybierz
+   **„AstroMount Telescope Controller”** (ProgId `AstroMount.Telescope`), otwórz
+   **Setup**, ustaw host/port i kliknij **Test Connection**.
+
+> Jeśli port kontrolera jest filtrowany, zezwól na TCP `50051` w zaporze
+> Windows/na hoście kontrolera.
 
 ### 5.3 Konfiguracja przez UI (okno Setup)
 
@@ -430,9 +471,10 @@ Opcjonalne pola: `ssl=1` (lub `tls=1`) włącza TLS.
 - **Pozycja się nie odświeża:** sprawdź logi drivera (`LOG_ERROR` przy `pollController`); możliwy problem z dostępnością portu lub odrzuconym połączeniem.
 
 ### ASCOM
-- **`regasm` nie znaleziony:** użyj Developer Command Prompt dla Visual Studio, albo ścieżki `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\regasm.exe`.
-- **Driver nie pojawia się w chooserze:** sprawdź rejestrację COM i `ProgId AstroMount.Telescope`; `dotnet build -c Release` musi się udać (wymagane NuGet: ASCOM.Tools, Grpc.Core, Google.Protobuf).
-- **Test Connection nie przechodzi:** sprawdź host/port oraz czy kontroler gRPC nasłuchuje (gRPC `CheckHealth`).
+- **`regasm` nie znaleziony:** użyj Developer Command Prompt dla Visual Studio, albo pełnej ścieżki `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\regasm.exe` (64-bit) / `...\Framework\...` (32-bit).
+- **Driver nie pojawia się w chooserze:** sprawdź rejestrację COM (`HKCR\AstroMount.Telescope\CLSID`), wpis profilu `HKLM\SOFTWARE\WOW6432Node\ASCOM\Telescope Drivers\AstroMount.Telescope` oraz czy `dotnet build -c Release` się udał (wymagane NuGet: ASCOM.DeviceInterfaces, Grpc.Core, Google.Protobuf).
+- **`REGDB_E_CLASSNOTREG` przy tworzeniu obiektu:** niezgodna bitność — zarejestruj DLL regasm z tego samego zestawu (`Framework`/`Framework64`), co klient ASCOM.
+- **Test Connection nie przechodzi:** sprawdź host/port, TLS oraz czy kontroler gRPC nasłuchuje (gRPC `CheckHealth`).
 - **TLS:** `ssl=1` wymaga kontrolera skonfigurowanego z certyfikatami (`certs/`) i `ENABLE_SSL=true` w proxy/kontrolerze; domyślnie użyj `ssl=0`.
 - **Linux/Mono:** rejestracja COM niedostępna — użyj na Windows lub przez ASCOM Remote/Alpaca.
 

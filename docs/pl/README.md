@@ -64,14 +64,15 @@ flowchart TB
 2. [Architektura systemu](architecture.md) - Szczegółowy opis komponentów i przepływu danych
 3. [Dokumentacja API](api.md) - Pełna dokumentacja gRPC API z przykładami
 4. [Instalacja i konfiguracja](installation.md) - Przewodnik instalacji i konfiguracji systemu
-5. [Warstwa HAL](hal_layer.md) - Dokumentacja warstwy abstrakcji sprzętowej
-6. [Przykłady użycia](examples.md) - Praktyczne przykłady w C++ i Python
-7. [Baza obiektów astronomicznych](api.md#object-database-api) - Astronomiczna baza obiektów (SQLite + gRPC)
-8. [Interfejs Web](../../web/README.md) - Przeglądarkowy interfejs sterowania (HTTP/JSON proxy + SPA)
-9. [Konfiguracja CAN U2C - openSUSE](konfiguracja_can/konfiguracja_can_u2c_opensuse.md)
-10. [Konfiguracja CAN U2C - Ubuntu/Debian](konfiguracja_can/konfiguracja_can_u2c_ubuntu_debian.md)
-11. [Konfiguracja CAN U2C - Fedora/RHEL](konfiguracja_can/konfiguracja_can_u2c_fedora.md)
-12. [Konfiguracja CAN U2C - Arch Linux](konfiguracja_can/konfiguracja_can_u2c_arch.md)
+5. [Sterownik ASCOM — instalacja i konfiguracja](ascom_instalacja_konfiguracja.md) - Rejestracja COM, profil ASCOM, konfiguracja klienta
+6. [Warstwa HAL](hal_layer.md) - Dokumentacja warstwy abstrakcji sprzętowej
+7. [Przykłady użycia](examples.md) - Praktyczne przykłady w C++ i Python
+8. [Baza obiektów astronomicznych](api.md#object-database-api) - Astronomiczna baza obiektów (SQLite + gRPC)
+9. [Interfejs Web](../../web/README.md) - Przeglądarkowy interfejs sterowania (HTTP/JSON proxy + SPA)
+10. [Konfiguracja CAN U2C - openSUSE](konfiguracja_can/konfiguracja_can_u2c_opensuse.md)
+11. [Konfiguracja CAN U2C - Ubuntu/Debian](konfiguracja_can/konfiguracja_can_u2c_ubuntu_debian.md)
+12. [Konfiguracja CAN U2C - Fedora/RHEL](konfiguracja_can/konfiguracja_can_u2c_fedora.md)
+13. [Konfiguracja CAN U2C - Arch Linux](konfiguracja_can/konfiguracja_can_u2c_arch.md)
 
 ## Szybki start
 

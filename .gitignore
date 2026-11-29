@@ -2,6 +2,12 @@
 build/
 build_*/
 CMakeFiles/
+ascom/bin/
+ascom/obj/
+ascom/installer/bin/
+ascom/installer/obj/
+ascom/installer/Resources/driver_payload.zip
+dist/
 
 # Generated protobuf files
 *.pb.cc

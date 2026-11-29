@@ -137,8 +137,9 @@ namespace AstroMount
             // Dec stays the same
             double dec = decDegrees;
 
-            // Clamp Dec to valid range
-            dec = Math.Clamp(dec, -90.0, 90.0);
+            // Clamp Dec to valid range (Math.Clamp is unavailable on net48)
+            if (dec < -90.0) dec = -90.0;
+            else if (dec > 90.0) dec = 90.0;
 
             return (raHours, dec);
         }

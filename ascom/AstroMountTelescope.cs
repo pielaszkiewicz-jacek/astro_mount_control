@@ -1,8 +1,15 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
+using ASCOM.DeviceInterface;
 using Google.Protobuf.WellKnownTypes;
+using Microsoft.Win32;
 
 //
 // ASCOM Telescope Driver for AstroMountController
@@ -34,11 +41,12 @@ namespace AstroMount
     /// Connection string format: "host=192.168.1.100;port=50051"
     /// </summary>
     [
+        ComVisible(true),
         Guid("A1B2C3D4-E5F6-7890-ABCD-EF1234567890"),
         ClassInterface(ClassInterfaceType.None),
         ProgId("AstroMount.Telescope")
     ]
-    public class AstroMountTelescope : IDisposable
+    public class AstroMountTelescope : ITelescopeV3, IDisposable
     {
         // ============================================
         // Internal state
@@ -66,9 +74,88 @@ namespace AstroMount
         /// </summary>
         public AstroMountTelescope()
         {
-            _grpc = new GrpcClient(_host, _port);
+            LoadSettings();
+            _grpc = new GrpcClient(_host, _port, _useSsl);
             _cache = new StateCache(_grpc, pollIntervalMs: 1000);
             _conv = new ConversionHelper();
+        }
+
+        private const string SettingsRegistryPath = @"Software\AstroMount\ASCOM";
+
+        private void LoadSettings()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(SettingsRegistryPath))
+                {
+                    if (key == null) return;
+                    var host = key.GetValue("Host") as string;
+                    if (!string.IsNullOrWhiteSpace(host)) _host = host.Trim();
+                    var port = key.GetValue("Port");
+                    if (port is int p && p >= 1 && p <= 65535) _port = p;
+                    var ssl = key.GetValue("UseSsl");
+                    if (ssl is int s) _useSsl = s != 0;
+                }
+            }
+            catch
+            {
+                // Fall back to defaults when the registry is unavailable.
+            }
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(SettingsRegistryPath))
+                {
+                    if (key == null) return;
+                    key.SetValue("Host", _host ?? string.Empty, RegistryValueKind.String);
+                    key.SetValue("Port", _port, RegistryValueKind.DWord);
+                    key.SetValue("UseSsl", _useSsl ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch
+            {
+                // Configuration is still applied for this process.
+            }
+        }
+
+        /// <summary>
+        /// COM/ASCOM hosts (Device Hub, NINA, ASCOM Diagnostics) do not always
+        /// probe the driver directory for private dependencies.  Resolve
+        /// Grpc.Core, Google.Protobuf, System.Memory and
+        /// System.Runtime.CompilerServices.Unsafe from our own folder.
+        /// </summary>
+        static AstroMountTelescope()
+        {
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveDriverDependency;
+        }
+
+        private static Assembly ResolveDriverDependency(object sender, ResolveEventArgs args)
+        {
+            try
+            {
+                var requested = new AssemblyName(args.Name);
+                if (string.IsNullOrEmpty(requested.Name))
+                    return null;
+
+                string driverDir = Path.GetDirectoryName(
+                    typeof(AstroMountTelescope).Assembly.Location);
+                if (string.IsNullOrEmpty(driverDir))
+                    return null;
+
+                string candidate = Path.Combine(driverDir, requested.Name + ".dll");
+                if (File.Exists(candidate))
+                {
+                    return Assembly.LoadFrom(candidate);
+                }
+            }
+            catch
+            {
+                // Fall back to the host's default assembly resolution.
+            }
+            return null;
         }
 
         /// <summary>
@@ -88,6 +175,7 @@ namespace AstroMount
             set
             {
                 ApplyConnectionString(value);
+                SaveSettings();
                 RecreateClient();
             }
         }
@@ -111,9 +199,18 @@ namespace AstroMount
                     _host = dialog.Host;
                     _port = dialog.Port;
                     _useSsl = dialog.UseSsl;
+                    SaveSettings();
                     RecreateClient();
                 }
             }
+        }
+
+        /// <summary>
+        /// ASCOM standard setup entry point (ITelescopeV3.SetupDialog).
+        /// </summary>
+        public void SetupDialog()
+        {
+            ActionSetup();
         }
 
         /// <summary>
@@ -334,6 +431,13 @@ namespace AstroMount
                 if (state.PierSide < 0) return PierSide.pierWest;
                 return PierSide.pierUnknown;
             }
+            set
+            {
+                // The controller determines the pier side from the mount model;
+                // clients cannot command it.
+                if (value != SideOfPier)
+                    throw new NotSupportedException("Setting SideOfPier is not supported");
+            }
         }
 
         // ============================================
@@ -482,7 +586,7 @@ namespace AstroMount
         /// <summary>
         /// Send a guide pulse to the mount.
         /// </summary>
-        public void PulseGuide(GuideDirection direction, int durationMs)
+        public void PulseGuide(GuideDirections direction, int durationMs)
         {
             EnsureConnected();
 
@@ -497,16 +601,16 @@ namespace AstroMount
 
             switch (direction)
             {
-                case GuideDirection.guideNorth:
+                case GuideDirections.guideNorth:
                     decCorrection = correctionArcsec;
                     break;
-                case GuideDirection.guideSouth:
+                case GuideDirections.guideSouth:
                     decCorrection = -correctionArcsec;
                     break;
-                case GuideDirection.guideEast:
+                case GuideDirections.guideEast:
                     raCorrection = correctionArcsec;
                     break;
-                case GuideDirection.guideWest:
+                case GuideDirections.guideWest:
                     raCorrection = -correctionArcsec;
                     break;
             }
@@ -574,11 +678,38 @@ namespace AstroMount
         // ============================================
 
         /// <summary>
-        /// Supported actions — Faza 3: tpoint_status, temperature, pressure, humidity.
+        /// Supported custom actions.  These mirror the management properties
+        /// exposed by the INDI driver (configuration, calibration, homing,
+        /// gamepad/LX200, encoder and controller-state control).
         /// </summary>
-        public string[] SupportedActions => new[]
+        public ArrayList SupportedActions => new ArrayList
         {
+            "config_get",
+            "config_set",
+            "status_get",
+            "axis_status",
+            "hal_config_get",
+            "bootstrap_status",
+            "bootstrap_run",
+            "bootstrap_clear",
+            "bootstrap_mode",
             "tpoint_status",
+            "tpoint_run",
+            "tpoint_clear",
+            "gamepad_start",
+            "gamepad_stop",
+            "lx200_start",
+            "lx200_stop",
+            "encoders_enable",
+            "encoders_disable",
+            "home",
+            "emergency_stop",
+            "clear_errors",
+            "stop",
+            "park",
+            "unpark",
+            "save_state",
+            "load_state",
             "temperature",
             "pressure",
             "humidity",
@@ -588,76 +719,359 @@ namespace AstroMount
             "derotator_status"
         };
 
+        internal static Dictionary<string, string> ParseKeyValues(string text)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(text))
+                return result;
+
+            foreach (var part in text.Split(new[] { '\n', '\r', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = part.Trim();
+                if (line.Length == 0 || line.StartsWith("#"))
+                    continue;
+
+                int eq = line.IndexOf('=');
+                if (eq <= 0)
+                    continue;
+
+                result[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+            }
+            return result;
+        }
+
+        private static bool ParseBool(string value, bool fallback = false)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return fallback;
+
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "1": case "true": case "yes": case "on": return true;
+                case "0": case "false": case "no": case "off": return false;
+                default: return fallback;
+            }
+        }
+
+        private static double ParseDouble(string value, double fallback)
+        {
+            return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed : fallback;
+        }
+
+        private string FormatConfig(Configuration config)
+        {
+            var sb = new StringBuilder(FormatControllerConfig(config));
+            sb.AppendLine("driver_host=" + _host);
+            sb.AppendLine("driver_port=" + _port);
+            sb.AppendLine("driver_tls=" + _useSsl);
+            return sb.ToString();
+        }
+
+        internal static string FormatControllerConfig(Configuration config)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("latitude=" + config.Latitude.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("longitude=" + config.Longitude.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("altitude=" + config.Altitude.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("mount_type=" + config.MountType);
+            sb.AppendLine("tracking_mode=" + config.TrackingMode);
+            sb.AppendLine("max_slew_rate=" + config.MaxSlewRate.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("max_tracking_rate=" + config.MaxTrackingRate.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("slew_acceleration=" + config.SlewAcceleration.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("tracking_acceleration=" + config.TrackingAcceleration.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("auto_track_after_slew=" + config.AutoTrackAfterSlew);
+            sb.AppendLine("auto_track_after_calibration=" + config.AutoTrackAfterCalibration);
+            sb.AppendLine("auto_track_after_goto=" + config.AutoTrackAfterGoto);
+            sb.AppendLine("meridian_flip_enabled=" + config.MeridianFlipEnabled);
+            sb.AppendLine("soft_limits_enabled=" + config.SoftLimitsEnabled);
+            sb.AppendLine("enable_refraction_correction=" + config.EnableRefractionCorrection);
+            sb.AppendLine("enable_guider=" + config.EnableGuider);
+            sb.AppendLine("guider_max_correction=" + config.GuiderMaxCorrection.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("guider_aggression=" + config.GuiderAggression.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("use_encoders=" + config.UseEncoders);
+            sb.AppendLine("encoders_absolute=" + config.EncodersAbsolute);
+            sb.AppendLine("encoder_resolution=" + config.EncoderResolutionConfig.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("grpc_address=" + config.GrpcAddress);
+            sb.AppendLine("grpc_port=" + config.GrpcPort);
+            sb.AppendLine("network_max_connections=" + config.NetworkMaxConnections);
+            sb.AppendLine("network_enable_ssl=" + config.NetworkEnableSsl);
+            sb.AppendLine("log_level=" + config.LogLevel);
+            sb.AppendLine("log_console_output=" + config.LogConsoleOutput);
+            return sb.ToString();
+        }
+
+        internal static void ApplyConfig(Configuration config, Dictionary<string, string> values)
+        {
+            foreach (var pair in values)
+            {
+                switch (pair.Key.ToLowerInvariant())
+                {
+                    case "latitude": config.Latitude = ParseDouble(pair.Value, config.Latitude); break;
+                    case "longitude": config.Longitude = ParseDouble(pair.Value, config.Longitude); break;
+                    case "altitude": config.Altitude = ParseDouble(pair.Value, config.Altitude); break;
+                    case "max_slew_rate": config.MaxSlewRate = ParseDouble(pair.Value, config.MaxSlewRate); break;
+                    case "max_tracking_rate": config.MaxTrackingRate = ParseDouble(pair.Value, config.MaxTrackingRate); break;
+                    case "slew_acceleration": config.SlewAcceleration = ParseDouble(pair.Value, config.SlewAcceleration); break;
+                    case "tracking_acceleration": config.TrackingAcceleration = ParseDouble(pair.Value, config.TrackingAcceleration); break;
+                    case "guider_max_correction": config.GuiderMaxCorrection = ParseDouble(pair.Value, config.GuiderMaxCorrection); break;
+                    case "guider_aggression": config.GuiderAggression = ParseDouble(pair.Value, config.GuiderAggression); break;
+                    case "encoder_resolution": config.EncoderResolutionConfig = ParseDouble(pair.Value, config.EncoderResolutionConfig); break;
+                    case "auto_track_after_slew": config.AutoTrackAfterSlew = ParseBool(pair.Value, config.AutoTrackAfterSlew); break;
+                    case "auto_track_after_calibration": config.AutoTrackAfterCalibration = ParseBool(pair.Value, config.AutoTrackAfterCalibration); break;
+                    case "auto_track_after_goto": config.AutoTrackAfterGoto = ParseBool(pair.Value, config.AutoTrackAfterGoto); break;
+                    case "meridian_flip_enabled": config.MeridianFlipEnabled = ParseBool(pair.Value, config.MeridianFlipEnabled); break;
+                    case "soft_limits_enabled": config.SoftLimitsEnabled = ParseBool(pair.Value, config.SoftLimitsEnabled); break;
+                    case "enable_refraction_correction": config.EnableRefractionCorrection = ParseBool(pair.Value, config.EnableRefractionCorrection); break;
+                    case "enable_guider": config.EnableGuider = ParseBool(pair.Value, config.EnableGuider); break;
+                    case "use_encoders": config.UseEncoders = ParseBool(pair.Value, config.UseEncoders); break;
+                    case "encoders_absolute": config.EncodersAbsolute = ParseBool(pair.Value, config.EncodersAbsolute); break;
+                    case "network_enable_ssl": config.NetworkEnableSsl = ParseBool(pair.Value, config.NetworkEnableSsl); break;
+                    case "log_console_output": config.LogConsoleOutput = ParseBool(pair.Value, config.LogConsoleOutput); break;
+                    case "grpc_address": config.GrpcAddress = pair.Value; break;
+                    case "grpc_port": config.GrpcPort = (int)ParseDouble(pair.Value, config.GrpcPort); break;
+                    case "network_max_connections": config.NetworkMaxConnections = (int)ParseDouble(pair.Value, config.NetworkMaxConnections); break;
+                    case "log_level": config.LogLevel = pair.Value; break;
+                    case "tracking_mode": config.TrackingMode = pair.Value; break;
+                    case "mount_type":
+                    {
+                        var mt = pair.Value.Trim().ToLowerInvariant();
+                        config.MountType = mt == "alt_az" || mt == "altaz" ? MountType.AltAz
+                            : mt == "casual" ? MountType.Casual
+                            : MountType.Equatorial;
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static string FormatState(ControllerState state)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("status=" + state.Status);
+            sb.AppendLine("ra=" + state.CurrentRa.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("dec=" + state.CurrentDec.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("telescope_axis1=" + state.TelescopeAxis1.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("telescope_axis2=" + state.TelescopeAxis2.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("pier_side=" + state.PierSide);
+            sb.AppendLine("tracking_rate_ra=" + state.TrackingRateRa.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("tracking_rate_dec=" + state.TrackingRateDec.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("temperature=" + state.Temperature.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("pressure=" + state.Pressure.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("humidity=" + state.Humidity.ToString("R", CultureInfo.InvariantCulture));
+            sb.AppendLine("guider_active=" + state.GuiderActive);
+            sb.AppendLine("tpoint_calibrated=" + (state.TpointParams?.Calibrated ?? false));
+            sb.AppendLine("bootstrap_calibrated=" + (state.BootstrapStatus?.Calibrated ?? false));
+            return sb.ToString();
+        }
+
+        private BootstrapMode ParseBootstrapMode(string value)
+        {
+            switch ((value ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "manual": return BootstrapMode.BootstrapManual;
+                case "hybrid": return BootstrapMode.BootstrapHybrid;
+                case "automatic": case "auto": return BootstrapMode.BootstrapAutomatic;
+                default: throw new ArgumentException("bootstrap_mode must be manual, hybrid or automatic");
+            }
+        }
+
         /// <summary>
-        /// Execute an action string.
-        /// Supported: tpoint_status, temperature, pressure, humidity, tracking_rate_ra/dec, guider_status, derotator_status.
+        /// Execute a custom action.  Parameters use the form key=value;key=value
+        /// (newlines are also accepted).  Configuration keys match config_get.
         /// </summary>
         public string Action(string actionName, string actionParameters)
         {
-            switch (actionName.ToLowerInvariant())
+            var name = (actionName ?? string.Empty).Trim().ToLowerInvariant();
+            var args = ParseKeyValues(actionParameters);
+
+            try
             {
-                case "tpoint_status":
+                switch (name)
                 {
-                    var state = _cache.GetState();
-                    var tpoint = state?.TpointParams;
-                    if (tpoint == null)
-                        return "TPOINT: no data available";
-                    return $"TPOINT: calibrated={tpoint.Calibrated}, chi2={tpoint.ChiSquared:F6}, " +
-                           $"coefficients={string.Join(",", tpoint.Coefficients)}";
-                }
+                    case "config_get":
+                        return FormatConfig(_grpc.GetConfiguration());
 
-                case "temperature":
-                {
-                    var state = _cache.GetState();
-                    return (state?.Temperature ?? 0).ToString("F2");
-                }
-
-                case "pressure":
-                {
-                    var state = _cache.GetState();
-                    return (state?.Pressure ?? 0).ToString("F2");
-                }
-
-                case "humidity":
-                {
-                    var state = _cache.GetState();
-                    return (state?.Humidity ?? 0).ToString("F2");
-                }
-
-                case "tracking_rate_ra":
-                {
-                    var state = _cache.GetState();
-                    return (state?.TrackingRateRa ?? 0).ToString("F6");
-                }
-
-                case "tracking_rate_dec":
-                {
-                    var state = _cache.GetState();
-                    return (state?.TrackingRateDec ?? 0).ToString("F6");
-                }
-
-                case "guider_status":
-                {
-                    var state = _cache.GetState();
-                    return $"active={state?.GuiderActive ?? false}";
-                }
-
-                case "derotator_status":
-                {
-                    try
+                    case "config_set":
                     {
-                        var status = _grpc.GetDerotatorStatus();
-                        return $"enabled={status.Enabled}, moving={status.Moving}, homed={status.Homed}, " +
-                               $"angle={status.CurrentAngle:F2}, rate={status.RotationRate:F6}";
+                        var config = _grpc.GetConfiguration();
+                        ApplyConfig(config, args);
+                        _grpc.UpdateConfiguration(config);
+                        return "OK";
                     }
-                    catch
+
+                    case "status_get":
+                        return FormatState(_grpc.GetState());
+
+                    case "axis_status":
                     {
+                        var axis = _grpc.GetAxisStatus();
+                        return $"position={axis.CurrentPosition:R};velocity={axis.CurrentVelocity:R};" +
+                               $"target_position={axis.TargetPosition:R};target_velocity={axis.TargetVelocity:R};" +
+                               $"moving={axis.Moving};target_reached={axis.TargetReached}";
+                    }
+
+                    case "hal_config_get":
+                        return _grpc.GetHALConfig().ToString();
+
+                    case "bootstrap_status":
+                    {
+                        var bs = _grpc.GetBootstrapStatus();
+                        return $"calibrated={bs.Calibrated};measurements={bs.MeasurementCount};" +
+                               $"state={bs.State};message={bs.StateMessage};" +
+                               $"alignment_error_arcsec={bs.CurrentAlignmentErrorArcsec:R}";
+                    }
+
+                    case "bootstrap_run":
+                    {
+                        var result = _grpc.RunBootstrapCalibration();
+                        return $"success={result.Success};measurements={result.MeasurementCount};" +
+                               $"alignment_error_arcsec={result.AlignmentErrorArcsec:R};" +
+                               $"rms_arcsec={result.ResidualRmsArcsec:R};message={result.ErrorMessage}";
+                    }
+
+                    case "bootstrap_clear":
+                        _grpc.ClearBootstrapMeasurements();
+                        return "OK";
+
+                    case "bootstrap_mode":
+                    {
+                        var modeValue = args.TryGetValue("mode", out var m) ? m :
+                            (args.TryGetValue("bootstrap_mode", out var bm) ? bm : string.Empty);
+                        var mode = ParseBootstrapMode(modeValue);
+                        _grpc.SetBootstrapMode(new BootstrapModeRequest { Mode = mode });
+                        return "OK";
+                    }
+
+                    case "tpoint_status":
+                    {
+                        var tp = _grpc.GetTPointParameters();
+                        return $"calibrated={tp.Calibrated};chi_squared={tp.ChiSquared:R};" +
+                               $"coefficients={string.Join(",", tp.Coefficients)}";
+                    }
+
+                    case "tpoint_run":
+                        _grpc.RunTPointCalibration();
+                        return "OK";
+
+                    case "tpoint_clear":
+                        _grpc.ClearTPointMeasurements();
+                        return "OK";
+
+                    // Auto-bootstrap (slew/measure orchestration) lives in the
+                    // Web proxy; the C++ RPC only validates preconditions, so it
+                    // is intentionally not exposed here.  Use the Web UI for
+                    // automatic bootstrap.
+
+                    case "gamepad_start":
+                        _grpc.StartGamepad();
+                        return "OK";
+
+                    case "gamepad_stop":
+                        _grpc.StopGamepad();
+                        return "OK";
+
+                    case "lx200_start":
+                    {
+                        var lx = _grpc.StartLx200();
+                        return $"running={lx.Running};port={lx.Port};baud={lx.BaudRate}";
+                    }
+
+                    case "lx200_stop":
+                    {
+                        var lx = _grpc.StopLx200();
+                        return $"running={lx.Running};port={lx.Port};baud={lx.BaudRate}";
+                    }
+
+                    case "encoders_enable":
+                    {
+                        var config = _grpc.GetConfiguration();
+                        _grpc.EnableEncoders(new EncoderConfig
+                        {
+                            Type = config.EncodersAbsolute
+                                ? EncoderConfig.Types.EncoderType.Absolute
+                                : EncoderConfig.Types.EncoderType.Incremental,
+                            Resolution = config.EncoderResolutionConfig,
+                            UseFeedback = true
+                        });
+                        return "OK";
+                    }
+
+                    case "encoders_disable":
+                        _grpc.DisableEncoders();
+                        return "OK";
+
+                    case "home":
+                    {
+                        var state = _grpc.GetState();
+                        _grpc.Home(new MountHomingRequest
+                        {
+                            Axis1 = state.TelescopeAxis1,
+                            Axis2 = state.TelescopeAxis2
+                        });
+                        return $"OK;axis1={state.TelescopeAxis1:R};axis2={state.TelescopeAxis2:R}";
+                    }
+
+                    case "emergency_stop":
+                        _grpc.EmergencyStop(new EmergencyStopRequest { AxisId = -1, ResetAfter = false });
+                        return "OK";
+
+                    case "clear_errors":
+                        _grpc.ClearErrors();
+                        return "OK";
+
+                    case "stop":
+                        _grpc.Stop();
+                        return "OK";
+
+                    case "park":
+                        _grpc.Park();
+                        return "OK";
+
+                    case "unpark":
+                        _grpc.Unpark();
+                        return "OK";
+
+                    case "save_state":
+                    {
+                        var response = _grpc.SaveState(new StateSaveRequest { IncludeMeasurements = true });
+                        return $"OK;file={response.FilePath};size={response.FileSize}";
+                    }
+
+                    case "load_state":
+                        _grpc.LoadState(new StateLoadRequest());
+                        return "OK";
+
+                    case "temperature":
+                        return (_grpc.GetState().Temperature).ToString("F2", CultureInfo.InvariantCulture);
+
+                    case "pressure":
+                        return (_grpc.GetState().Pressure).ToString("F2", CultureInfo.InvariantCulture);
+
+                    case "humidity":
+                        return (_grpc.GetState().Humidity).ToString("F2", CultureInfo.InvariantCulture);
+
+                    case "tracking_rate_ra":
+                        return (_grpc.GetState().TrackingRateRa).ToString("F6", CultureInfo.InvariantCulture);
+
+                    case "tracking_rate_dec":
+                        return (_grpc.GetState().TrackingRateDec).ToString("F6", CultureInfo.InvariantCulture);
+
+                    case "guider_status":
+                        return $"active={_grpc.GetState().GuiderActive}";
+
+                    case "derotator_status":
+                        // The derotator is a separate gRPC service; this driver
+                        // does not create a derotator stub yet.
                         return "derotator: not available";
-                    }
-                }
 
-                default:
-                    throw new NotSupportedException($"Action '{actionName}' is not supported.");
+                    default:
+                        throw new NotSupportedException($"Action '{actionName}' is not supported.");
+                }
+            }
+            catch (Exception ex)
+            {
+                return "ERROR: " + ex.Message;
             }
         }
 
@@ -667,18 +1081,22 @@ namespace AstroMount
         public ArrayList SupportedRates => null;
 
         /// <summary>
-        /// Not implemented (returns 0).
+        /// Sidereal tracking rate (the controller tracks at sidereal rate).
         /// </summary>
-        public double TrackingRate
+        public DriveRates TrackingRate
         {
-            get => 0.015; // sidereal rate in arcsec/sec (approx)
-            set { /* TODO: Faza 3 — custom tracking rate */ }
+            get => DriveRates.driveSidereal;
+            set
+            {
+                if (value != DriveRates.driveSidereal)
+                    throw new NotSupportedException("Only sidereal tracking is supported");
+            }
         }
 
         /// <summary>
-        /// Not implemented (returns Sidereal).
+        /// Not implemented (returns null).
         /// </summary>
-        public TrackingRates TrackingRates => TrackingRates.TrackingRateSidereal;
+        public ITrackingRates TrackingRates => null;
 
         /// <summary>
         /// Not implemented.
@@ -691,9 +1109,13 @@ namespace AstroMount
         public bool CanMoveAxis(TelescopeAxes axis) => Connected;
 
         /// <summary>
-        /// Not implemented (returns false).
+        /// Not implemented (returns false, setter ignored).
         /// </summary>
-        public bool DoesRefraction => false;
+        public bool DoesRefraction
+        {
+            get => false;
+            set { /* refraction correction is handled by the controller */ }
+        }
 
         /// <summary>
         /// Not implemented (returns false).
@@ -768,12 +1190,12 @@ namespace AstroMount
         /// <summary>
         /// Not implemented (moved to PulseGuide).
         /// </summary>
-        public bool GuideRateDeclination { get => 0.5; set { } }
+        public double GuideRateDeclination { get => 0.5; set { } }
 
         /// <summary>
         /// Not implemented (moved to PulseGuide).
         /// </summary>
-        public bool GuideRateRightAscension { get => 0.5; set { } }
+        public double GuideRateRightAscension { get => 0.5; set { } }
 
         /// <summary>
         /// Not implemented.
@@ -825,7 +1247,7 @@ namespace AstroMount
         /// <summary>
         /// Not implemented.
         /// </summary>
-        public bool ApertureDiameter => 0;
+        public double ApertureDiameter => 0;
 
         /// <summary>
         /// Not implemented.
@@ -840,7 +1262,7 @@ namespace AstroMount
         /// <summary>
         /// Not implemented.
         /// </summary>
-        public double EquatorialSystem => 0; // J2000 = 0
+        public EquatorialCoordinateType EquatorialSystem => EquatorialCoordinateType.equJ2000;
 
         /// <summary>
         /// Not implemented.
@@ -869,7 +1291,7 @@ namespace AstroMount
                     axisId = 2;
                     break;
                 default:
-                    throw new InvalidValueException($"Unknown axis: {axis}");
+                    throw new ArgumentOutOfRangeException(nameof(axis), axis, "Unknown axis");
             }
 
             if (rate == 0.0)
@@ -883,7 +1305,7 @@ namespace AstroMount
                 _grpc.ControlAxis(new AxisControlRequest
                 {
                     AxisId = axisId,
-                    Mode = AxisControlRequest.Types.AxisControlMode.VelocityControl,
+                    Mode = AxisControlMode.VelocityControl,
                     TargetVelocity = rate,
                     Relative = false
                 });
@@ -952,6 +1374,69 @@ namespace AstroMount
         public void SyncToTarget()
         {
             SyncToCoordinates(_targetRa, _targetDec);
+        }
+
+        // ============================================
+        // ITelescopeV3 members required for COM/ASCOM clients
+        // ============================================
+
+        /// <summary>Alignment mode reported to ASCOM.</summary>
+        public AlignmentModes AlignmentMode =>
+            _mountType == MountType.AltAz ? AlignmentModes.algAltAz : AlignmentModes.algGermanPolar;
+
+        /// <summary>Alt/Az slewing is supported.</summary>
+        public bool CanSlewAltAz => true;
+
+        /// <summary>Asynchronous Alt/Az slewing is supported.</summary>
+        public bool CanSlewAltAzAsync => true;
+
+        /// <summary>Alt/Az Sync is not implemented.</summary>
+        public bool CanSyncAltAz => false;
+
+        /// <summary>Pulse guide state is not tracked; a guide pulse is fire-and-forget.</summary>
+        public bool IsPulseGuiding => false;
+
+        /// <summary>Approximate local sidereal time in hours.</summary>
+        public double SiderealTime => ApproximateLst();
+
+        /// <summary>Configurable settle time (not used by the controller).</summary>
+        public short SlewSettleTime { get; set; }
+
+        /// <summary>UTC date/time as reported by the driver.</summary>
+        public DateTime UTCDate
+        {
+            get => DateTime.UtcNow;
+            set { /* the controller uses the host system clock */ }
+        }
+
+        /// <summary>
+        /// Destination pier side for a target. The controller decides the
+        /// actual flip, so report the current side.
+        /// </summary>
+        public PierSide DestinationSideOfPier(double rightAscension, double declination) => SideOfPier;
+
+        /// <summary>Alt/Az Sync is not implemented.</summary>
+        public void SyncToAltAz(double altitude, double azimuth)
+        {
+            throw new NotSupportedException("SyncToAltAz is not supported");
+        }
+
+        /// <summary>Raw command passthrough is not supported.</summary>
+        public void CommandBlind(string command, bool raw)
+        {
+            throw new NotSupportedException("CommandBlind is not supported");
+        }
+
+        /// <summary>Raw command passthrough is not supported.</summary>
+        public bool CommandBool(string command, bool raw)
+        {
+            throw new NotSupportedException("CommandBool is not supported");
+        }
+
+        /// <summary>Raw command passthrough is not supported.</summary>
+        public string CommandString(string command, bool raw)
+        {
+            throw new NotSupportedException("CommandString is not supported");
         }
 
         /// <summary>
