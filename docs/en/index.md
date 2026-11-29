@@ -867,7 +867,7 @@ All guards transition to `ERROR` with a descriptive message; recovery via [`clea
 ### Integration Tests
 ```bash
 # Start the controller
-./build/src/astro-mount-controller config/mount/default.json
+./build/bin/astro_mount_controller config/mount/default.json
 
 # Test gRPC communication
 grpc_cli call localhost:50051 GetState ""

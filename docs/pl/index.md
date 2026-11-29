@@ -806,7 +806,7 @@ Wszyscy strażnicy przechodzą do stanu `ERROR` z opisowym komunikatem; odzyskiw
 ### Testy integracyjne
 ```bash
 # Uruchom kontroler
-./build/src/astro-mount-controller config/mount/default.json
+./build/bin/astro_mount_controller config/mount/default.json
 
 # Test komunikacji gRPC
 grpc_cli call localhost:50051 GetState ""

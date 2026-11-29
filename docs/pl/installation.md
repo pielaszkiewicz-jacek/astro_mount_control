@@ -69,6 +69,49 @@ flowchart TD
 
 ---
 
+## Szybka budowa z presetami CMake (Linux)
+
+Repozytorium zawiera [`CMakePresets.json`](../../CMakePresets.json) z trzema presetami
+konfiguracji — `release`, `debug` i `relwithdebinfo` — oraz odpowiadającymi im
+presetami budowania i testów:
+
+```bash
+# Konfiguracja (tworzy build/, build-debug/ lub build-relwithdebinfo/)
+cmake --preset release
+
+# Budowanie
+cmake --build --preset release
+
+# Testy
+ctest --preset release -V
+```
+
+| Preset | Katalog budowania | `CMAKE_BUILD_TYPE` |
+|--------|-------------------|--------------------|
+| `release` | `build/` | `Release` |
+| `debug` | `build-debug/` | `Debug` |
+| `relwithdebinfo` | `build-relwithdebinfo/` | `RelWithDebInfo` |
+
+Binarki trafiają do `<katalog-budowania>/bin/`. Presety wymagają CMake ≥ 3.25.
+
+## openSUSE: automatyczne przygotowanie zależności
+
+[`scripts/setup_opensuse.sh`](../../scripts/setup_opensuse.sh) instaluje kompletny
+zestaw narzędzi i bibliotek wymaganych przez `CMakeLists.txt` na openSUSE
+Leap/Tumbleweed:
+
+```bash
+sudo ./scripts/setup_opensuse.sh          # pełna instalacja (z Node.js dla Web UI)
+sudo ./scripts/setup_opensuse.sh --no-web # pomiń Node.js/npm
+```
+
+Skrypt odświeża `zypper`, instaluje gRPC/protobuf, nlohmann-json, Eigen3,
+SQLite3, libcurl, OpenSSL, uuid, spdlog/fmt, GTest, INDI (`indi-devel`) oraz
+`canutils`, tworzy `/var/log/astro-mount` i weryfikuje narzędzia przez
+`pkg-config`. W razie potrzeby sam podnosi uprawnienia przez `sudo`.
+
+---
+
 ## Budowanie na Windows przez WSL2
 
 Projekt można budować i uruchamiać na Windows używając **WSL2** (Windows Subsystem for Linux). Jest to zalecany sposób na Windows, ponieważ zapewnia pełne środowisko Linux dla kompilacji C++.
@@ -113,7 +156,7 @@ chmod +x scripts/build_wsl.sh
 
 Następnie otwórz `http://localhost:8080` w przeglądarce Windows.
 
-> **Więcej szczegółów**: [docs/en/wsl_build_guide.md](wsl_build_guide.md) (angielski)
+> **Więcej szczegółów**: [docs/en/wsl_build_guide.md](../en/wsl_build_guide.md) (angielski)
 
 ---
 
@@ -1064,13 +1107,13 @@ iface can0 inet manual
 
 ```bash
 # Uruchomienie z domyślną konfiguracją
-./build/src/astro-mount-controller
+./build/bin/astro_mount_controller
 
 # Uruchomienie z własną konfiguracją
-./build/src/astro-mount-controller config/mount/my-config.json
+./build/bin/astro_mount_controller config/mount/my-config.json
 
 # Uruchomienie w tle
-nohup ./build/src/astro-mount-controller > mount.log 2>&1 &
+nohup ./build/bin/astro_mount_controller > mount.log 2>&1 &
 ```
 
 ### Jako usługa systemd

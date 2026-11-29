@@ -196,10 +196,10 @@ Utwórz plik [`config_simulated.json`](../../config/mount/default.json):
 
 ```bash
 # Z plikiem konfiguracyjnym
-./build/bin/astro-mount-controller ./config_simulated.json
+./build/bin/astro_mount_controller ./config_simulated.json
 
 # Lub bez pliku (użyje domyślnych parametrów z symulacją)
-./build/bin/astro-mount-controller
+./build/bin/astro_mount_controller
 ```
 
 Oczekiwany wynik:
@@ -366,7 +366,7 @@ Utwórz plik [`config_canopen.json`](../../config/mount/default.json):
 candump can0 &
 
 # 2. Uruchomienie kontrolera
-sudo ./build/bin/astro-mount-controller ./config_canopen.json
+sudo ./build/bin/astro_mount_controller ./config_canopen.json
 
 # 3. Oczekiwany przebieg inicjalizacji:
 # [INFO] Astronomical Mount Controller v1.0.0
@@ -705,7 +705,7 @@ cansend can0 601#40 41 60 00 00 00 00 00
 #   meridian_flip_enabled: false
 #   soft_limits_enabled: true
 
-sudo ./build/bin/astro-mount-controller ./config_first_run.json
+sudo ./build/bin/astro_mount_controller ./config_first_run.json
 
 # Krok 2: W osobnym terminalu wykonaj slew testowy
 python3 << 'EOF'

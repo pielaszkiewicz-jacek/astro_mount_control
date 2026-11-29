@@ -2,7 +2,11 @@
 
 **Projekt:** AstroMountController
 **Data:** 2026-08-15
-**Dotyczy:** driver INDI (C++, [`indi/`](../indi)) oraz driver ASCOM (C#, [`ascom/`](../ascom)).
+**Dotyczy:** driver INDI (C++, [`indi/`](../../indi)) oraz driver ASCOM (C#, [`ascom/`](../../ascom)).
+
+> Pełna instrukcja instalacji i konfiguracji sterownika ASCOM (instalator GUI,
+> instalator PowerShell, rejestracja COM, akcje `Action()`) znajduje się w
+> [`ascom_instalacja_konfiguracja.md`](ascom_instalacja_konfiguracja.md).
 
 ---
 
@@ -99,7 +103,7 @@ Zweryfikuj, że gRPC nasłuchuje:
 grpc_cli call localhost:50051 CheckHealth "service: 'mount_controller'"
 ```
 
-> Do testów z HAL-em symulowanym użyj [`config/mount/emulation.json`](../config/mount/emulation.json).
+> Do testów z HAL-em symulowanym użyj [`config/mount/emulation.json`](../../config/mount/emulation.json).
 
 ---
 
@@ -107,7 +111,7 @@ grpc_cli call localhost:50051 CheckHealth "service: 'mount_controller'"
 
 ### 4.1 Budowa
 
-Driver INDI ma **własny** [`CMakeLists.txt`](../indi/CMakeLists.txt) — nie jest częścią głównego builda:
+Driver INDI ma **własny** [`CMakeLists.txt`](../../indi/CMakeLists.txt) — nie jest częścią głównego builda:
 
 ```bash
 cd indi
@@ -117,7 +121,7 @@ make -j$(nproc)
 ```
 
 Powstaje plik wykonywalny `astro_mount_indi_driver`. Instalacja jest teraz
-**w pełni automatyczna** ([`indi/CMakeLists.txt`](../indi/CMakeLists.txt)):
+**w pełni automatyczna** ([`indi/CMakeLists.txt`](../../indi/CMakeLists.txt)):
 instaluje binarkę do **`/usr/bin`** (domyślny prefiks to `/usr`), kopiuje
 metadane `astro_mount_indi_driver.xml` do katalogu INDI oraz **jednorazowo
 dopisuje wpis `<device>` do `/usr/share/indi/drivers.xml`** (idempotentnie):
@@ -151,7 +155,7 @@ sudo cmake --install .
 > </devGroup>
 > ```
 >
-> Wpis jest też dostarczany jako [`indi/astro_mount_indi_driver.xml`](../indi/astro_mount_indi_driver.xml).
+> Wpis jest też dostarczany jako [`indi/astro_mount_indi_driver.xml`](../../indi/astro_mount_indi_driver.xml).
 >
 > **Rejestracja jednym poleceniem** (wstawia powyższy blok do grupy `Telescopes`
 > w `/usr/share/indi/drivers.xml`):
@@ -195,7 +199,7 @@ sudo cmake --install .
 
 #### a) Wartości domyślne (zmienne środowiskowe)
 
-Driver inicjalizuje host/port gRPC ze **zmiennych środowiskowych** przy starcie ([`astro_mount_driver.cpp`](../indi/astro_mount_driver.cpp:13)):
+Driver inicjalizuje host/port gRPC ze **zmiennych środowiskowych** przy starcie ([`astro_mount_driver.cpp`](../../indi/astro_mount_driver.cpp:13)):
 
 | Zmienna | Domyślnie | Opis |
 |---------|-----------|------|
@@ -218,7 +222,7 @@ Od poprawki „konfiguracja INDI z UI" driver definiuje **właściwości edytowa
 | **GRPC_TLS** (ENABLE / DISABLE) | Switch | Włącza TLS/SSL dla połączenia gRPC |
 | **GRPC_CONNECTION_STATUS** | Text (IP_RO) | Status połączenia („Connected to host:port” / „Not connected”) |
 
-Ustawienia wpisuje się w **Connection tab** klienta INDI. Zmiany zapisują `m_grpcHost`/`m_grpcPort`/`m_grpcUseSsl` i są stosowane przy następnym **Connect** ([`applyConnectionConfig()`](../indi/astro_mount_driver.cpp:836) przebudowuje klienta gRPC przed `m_grpc->connect()`).
+Ustawienia wpisuje się w **Connection tab** klienta INDI. Zmiany zapisują `m_grpcHost`/`m_grpcPort`/`m_grpcUseSsl` i są stosowane przy następnym **Connect** ([`applyConnectionConfig()`](../../indi/astro_mount_driver.cpp:836) przebudowuje klienta gRPC przed `m_grpc->connect()`).
 
 ### 4.3 Uruchomienie
 
@@ -336,7 +340,7 @@ Logi INFO/ERROR są widoczne zawsze; logi DEBUG tylko po włączeniu DEBUG.
 | **Lokalizacja** | `GEOGRAPHIC_COORD` | `GetConfiguration`/`UpdateConfiguration` |
 | **Czas** | `TIME_UTC` (uwzględniany w LST i konwersjach) | — (kontroler używa czasu systemowego) |
 
-Stan odpytywany co ~1 s (`TimerHit` → `GetState`); RA/Dec przeliczane z pozycji montażu (LST w [`IndiPropertyMapper`](../indi/IndiPropertyMapper.cpp)).
+Stan odpytywany co ~1 s (`TimerHit` → `GetState`); RA/Dec przeliczane z pozycji montażu (LST w [`IndiPropertyMapper`](../../indi/IndiPropertyMapper.cpp)).
 Szczegółowe logi diagnostyczne: przełącznik **DEBUG** (grupa `Options`).
 
 ---
@@ -345,50 +349,56 @@ Szczegółowe logi diagnostyczne: przełącznik **DEBUG** (grupa `Options`).
 
 ### 5.1 Budowa
 
-Plik projektu: [`AstroMountTelescope.csproj`](../ascom/AstroMountTelescope.csproj) (target `net48`).
+Plik projektu: [`AstroMountTelescope.csproj`](../../ascom/AstroMountTelescope.csproj) (target `net48`).
 
 ```bash
-cd ascom
-dotnet build -c Release
-# albo Mono:
-msbuild AstroMountTelescope.csproj -p:Configuration=Release
+# Linux/macOS lub Windows — build + paczka (dist/AstroMountTelescope-Release.zip)
+./scripts/build_ascom.sh
+
+# albo bezpośrednio (wynik: ascom/bin/Release/net48/)
+cd ascom && dotnet build -c Release
 ```
 
 Efekt: `ascom/bin/Release/net48/AstroMountTelescope.dll` wraz z zależnościami
 (`Grpc.Core.dll`, `Google.Protobuf.dll`, `ASCOM.DeviceInterfaces.dll`, natywne
-`grpc_csharp_ext.*.dll`).
+`grpc_csharp_ext.*.dll`). Na Windows kopiuj **cały** katalog `net48`, nie tylko DLL.
 
-### 5.2 Instalacja i rejestracja (Windows, administrator)
+### 5.2 Instalacja i rejestracja (Windows)
 
-**Wymagania na maszynie docelowej:** Windows 10/11, .NET Framework 4.8,
-ASCOM Platform 6.6+ oraz uruchomiony kontroler `astro_mount_controller`.
+**Wymagania:** Windows 10/11, .NET Framework 4.8, ASCOM Platform 6.6+,
+uruchomiony `astro_mount_controller` oraz dostęp sieciowy do TCP `50051`.
 
-1. Skopiuj **cały katalog** `ascom/bin/Release/net48` na maszynę Windows, np. do
+**Najprościej — instalator GUI** `dist/AstroMountAscomSetup.exe` (payload
+sterownika wbudowany w EXE, bez osobnego katalogu `net48`):
+
+1. Skopiuj `AstroMountAscomSetup.exe` na Windows i uruchom (UAC poprosi o uprawnienia).
+2. Wybierz katalog (domyślnie `C:\Program Files\AstroMount`) i kliknij **Zainstaluj**.
+3. Instalator zamyka klienty ASCOM, rozpakowuje sterownik, odblokowuje pliki,
+   rejestruje DLL przez `RegAsm` (32/64-bit), dodaje wpis profilu ASCOM i pokazuje CLSID/`CodeBase`.
+
+Instalator buduje się przez [`scripts/build_ascom_installer.sh`](../../scripts/build_ascom_installer.sh)
+(Linux/macOS), `build_ascom_installer.ps1` (PowerShell) albo `build_ascom_installer.bat` (CMD).
+
+**Alternatywnie — instalator PowerShell** [`scripts/install_ascom.ps1`](../../scripts/install_ascom.ps1)
+(uruchom `install_ascom.cmd` jako administrator; obsługuje `-AutoNewInstallDir` i `-InstallDir`).
+
+**Ręcznie:**
+
+1. Skopiuj **cały katalog** `ascom/bin/Release/net48` na Windows, np. do
    `C:\Program Files\AstroMount\`. Sterownik ładuje zależności z tego samego
    katalogu, więc nie kopiuj tylko samego `AstroMountTelescope.dll`.
-2. Zarejestruj bibliotekę COM (wiersz poleceń **jako administrator**).
-   Dla klientów 64-bitowych (NINA 64-bit, SGP 64-bit):
+2. Zarejestruj bibliotekę COM (wiersz poleceń **jako administrator**) — dla klientów
+   64- i 32-bitowych:
    ```bat
    C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe /codebase "C:\Program Files\AstroMount\AstroMountTelescope.dll"
-   ```
-   Dla klientów 32-bitowych użyj `Framework` zamiast `Framework64`:
-   ```bat
    C:\Windows\Microsoft.NET\Framework\v4.0.30319\RegAsm.exe /codebase "C:\Program Files\AstroMount\AstroMountTelescope.dll"
    ```
-   Można zarejestrować w obu widokach rejestru, jeśli używasz klientów 32- i
-   64-bitowych.
-3. Dodaj wpis do profilu ASCOM, aby sterownik pojawił się w chooserze. Najprościej
-   przez 32-bitowy PowerShell (ASCOM Platform 6 używa 32-bitowego profilu):
+3. Dodaj wpis do profilu ASCOM, aby sterownik pojawił się w chooserze (32-bitowy
+   PowerShell, bo ASCOM Platform 6 używa 32-bitowego profilu):
    ```powershell
    $p = New-Object -ComObject ASCOM.Utilities.Profile
    $p.DeviceType = 'Telescope'
    $p.Register('AstroMount.Telescope', 'AstroMount Telescope Controller')
-   ```
-   Równoważnie można utworzyć klucz rejestru (domyślna wartość = nazwa w chooserze):
-   ```powershell
-   $key = 'HKLM:\SOFTWARE\WOW6432Node\ASCOM\Telescope Drivers\AstroMount.Telescope'
-   New-Item -Path $key -Force | Out-Null
-   Set-Item -Path $key -Value 'AstroMount Telescope Controller'
    ```
 4. Uruchom klienta ASCOM — na liście teleskopów wybierz
    **„AstroMount Telescope Controller”** (ProgId `AstroMount.Telescope`), otwórz
@@ -397,18 +407,23 @@ ASCOM Platform 6.6+ oraz uruchomiony kontroler `astro_mount_controller`.
 > Jeśli port kontrolera jest filtrowany, zezwól na TCP `50051` w zaporze
 > Windows/na hoście kontrolera.
 
+> Pełny opis instalacji, odinstalowania, blokad DLL i rozwiązywania problemów:
+> [`ascom_instalacja_konfiguracja.md`](ascom_instalacja_konfiguracja.md).
+
 ### 5.3 Konfiguracja przez UI (okno Setup)
 
-Od poprawki N13 driver ma **własne okno konfiguracyjne** (Windows Forms, [`SetupDialog.cs`](../ascom/SetupDialog.cs)):
+Od poprawki N13 driver ma **własne okno konfiguracyjne** (Windows Forms, [`SetupDialog.cs`](../../ascom/SetupDialog.cs)) z trzema zakładkami:
+
+| Zakładka | Zawartość |
+|----------|-----------|
+| **Connection** | gRPC Host, Port, Use TLS (SSL), **Test Connection** |
+| **Controller** | Konfiguracja kontrolera w formacie `key=value`, **Refresh** / **Apply** |
+| **Maintenance** | Bootstrap, TPOINT, Home, Clear errors, Emergency stop, Gamepad, LX200, Encoders |
 
 1. W aplikacji ASCOM (NINA, SGP, MaxIm, SkyX, ASCOM Device Hub): wybierz **AstroMount Telescope Controller**.
 2. Kliknij **Setup** (otwiera `ActionSetup()` → `SetupDialog`).
-3. W oknie ustaw:
-   - **gRPC Host** (np. `192.168.1.100` lub `localhost`),
-   - **Port** (domyślnie `50051`),
-   - **Use TLS (SSL)** — tylko jeśli kontroler ma włączony SSL.
-4. Kliknij **Test Connection** — sprawdzi `CheckHealth` i pokaże wynik.
-5. **OK** — zapis konfiguracji i przebudowa klienta gRPC.
+3. Na zakładce **Connection** ustaw host/port i TLS — **Test Connection** sprawdzi `CheckHealth`.
+4. **OK** — zapis konfiguracji i przebudowa klienta gRPC.
 
 ### 5.4 Konfiguracja przez connection string
 
@@ -436,6 +451,18 @@ Opcjonalne pola: `ssl=1` (lub `tls=1`) włącza TLS.
 | **Stan** | `Slewing`, `Tracking`, `SideOfPier` |
 | **Alt/Az** | `SlewToAltAz(alt, az)` |
 | **Lokalizacja** | `SiteLatitude`, `SiteLongitude`, `SiteElevation` |
+
+### 5.6 Akcje zarządzania (`Action()`)
+
+Driver udostępnia `Action(name, parameters)` odwzorowujące właściwości zarządzania
+z drivera INDI: `config_get`, `config_set`, `status_get`, `axis_status`,
+`bootstrap_status` / `bootstrap_run` / `bootstrap_clear` / `bootstrap_mode`,
+`tpoint_status` / `tpoint_run` / `tpoint_clear`, `gamepad_start` / `gamepad_stop`,
+`lx200_start` / `lx200_stop`, `encoders_enable` / `encoders_disable`, `home`,
+`emergency_stop`, `clear_errors`, `stop` / `park` / `unpark`, `save_state` /
+`load_state`, `temperature` / `pressure` / `humidity`, `tracking_rate_ra` /
+`tracking_rate_dec`, `guider_status` oraz `derotator_status`.
+Pełna lista i przykłady: [`ascom_instalacja_konfiguracja.md`](ascom_instalacja_konfiguracja.md#43-zarządzanie-konfiguracją-i-kalibracją).
 
 ---
 
@@ -482,15 +509,15 @@ Opcjonalne pola: `ssl=1` (lub `tls=1`) włącza TLS.
 
 ## 8. Pliki kluczowe
 
-- **INDI:** [`indi/astro_mount_driver.cpp`](../indi/astro_mount_driver.cpp), [`indi/astro_mount_driver.h`](../indi/astro_mount_driver.h), [`indi/MountGrpcClient.cpp`](../indi/MountGrpcClient.cpp), [`indi/IndiPropertyMapper.cpp`](../indi/IndiPropertyMapper.cpp), [`indi/CMakeLists.txt`](../indi/CMakeLists.txt)
-- **ASCOM:** [`ascom/AstroMountTelescope.cs`](../ascom/AstroMountTelescope.cs), [`ascom/SetupDialog.cs`](../ascom/SetupDialog.cs), [`ascom/GrpcClient.cs`](../ascom/GrpcClient.cs), [`ascom/StateCache.cs`](../ascom/StateCache.cs), [`ascom/ConversionHelper.cs`](../ascom/ConversionHelper.cs), [`ascom/AstroMountTelescope.csproj`](../ascom/AstroMountTelescope.csproj)
-- **Wspólne:** [`proto/mount_controller.proto`](../proto/mount_controller.proto), [`src/main.cpp`](../src/main.cpp) (hosting gRPC 50051)
+- **INDI:** [`indi/astro_mount_driver.cpp`](../../indi/astro_mount_driver.cpp), [`indi/astro_mount_driver.h`](../../indi/astro_mount_driver.h), [`indi/MountGrpcClient.cpp`](../../indi/MountGrpcClient.cpp), [`indi/IndiPropertyMapper.cpp`](../../indi/IndiPropertyMapper.cpp), [`indi/CMakeLists.txt`](../../indi/CMakeLists.txt)
+- **ASCOM:** [`ascom/AstroMountTelescope.cs`](../../ascom/AstroMountTelescope.cs), [`ascom/SetupDialog.cs`](../../ascom/SetupDialog.cs), [`ascom/GrpcClient.cs`](../../ascom/GrpcClient.cs), [`ascom/StateCache.cs`](../../ascom/StateCache.cs), [`ascom/ConversionHelper.cs`](../../ascom/ConversionHelper.cs), [`ascom/AstroMountTelescope.csproj`](../../ascom/AstroMountTelescope.csproj)
+- **Wspólne:** [`proto/mount_controller.proto`](../../proto/mount_controller.proto), [`src/main.cpp`](../../src/main.cpp) (hosting gRPC 50051)
 
 ---
 
 ## 9. Sterownik INDI CCD (astro_mount_ccd)
 
-Obok sterownika montażu dostępny jest **sterownik INDI CCD** — [`indi/astro_mount_ccd.cpp`](../indi/astro_mount_ccd.cpp).
+Obok sterownika montażu dostępny jest **sterownik INDI CCD** — [`indi/astro_mount_ccd.cpp`](../../indi/astro_mount_ccd.cpp).
 Łączy się przez gRPC z usługą `CameraService` (hostowaną w-procesie na porcie `50051`) i wystawia kamerę
 klientom INDI (KStars/Ekos) jako standardowe urządzenie CCD.
 
@@ -520,9 +547,9 @@ Budowa tworzy dodatkowo binarkę `astro_mount_ccd` (cel CMake `astro_mount_ccd`)
 sudo cmake --install indi/build
 ```
 
-Instaluje binarkę do `/usr/bin`, plik [`astro_mount_ccd.xml`](../indi/astro_mount_ccd.xml) do
+Instaluje binarkę do `/usr/bin`, plik [`astro_mount_ccd.xml`](../../indi/astro_mount_ccd.xml) do
 `/usr/share/indi` oraz idempotentnie rejestruje urządzenie **„AstroMount CCD”** w grupie `CCDs`
-pliku `/usr/share/indi/drivers.xml` (patrz [`register_driver.cmake.in`](../indi/register_driver.cmake.in)).
+pliku `/usr/share/indi/drivers.xml` (patrz [`register_driver.cmake.in`](../../indi/register_driver.cmake.in)).
 
 ### Konfiguracja i użycie
 
@@ -565,7 +592,7 @@ CAMERA_INDI_DEVICE="PlayerOne" ./build/bin/astro_mount_controller config/mount/d
 ```
 
 Bez `CAMERA_INDI_DEVICE` kontroler pozostaje przy symulowanej kamerze.
-Implementacja mostu: [`camera/indi_camera_client.cpp`](../camera/indi_camera_client.cpp)
-(klient `INDI::BaseClient`) oraz [`CameraServiceImpl`](../camera/src/camera_service_impl.cpp)
+Implementacja mostu: [`camera/indi_camera_client.cpp`](../../camera/indi_camera_client.cpp)
+(klient `INDI::BaseClient`) oraz [`CameraServiceImpl`](../../camera/src/camera_service_impl.cpp)
 (przekierowanie ekspozycji/filtra/chłodzenia do INDI). Budowa kontrolera wymaga
 teraz pakietu `libindi` (wykrywany przez pkg-config).

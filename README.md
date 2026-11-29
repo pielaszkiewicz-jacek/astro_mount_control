@@ -1,7 +1,7 @@
 # Astronomical Mount Controller
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)](.)
-[![Tests](https://img.shields.io/badge/tests-24%2F24%20passing-brightgreen.svg)](build_verify/)
+[![Tests](https://img.shields.io/badge/tests-24%2F24%20passing-brightgreen.svg)](tests/)
 [![C++](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](https://isocpp.org/)
 [![C#](https://img.shields.io/badge/C%23-ASCOM%20Driver-green.svg)](https://ascom-standards.org/)
 [![INDI](https://img.shields.io/badge/INDI-2.0%2B-orange.svg)](https://indilib.org/)
@@ -51,7 +51,7 @@ A high-precision astronomical mount controller with sub-arcsecond tracking accur
 - **Object database** (SQLite + gRPC) for astronomical catalog management
 - **Ephemeris tracking** for comets, asteroids, and satellites
 - **Autoguider integration** (PHD2, Ekos, ASCOM-compatible)
-- **ASCOM Telescope Driver** (C#, ITelescopeV3) — MoveAxis, PulseGuide, Park, TPOINT status, environmental queries
+- **ASCOM Telescope Driver** (C#, ITelescopeV3) — MoveAxis, PulseGuide, Park, TPOINT status, environmental queries, plus a GUI/PowerShell installer and an `Action()` management API (config, bootstrap, TPOINT, home, gamepad, LX200, encoders, emergency stop)
 - **INDI Telescope Driver** (C++) — full Ekos/KStars integration with TPOINT_STATUS, environment, MoveNS/MoveWE
 - **INDI Camera (CCD) Driver** (C++) — exposures, cooling, filter wheel via gRPC CameraService
 - **Derotator** — exposed via the in-process `DerotatorService`; no separate ASCOM/INDI rotator driver ships in this repository
@@ -103,17 +103,24 @@ A high-precision astronomical mount controller with sub-arcsecond tracking accur
 git clone https://github.com/your-org/astro-mount-controller.git
 cd astro-mount-controller
 
-# Configure and build
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
+# Configure and build with CMake presets (recommended: release/debug/relwithdebinfo)
+cmake --preset release
+cmake --build --preset release
 
-# Run (with simulated hardware by default)
-./bin/astro_mount_controller
+# — or manually —
+# mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j$(nproc)
+
+# Run from the project root (simulated hardware by default)
+./build/bin/astro_mount_controller
 
 # Run tests
-ctest -V
+ctest --preset release -V
 ```
+
+> On openSUSE, [`scripts/setup_opensuse.sh`](scripts/setup_opensuse.sh) installs
+> all build dependencies (gRPC, protobuf, Eigen, SQLite, libcurl, OpenSSL, spdlog,
+> GTest, INDI, canutils and optionally Node.js). See
+> [`CMakePresets.json`](CMakePresets.json) for the available presets.
 
 ### Basic Python Client
 
@@ -152,7 +159,10 @@ print(f"Status: {state.status}, Position: axis1={state.current_position.axis1:.4
 | [`docs/en/hal_layer.md`](docs/en/hal_layer.md) | Hardware Abstraction Layer documentation |
 | [`docs/en/data_flow.md`](docs/en/data_flow.md) | Data flow diagrams for all subsystems |
 | [`docs/en/developer_onboarding.md`](docs/en/developer_onboarding.md) | Developer onboarding guide |
-| [`docs/en/drivers.md`](docs/en/drivers.md) | ASCOM and INDI driver documentation |
+| [`docs/en/drivers.md`](docs/en/drivers.md) | INDI and ASCOM driver usage, build and feature mapping |
+| [`docs/en/ascom_installation_configuration.md`](docs/en/ascom_installation_configuration.md) | ASCOM driver installation (GUI/PowerShell installers), COM registration and `Action()` management API |
+| [`docs/pl/ascom_instalacja_konfiguracja.md`](docs/pl/ascom_instalacja_konfiguracja.md) | ASCOM driver — instalacja i konfiguracja (rejestracja COM, profil ASCOM) |
+| [`docs/pl/integracja_indi_ascom.md`](docs/pl/integracja_indi_ascom.md) | Integracja INDI i ASCOM — budowa, konfiguracja, użycie |
 | [`docs/pl/analiza_typow_montazu.md`](docs/pl/analiza_typow_montazu.md) | Mount types (EQUATORIAL/ALT_AZ/CASUAL) and unification analysis |
 | [`docs/pl/wyznaczanie_predkosci_sledzenia.md`](docs/pl/wyznaczanie_predkosci_sledzenia.md) | Tracking-rate derivation and unified kinematics |
 | [`docs/pl/propozycja_podzialu_watku_sledzenia.md`](docs/pl/propozycja_podzialu_watku_sledzenia.md) | Split tracking loop (calc + I/O threads) design |
@@ -279,6 +289,7 @@ flowchart TB
 
 ```
 ├── ascom/             # ASCOM Telescope driver (C#, ITelescopeV3) + gRPC client
+│   └── installer/         # GUI installer (AstroMountAscomSetup.exe, embedded payload)
 ├── config/            # JSON configuration files (organized by subsystem)
 │   ├── mount/            # Mount HAL configs (default.json, canopen*.json, mf7025v2*.json, emulation.json, test_no_hardware.json)
 │   ├── weather/          # weather_config.json (stand-alone service)

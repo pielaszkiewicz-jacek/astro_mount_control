@@ -70,6 +70,48 @@ flowchart TD
 
 ---
 
+## Quick Build with CMake Presets (Linux)
+
+The repository ships [`CMakePresets.json`](../../CMakePresets.json) with three
+configure presets — `release`, `debug` and `relwithdebinfo` — plus matching
+build and test presets:
+
+```bash
+# Configure (creates build/, build-debug/ or build-relwithdebinfo/)
+cmake --preset release
+
+# Build
+cmake --build --preset release
+
+# Run tests
+ctest --preset release -V
+```
+
+| Preset | Build directory | `CMAKE_BUILD_TYPE` |
+|--------|-----------------|--------------------|
+| `release` | `build/` | `Release` |
+| `debug` | `build-debug/` | `Debug` |
+| `relwithdebinfo` | `build-relwithdebinfo/` | `RelWithDebInfo` |
+
+Binaries are written to `<build-dir>/bin/`. Presets require CMake ≥ 3.25.
+
+## openSUSE: Automated Dependency Setup
+
+[`scripts/setup_opensuse.sh`](../../scripts/setup_opensuse.sh) installs the complete
+toolchain and libraries required by `CMakeLists.txt` on openSUSE Leap/Tumbleweed:
+
+```bash
+sudo ./scripts/setup_opensuse.sh          # full install (includes Node.js for the web UI)
+sudo ./scripts/setup_opensuse.sh --no-web # skip Node.js/npm
+```
+
+The script refreshes `zypper`, installs gRPC/protobuf, nlohmann-json, Eigen3,
+SQLite3, libcurl, OpenSSL, uuid, spdlog/fmt, GTest, INDI (`indi-devel`) and
+`canutils`, creates `/var/log/astro-mount`, and verifies the tools with
+`pkg-config`. It re-executes itself with `sudo` when needed.
+
+---
+
 ## Windows Build via WSL2
 
 The project can be built and run on Windows using **WSL2** (Windows Subsystem for Linux). This is the recommended way to develop on Windows, as it provides a full Linux environment for the C++ build while keeping the Windows tools for the web UI.
@@ -146,7 +188,7 @@ Then open `http://localhost:8080` in your Windows browser.
 
 > ⚠️ **Not available (2026-08-11):** the Qt GUI sources have been removed from
 > this repository (see [`qt_gui.md`](qt_gui.md)). The web SPA
-> ([`web/public/`](../web/public/)) provides equivalent browser-based control.
+> ([`web/public/`](../../web/public/)) provides equivalent browser-based control.
 
 If Qt5 was installed, build and run the native GUI (historical, requires the
 sources restored from git history):
@@ -1474,13 +1516,13 @@ iface can0 inet manual
 
 ```bash
 # Start with default configuration
-./build/src/astro-mount-controller
+./build/bin/astro_mount_controller
 
 # Start with custom configuration
-./build/src/astro-mount-controller config/mount/my-config.json
+./build/bin/astro_mount_controller config/mount/my-config.json
 
 # Start in background
-nohup ./build/src/astro-mount-controller > mount.log 2>&1 &
+nohup ./build/bin/astro_mount_controller > mount.log 2>&1 &
 ```
 
 ### As Systemd Service

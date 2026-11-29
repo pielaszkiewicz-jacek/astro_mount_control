@@ -21,7 +21,7 @@ flowchart TB
     subgraph CORE["📚 Dokumentacja główna"]
         ARCH["🏛️ architecture.md<br/>Architektura systemu"]:::coreDoc
         API["📡 api.md<br/>Dokumentacja API"]:::coreDoc
-        MATH["🔢 mathematical_model.md<br/>Modele matematyczne"]:::coreDoc
+        MATH["🔢 model_matematyczny.md<br/>Modele matematyczne"]:::coreDoc
         HAL["🔌 hal_layer.md<br/>Warstwa HAL"]:::coreDoc
     end
     
@@ -35,6 +35,11 @@ flowchart TB
         WDASH["🖥️ ../../web/README.md<br/>Dokumentacja Web UI"]:::web
     end
 
+    subgraph DRIVERS["🚗 Sterowniki i integracje"]
+        DRV["📄 integracja_indi_ascom.md<br/>INDI + ASCOM"]:::guide
+        ASCOM["📄 ascom_instalacja_konfiguracja.md<br/>Instalacja i konfiguracja ASCOM"]:::guide
+    end
+    
     subgraph CAN_DOCS["🔌 Konfiguracja CAN"]
         CAN_OPENSUSE["📄 konfiguracja_can/konfiguracja_can_u2c_opensuse.md<br/>openSUSE"]:::can
         CAN_UBUNTU["📄 konfiguracja_can/konfiguracja_can_u2c_ubuntu_debian.md<br/>Ubuntu/Debian"]:::can
@@ -51,6 +56,8 @@ flowchart TB
     README --> EX
     README --> APIEX
     README --> FLOW
+    README --> DRV
+    README --> ASCOM
     README --> WDASH
     README --> CAN_OPENSUSE
     README --> CAN_UBUNTU
@@ -63,16 +70,17 @@ flowchart TB
 1. [Wprowadzenie](index.md) - Przegląd systemu i kluczowe cechy
 2. [Architektura systemu](architecture.md) - Szczegółowy opis komponentów i przepływu danych
 3. [Dokumentacja API](api.md) - Pełna dokumentacja gRPC API z przykładami
-4. [Instalacja i konfiguracja](installation.md) - Przewodnik instalacji i konfiguracji systemu
-5. [Sterownik ASCOM — instalacja i konfiguracja](ascom_instalacja_konfiguracja.md) - Rejestracja COM, profil ASCOM, konfiguracja klienta
-6. [Warstwa HAL](hal_layer.md) - Dokumentacja warstwy abstrakcji sprzętowej
-7. [Przykłady użycia](examples.md) - Praktyczne przykłady w C++ i Python
-8. [Baza obiektów astronomicznych](api.md#object-database-api) - Astronomiczna baza obiektów (SQLite + gRPC)
-9. [Interfejs Web](../../web/README.md) - Przeglądarkowy interfejs sterowania (HTTP/JSON proxy + SPA)
-10. [Konfiguracja CAN U2C - openSUSE](konfiguracja_can/konfiguracja_can_u2c_opensuse.md)
-11. [Konfiguracja CAN U2C - Ubuntu/Debian](konfiguracja_can/konfiguracja_can_u2c_ubuntu_debian.md)
-12. [Konfiguracja CAN U2C - Fedora/RHEL](konfiguracja_can/konfiguracja_can_u2c_fedora.md)
-13. [Konfiguracja CAN U2C - Arch Linux](konfiguracja_can/konfiguracja_can_u2c_arch.md)
+4. [Instalacja i konfiguracja](installation.md) - Przewodnik instalacji i konfiguracji systemu (presety CMake, skrypt openSUSE)
+5. [Integracja INDI i ASCOM](integracja_indi_ascom.md) - Budowa, konfiguracja i użycie sterowników INDI/ASCOM
+6. [Sterownik ASCOM — instalacja i konfiguracja](ascom_instalacja_konfiguracja.md) - Instalatory GUI/PowerShell, rejestracja COM, profil ASCOM, akcje `Action()`
+7. [Warstwa HAL](hal_layer.md) - Dokumentacja warstwy abstrakcji sprzętowej
+8. [Przykłady użycia](examples.md) - Praktyczne przykłady w C++ i Python
+9. [Baza obiektów astronomicznych](api.md#object-database-api) - Astronomiczna baza obiektów (SQLite + gRPC)
+10. [Interfejs Web](../../web/README.md) - Przeglądarkowy interfejs sterowania (HTTP/JSON proxy + SPA)
+11. [Konfiguracja CAN U2C - openSUSE](konfiguracja_can/konfiguracja_can_u2c_opensuse.md)
+12. [Konfiguracja CAN U2C - Ubuntu/Debian](konfiguracja_can/konfiguracja_can_u2c_ubuntu_debian.md)
+13. [Konfiguracja CAN U2C - Fedora/RHEL](konfiguracja_can/konfiguracja_can_u2c_fedora.md)
+14. [Konfiguracja CAN U2C - Arch Linux](konfiguracja_can/konfiguracja_can_u2c_arch.md)
 
 ## Szybki start
 
@@ -83,14 +91,21 @@ flowchart TB
 git clone https://github.com/your-org/astro-mount-controller.git
 cd astro-mount-controller
 
-# Budowanie
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
+# Budowanie przez presety CMake (zalecane)
+cmake --preset release
+cmake --build --preset release
 
-# Uruchomienie
-./src/astro-mount-controller
+# — albo ręcznie —
+# mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j$(nproc)
+
+# Uruchomienie (domyślnie symulowany HAL)
+./build/bin/astro_mount_controller
 ```
+
+> Na openSUSE [`scripts/setup_opensuse.sh`](../../scripts/setup_opensuse.sh) instaluje
+> wszystkie zależności budowania (gRPC, protobuf, Eigen, SQLite, libcurl, OpenSSL,
+> spdlog, GTest, INDI, canutils oraz opcjonalnie Node.js). Dostępne presety:
+> `release`, `debug`, `relwithdebinfo` (patrz [`CMakePresets.json`](../../CMakePresets.json)).
 
 ### Użycie podstawowe (Python)
 
@@ -193,7 +208,7 @@ Praktyczne przykłady:
 
 ## Licencja
 
-Astronomical Mount Controller jest dostępny na licencji MIT. Szczegóły w pliku [LICENSE](../LICENSE).
+Astronomical Mount Controller jest dostępny na licencji MIT. Szczegóły w pliku [LICENSE](../../LICENSE).
 
 ## Wersja
 
@@ -201,4 +216,4 @@ Dokumentacja dotyczy wersji **1.0.0** Astronomical Mount Controller.
 
 ---
 
-*Ostatnia aktualizacja: 4 kwietnia 2026*
+*Ostatnia aktualizacja: 29 listopada 2026*

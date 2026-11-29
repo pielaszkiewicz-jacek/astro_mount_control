@@ -38,7 +38,12 @@ flowchart TB
     end
     
     subgraph WEB["🌐 Web Interface"]
-        WDASH["🖥️ ../web/README.md<br/>Web Dashboard Docs"]:::web
+        WDASH["🖥️ ../../web/README.md<br/>Web Dashboard Docs"]:::web
+    end
+
+    subgraph DRIVERS["🚗 Drivers & Integrations"]
+        DRV["📄 drivers.md<br/>INDI + ASCOM"]:::guide
+        ASCOM["📄 ascom_installation_configuration.md<br/>ASCOM install & config"]:::guide
     end
 
     README --> INTRO
@@ -50,6 +55,8 @@ flowchart TB
     README --> EX
     README --> APIEX
     README --> FLOW
+    README --> DRV
+    README --> ASCOM
     README --> CAN_OS
     README --> CAN_UB
     README --> CAN_FED
@@ -62,15 +69,17 @@ flowchart TB
 1. [Introduction](index.md) - System overview and key features
 2. [System Architecture](architecture.md) - Detailed component descriptions and data flow
 3. [API Documentation](api.md) - Complete gRPC API documentation with examples
-4. [Installation and Configuration](installation.md) - System installation and configuration guide
-5. [HAL Layer](hal_layer.md) - Hardware Abstraction Layer documentation
-6. [Usage Examples](examples.md) - Practical examples in C++ and Python
-7. [Object Database](api.md#object-database-api) - Astronomical object database (SQLite + gRPC)
-8. [Web Dashboard](../web/README.md) - Browser-based mount control interface (HTTP/JSON proxy + SPA)
-9. [CAN Bus Configuration - openSUSE](can/can_u2c_config_opensuse.md) - CAN bus setup on openSUSE with U2C converter
-10. [CAN Bus Configuration - Ubuntu/Debian](can/can_u2c_config_ubuntu_debian.md) - CAN bus setup on Ubuntu/Debian with U2C converter
-11. [CAN Bus Configuration - Fedora/RHEL](can/can_u2c_config_fedora.md) - CAN bus setup on Fedora/RHEL/CentOS with U2C converter
-12. [CAN Bus Configuration - Arch Linux](can/can_u2c_config_arch.md) - CAN bus setup on Arch Linux/Manjaro with U2C converter
+4. [Installation and Configuration](installation.md) - System installation and configuration guide (includes CMake presets and openSUSE setup)
+5. [INDI and ASCOM Drivers](drivers.md) - Build, configure and use the INDI and ASCOM drivers; feature mapping
+6. [ASCOM Driver — Installation and Configuration](ascom_installation_configuration.md) - GUI/PowerShell installers, COM registration, ASCOM profile and `Action()` management API
+7. [HAL Layer](hal_layer.md) - Hardware Abstraction Layer documentation
+8. [Usage Examples](examples.md) - Practical examples in C++ and Python
+9. [Object Database](api.md#object-database-api) - Astronomical object database (SQLite + gRPC)
+10. [Web Dashboard](../../web/README.md) - Browser-based mount control interface (HTTP/JSON proxy + SPA)
+11. [CAN Bus Configuration - openSUSE](can/can_u2c_config_opensuse.md) - CAN bus setup on openSUSE with U2C converter
+12. [CAN Bus Configuration - Ubuntu/Debian](can/can_u2c_config_ubuntu_debian.md) - CAN bus setup on Ubuntu/Debian with U2C converter
+13. [CAN Bus Configuration - Fedora/RHEL](can/can_u2c_config_fedora.md) - CAN bus setup on Fedora/RHEL/CentOS with U2C converter
+14. [CAN Bus Configuration - Arch Linux](can/can_u2c_config_arch.md) - CAN bus setup on Arch Linux/Manjaro with U2C converter
 
 
 ## Quick Start
@@ -82,14 +91,21 @@ flowchart TB
 git clone https://github.com/your-org/astro-mount-controller.git
 cd astro-mount-controller
 
-# Build
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
+# Build with CMake presets (recommended)
+cmake --preset release
+cmake --build --preset release
 
-# Run
-./src/astro-mount-controller
+# — or manually —
+# mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j$(nproc)
+
+# Run (simulated HAL by default)
+./build/bin/astro_mount_controller
 ```
+
+> On openSUSE, [`scripts/setup_opensuse.sh`](../../scripts/setup_opensuse.sh) installs
+> all build dependencies (gRPC, protobuf, Eigen, SQLite, libcurl, OpenSSL, spdlog,
+> GTest, INDI, canutils and optionally Node.js). Available presets: `release`,
+> `debug`, `relwithdebinfo` (see [`CMakePresets.json`](../../CMakePresets.json)).
 
 ### Basic Usage (Python)
 
@@ -192,7 +208,7 @@ Practical examples:
 
 ## License
 
-Astronomical Mount Controller is available under the MIT License. Details in the [LICENSE](../LICENSE) file.
+Astronomical Mount Controller is available under the MIT License. Details in the [LICENSE](../../LICENSE) file.
 
 ## Version
 

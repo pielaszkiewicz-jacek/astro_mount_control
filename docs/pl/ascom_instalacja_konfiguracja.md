@@ -197,7 +197,7 @@ jest wbudowany, więc nie trzeba nic dodatkowo instalować.
 
 ### 3.0.1. Instalator PowerShell: `install_ascom.ps1` / `install_ascom.cmd`
 
-Skrypt instalacyjny [`scripts/install_ascom.ps1`](../scripts/install_ascom.ps1)
+Skrypt instalacyjny [`scripts/install_ascom.ps1`](../../scripts/install_ascom.ps1)
 jest automatycznie kopiowany przez build do katalogu z plikami binarnymi:
 
 ```text
@@ -529,7 +529,7 @@ $p.Unregister('AstroMount.Telescope')
 |-------|-------------------------|
 | `regasm` nie znaleziony | Użyj pełnej ścieżki `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\regasm.exe` (64-bit) lub `...\Framework\...` (32-bit). |
 | `error RA0000: Nie można zlokalizować zestawu wejściowego` | Najczęściej brakuje jednej z zależności w katalogu sterownika albo skopiowano tylko `AstroMountTelescope.dll`. Skopiuj **cały** katalog `net48`. Sprawdź też, czy plik nie jest zablokowany: `Unblock-File -Path "C:\Program Files\AstroMount\*"`. |
-| `error CS0579: Duplicate 'System.Runtime.Versioning.TargetFrameworkAttribute' attribute` (lub inne `Duplicate ... attribute`) | Projekt sterownika (`ascom/AstroMountTelescope.csproj`) obejmował domyślnym globem `**/*.cs` także `ascom/installer/obj/**` — czyli wygenerowane `AssemblyInfo.cs` i `.NETFramework,Version=v4.8.AssemblyAttributes.cs` instalatora. Błąd pojawiał się dopiero po pierwszym zbudowaniu instalatora. Naprawione przez `<DefaultItemExcludes>$(DefaultItemExcludes);installer/**</DefaultItemExcludes>` w [`ascom/AstroMountTelescope.csproj`](../ascom/AstroMountTelescope.csproj). Jeśli widzisz ten błąd na starszej wersji repo, zaktualizuj plik `.csproj` albo usuń `ascom/installer/obj`. Nie dodawaj ręcznie pakietu `Microsoft.NETFramework.ReferenceAssemblies` — SDK dodaje go sam. |
+| `error CS0579: Duplicate 'System.Runtime.Versioning.TargetFrameworkAttribute' attribute` (lub inne `Duplicate ... attribute`) | Projekt sterownika (`ascom/AstroMountTelescope.csproj`) obejmował domyślnym globem `**/*.cs` także `ascom/installer/obj/**` — czyli wygenerowane `AssemblyInfo.cs` i `.NETFramework,Version=v4.8.AssemblyAttributes.cs` instalatora. Błąd pojawiał się dopiero po pierwszym zbudowaniu instalatora. Naprawione przez `<DefaultItemExcludes>$(DefaultItemExcludes);installer/**</DefaultItemExcludes>` w [`ascom/AstroMountTelescope.csproj`](../../ascom/AstroMountTelescope.csproj). Jeśli widzisz ten błąd na starszej wersji repo, zaktualizuj plik `.csproj` albo usuń `ascom/installer/obj`. Nie dodawaj ręcznie pakietu `Microsoft.NETFramework.ReferenceAssemblies` — SDK dodaje go sam. |
 | `warning RA0000: Zarejestrowanie niepodpisanego zestawu przy użyciu opcji /codebase...` | To **ostrzeżenie**, nie błąd — po nim pojawia się `Typy zostały zarejestrowane pomyślnie`. Rejestracja jest poprawna. Aby usunąć ostrzeżenie, podpisz zestaw silną nazwą (`.snk`) i zarejestruj ponownie. |
 | `MissingMethodException - Nie można odnaleźć metody AstroMount.AstroMountTelescope.SetupDialog` | W `C:\Program Files\AstroMount\` leży **stara wersja DLL** (sprzed dodania `ITelescopeV3`/`SetupDialog`). Zamknij klienty ASCOM, podmień pliki na nowe z `dist/AstroMountTelescope-Release.zip`, wyrejestruj i zarejestruj DLL ponownie. Jeśli plik jest zablokowany, zrestartuj komputer. |
 | `FileNotFoundException: System.Runtime.CompilerServices.Unsafe, Version=4.0.4.1` | W katalogu sterownika jest zła wersja `System.Runtime.CompilerServices.Unsafe.dll` (6.0.0). Użyj nowej paczki — zawiera wersję **4.0.4.1** (pakiet 4.5.3). Sterownik ma też `AssemblyResolve`, który ładuje zależności z własnego katalogu. |
