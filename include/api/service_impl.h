@@ -107,6 +107,14 @@ public:
     grpc::Status RunAutomaticBootstrap(grpc::ServerContext* context,
                                        const astro_mount::AutoBootstrapRequest* request,
                                        google::protobuf::Empty* response) override;
+
+    grpc::Status BeginAutomaticBootstrap(grpc::ServerContext* context,
+                                         const astro_mount::AutoBootstrapRequest* request,
+                                         google::protobuf::Empty* response) override;
+
+    grpc::Status FinishAutomaticBootstrap(grpc::ServerContext* context,
+                                          const google::protobuf::Empty* request,
+                                          google::protobuf::Empty* response) override;
     
     grpc::Status GetAutoBootstrapStatus(grpc::ServerContext* context,
                                         const google::protobuf::Empty* request,

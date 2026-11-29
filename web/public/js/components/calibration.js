@@ -76,8 +76,17 @@ const CalibrationComponent = (() => {
   // ─── Polling ─────────────────────────────────────────────────────────────
 
   let pollInterval = null;
+  let autoPollInterval = null;
   let isPolling = false;
   const POLL_INTERVAL_MS = 5000;
+  // The auto-bootstrap state machine moves from SLEWING → AWAITING_CONFIRMATION
+  // within a couple of seconds of the motor stopping.  Polling its status only
+  // every 5 s left the operator waiting for the confirm button and tempted them
+  // to "help" the mount via INDI before the UI was ready.  Poll the lightweight
+  // auto-status endpoint faster while the calibration tab is visible.
+  const AUTO_POLL_INTERVAL_MS = 1000;
+  /** Last auto-bootstrap state we showed a terminal toast for (prevents spam). */
+  let lastAutoTerminalState = null;
 
   // ─── Initialization ──────────────────────────────────────────────────────
 
@@ -952,14 +961,22 @@ const CalibrationComponent = (() => {
       }
     }
 
-    // Update badge if completed or in error
-    if (stateVal === 5) {
-      App.showToast(I18n.t('cal.msg.auto_completed'), 'success');
-    } else if (stateVal === 6) {
-      App.showToast(I18n.t('cal.msg.auto_error', { message: status.error_message || 'Unknown error' }), 'error');
-    } else if (stateVal === 7) {
-      App.showToast(I18n.t('cal.msg.auto_cancelled'), 'info');
+    // Update badge if completed or in error.  Only toast on the transition —
+    // the auto-status endpoint is polled once per second while active, so
+    // re-toasting every poll would spam the operator.
+    const terminalState = (stateVal === 5 || stateVal === 6 || stateVal === 7)
+      ? stateVal
+      : null;
+    if (terminalState !== null && terminalState !== lastAutoTerminalState) {
+      if (stateVal === 5) {
+        App.showToast(I18n.t('cal.msg.auto_completed'), 'success');
+      } else if (stateVal === 6) {
+        App.showToast(I18n.t('cal.msg.auto_error', { message: status.error_message || 'Unknown error' }), 'error');
+      } else if (stateVal === 7) {
+        App.showToast(I18n.t('cal.msg.auto_cancelled'), 'info');
+      }
     }
+    lastAutoTerminalState = terminalState;
 
     // Show the confirm button only while awaiting operator confirmation;
     // show the cancel button while any session is active.
@@ -1071,12 +1088,15 @@ const CalibrationComponent = (() => {
     loadTPointStatus();
     loadAutoBootstrapStatus();
 
-    // Periodic refresh
+    // Periodic refresh of the slower calibration data
     pollInterval = setInterval(() => {
       loadBootstrapStatus();
       loadTPointStatus();
-      loadAutoBootstrapStatus();
     }, POLL_INTERVAL_MS);
+
+    // Fast refresh of the auto-bootstrap state machine so the
+    // "Confirm Measurement" button appears promptly.
+    autoPollInterval = setInterval(loadAutoBootstrapStatus, AUTO_POLL_INTERVAL_MS);
   }
 
   /**
@@ -1087,6 +1107,10 @@ const CalibrationComponent = (() => {
     if (pollInterval) {
       clearInterval(pollInterval);
       pollInterval = null;
+    }
+    if (autoPollInterval) {
+      clearInterval(autoPollInterval);
+      autoPollInterval = null;
     }
   }
 

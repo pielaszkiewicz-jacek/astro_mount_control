@@ -215,6 +215,10 @@ grpc::Status MountControllerServiceImpl::GetState(grpc::ServerContext* context,
         response->set_current_ra(status.current_ra);
         response->set_current_dec(status.current_dec);
 
+        // Proxy-owned auto-bootstrap session (INDI Sync/calibration is disabled
+        // while true — see BeginAutomaticBootstrap).
+        response->set_auto_bootstrap_active(status.auto_bootstrap_active);
+
         // Tracking telemetry / diagnostics
         response->set_rate_factor(status.rate_factor);
         response->set_correction_accumulated_axis1(status.correction_accumulated_axis1);
@@ -320,6 +324,9 @@ grpc::Status MountControllerServiceImpl::WatchState(grpc::ServerContext* context
             // Actual motor velocity (from CANopen hardware, deg/s)
             state.set_actual_rate_axis1(status.actual_axis1_rate);
             state.set_actual_rate_axis2(status.actual_axis2_rate);
+
+            // Proxy-owned auto-bootstrap session (see BeginAutomaticBootstrap).
+            state.set_auto_bootstrap_active(status.auto_bootstrap_active);
 
             // Tracking telemetry / diagnostics
             state.set_rate_factor(status.rate_factor);
@@ -700,6 +707,43 @@ grpc::Status MountControllerServiceImpl::RunAutomaticBootstrap(
         // The C++ layer validates preconditions and sets the mode.
         // Return OK — the proxy will call SlewToCoordinates, AddBootstrapMeasurement,
         // and RunBootstrapCalibration iteratively through existing RPCs.
+        return grpc::Status::OK;
+    } catch (const std::exception& e) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
+    }
+}
+
+grpc::Status MountControllerServiceImpl::BeginAutomaticBootstrap(
+    grpc::ServerContext* context,
+    const astro_mount::AutoBootstrapRequest* request,
+    google::protobuf::Empty* response) {
+    // The proxy has already applied the requested bootstrap mode and owns the
+    // slew/measure loop.  Here we only mark the session active so INDI Sync /
+    // BOOTSTRAP_CALIBRATION cannot add measurements or recalibrate between the
+    // orchestrator's stars.  Preconditions are validated lazily by the first
+    // orchestrator RPC (SlewToCoordinates / AddBootstrapMeasurement).
+    (void)context;
+    (void)request;
+    (void)response;
+    try {
+        controller_.setAutoBootstrapActive(true);
+        API_LOG_INFO("Auto-bootstrap session started: INDI Sync/BOOTSTRAP calibration disabled until finish");
+        return grpc::Status::OK;
+    } catch (const std::exception& e) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
+    }
+}
+
+grpc::Status MountControllerServiceImpl::FinishAutomaticBootstrap(
+    grpc::ServerContext* context,
+    const google::protobuf::Empty* request,
+    google::protobuf::Empty* response) {
+    (void)context;
+    (void)request;
+    (void)response;
+    try {
+        controller_.setAutoBootstrapActive(false);
+        API_LOG_INFO("Auto-bootstrap session finished: INDI Sync/BOOTSTRAP calibration re-enabled");
         return grpc::Status::OK;
     } catch (const std::exception& e) {
         return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());

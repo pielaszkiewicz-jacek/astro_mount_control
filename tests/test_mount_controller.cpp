@@ -851,6 +851,35 @@ TEST_F(MountControllerTest, ClearBootstrapMeasurements) {
     EXPECT_FALSE(controller_->isBootstrapCalibrated());
     EXPECT_FALSE(controller_->runBootstrapCalibration());
   }
+
+TEST_F(MountControllerTest, AutoBootstrapSessionFlagLifecycle) {
+    // Regression: INDI Sync / BOOTSTRAP_CALIBRATION must be able to detect an
+    // active proxy auto-bootstrap session so they do not inject measurements or
+    // recalibrate between the orchestrator's stars (the reported "calibration
+    // failed after an INDI correction" symptom).
+    controller_->initialize(config_);
+    EXPECT_FALSE(controller_->isAutoBootstrapActive());
+    EXPECT_FALSE(controller_->getStatus().auto_bootstrap_active);
+
+    controller_->setAutoBootstrapActive(true);
+    EXPECT_TRUE(controller_->isAutoBootstrapActive());
+    EXPECT_TRUE(controller_->getStatus().auto_bootstrap_active);
+
+    // A successful calibration terminates the session lease as a safety net,
+    // even if the proxy never calls FinishAutomaticBootstrap().
+    controller_->addBootstrapMeasurement(12.0, 45.0, 12.1, 45.1, 0.0, 45.1);
+    controller_->addBootstrapMeasurement(10.0, 30.0, 10.05, 30.05, 30.0, 30.05);
+    controller_->addBootstrapMeasurement(8.0, 60.0, 8.05, 60.05, -30.0, 60.05);
+    ASSERT_TRUE(controller_->runBootstrapCalibration());
+    EXPECT_FALSE(controller_->isAutoBootstrapActive());
+    EXPECT_FALSE(controller_->getStatus().auto_bootstrap_active);
+
+    // Explicit finish (proxy cancellation / error path) clears it too.
+    controller_->setAutoBootstrapActive(true);
+    EXPECT_TRUE(controller_->isAutoBootstrapActive());
+    controller_->setAutoBootstrapActive(false);
+    EXPECT_FALSE(controller_->isAutoBootstrapActive());
+}
   
   // ============================================
   // 8b. BOOTSTRAP MODE & ENCODER TESTS

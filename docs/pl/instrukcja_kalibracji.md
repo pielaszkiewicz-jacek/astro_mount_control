@@ -275,6 +275,13 @@ Domyślny tryb (bez plate solvers). Dla każdej gwiazdy:
    doda pomiar i przejdzie do kolejnej gwiazdy.
 5. Po wszystkich gwiazdach system uruchomi kalibrację bootstrap.
 
+> **Korekta przez INDI:** w trakcie sesji możesz centrować gwiazdę także z
+> poziomu INDI (przyciski ruchu lub `Sync`). Sterownik INDI wykrywa aktywną
+> sesję auto-bootstrapu i nie dodaje wtedy własnych pomiarów ani nie uruchamia
+> kalibracji — zrobi to dopiero **Potwierdź Pomiar** w Web UI, odczytując
+> aktualną, już skorygowaną pozycję osi. Zapobiega to błędom kalibracji
+> wywołanym zdublowanymi pomiarami.
+
 Przycisk **Anuluj** przerywa sesję w dowolnym momencie.
 
 #### 3.3.2 Pełna automatyka z plate solverem

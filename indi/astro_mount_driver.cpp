@@ -538,6 +538,27 @@ bool AstroMountINDI::ISNewSwitch(const char* dev, const char* name,
 
             if (runIndex == 0) // RUN
             {
+                // The proxy auto-bootstrap orchestrator owns the measurement
+                // set while its session is active.  Adding a measurement here
+                // (or recalibrating between stars) corrupts the running fit,
+                // which the operator observes as "calibration failed".
+                try
+                {
+                    if (m_grpc->getState().auto_bootstrap_active())
+                    {
+                        LOG_WARN("Bootstrap calibration ignored: automatic "
+                                 "bootstrap is in progress — confirm the "
+                                 "measurement in the Web UI instead");
+                        BootstrapCalibrationSP.s = IPS_ALERT;
+                        IDSetSwitch(&BootstrapCalibrationSP, nullptr);
+                        return true;
+                    }
+                }
+                catch (const std::exception& e)
+                {
+                    LOGF_WARN("Could not query auto-bootstrap state: %s", e.what());
+                }
+
                 // Add current position as bootstrap measurement and calibrate.
                 try
                 {
@@ -990,6 +1011,18 @@ bool AstroMountINDI::Sync(double ra, double dec)
 
     try
     {
+        // A Sync during an active proxy auto-bootstrap must NOT add a
+        // bootstrap measurement nor run a calibration: the web orchestrator
+        // records the operator-confirmed measurement itself.  Treat the Sync
+        // as a pointing correction only (the mount was already moved by the
+        // operator; the next Web UI confirmation captures the new position).
+        if (m_grpc->getState().auto_bootstrap_active())
+        {
+            LOG_INFO("Sync ignored: automatic bootstrap is in progress. "
+                     "Center the star and confirm the measurement in the Web UI.");
+            return true;
+        }
+
         if (!addSyncMeasurement(ra, dec))
             return false;
 

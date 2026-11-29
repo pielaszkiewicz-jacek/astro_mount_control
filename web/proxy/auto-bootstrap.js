@@ -39,6 +39,13 @@ const STATE = {
 const SLEW_POLL_INTERVAL_MS = 1000;
 const SLEW_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const SETTLE_DELAY_MS = 2500;            // let the mount settle after slewing
+// Before recording a measurement, wait until an operator correction made via
+// INDI or the gamepad has physically stopped.  Otherwise the position snapshot
+// can be taken while the axis is still moving, producing an inconsistent
+// measurement (mount axes recorded before the star was actually centered).
+const SETTLE_POLL_INTERVAL_MS = 250;
+const SETTLE_TIMEOUT_MS = 10000;
+const SETTLED_RATE_DEG_PER_SEC = 0.05;
 // The orchestration RPCs (slew/track/stop/calibrate) can block on CANopen SDO
 // reads that occasionally exceed the default 5 s proxy deadline when the bus is
 // congested; give them a generous deadline so auto-bootstrap doesn't abort with
@@ -81,6 +88,40 @@ function resolveStar(name) {
 
 function readMountState() {
   return grpcCall('GetState', {});
+}
+
+/**
+ * Wait until any operator correction (INDI MoveNS/MoveWE, GOTO, gamepad) has
+ * finished, then return the settled mount state.  Tracking is considered
+ * settled — its sidereal rate is intentional, not a correction in progress.
+ */
+async function waitForMountSettled(s) {
+  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+  let state = await readMountState();
+
+  while (Date.now() < deadline) {
+    if (s.cancelled) throw new Error('Cancelled');
+
+    const status = String(state.status || '');
+    if (status === 'ERROR') {
+      throw new Error(`Mount entered ERROR state while centering ${s.currentTarget.name}`);
+    }
+    if (status === 'TRACKING' || status === 'PARKED') {
+      return state;
+    }
+
+    const rate1 = Math.abs(Number(state.actual_rate_axis1) || 0);
+    const rate2 = Math.abs(Number(state.actual_rate_axis2) || 0);
+    if (status !== 'SLEWING' && status !== 'UNKNOWN' &&
+        rate1 <= SETTLED_RATE_DEG_PER_SEC && rate2 <= SETTLED_RATE_DEG_PER_SEC) {
+      return state;
+    }
+
+    await sleep(SETTLE_POLL_INTERVAL_MS);
+    state = await readMountState();
+  }
+
+  return state;
 }
 
 async function waitForSlewComplete(s) {
@@ -148,7 +189,7 @@ async function addMeasurement(s, observedOverride) {
   const target = s.currentTarget;
   setState(s, STATE.ADDING_MEASUREMENT, `Dodawanie pomiaru: ${target.name}`);
 
-  const st = await readMountState();
+  const st = await waitForMountSettled(s);
   const observedRa = observedOverride && typeof observedOverride.ra === 'number'
     ? observedOverride.ra
     : (typeof st.current_ra === 'number' ? st.current_ra : 0);
@@ -239,6 +280,24 @@ async function runLoop(s) {
   try {
     await ensureMode(s);
 
+    // Start from a clean measurement set.  Stale measurements left behind by a
+    // previous aborted run (for example the extra measurement an INDI Sync used
+    // to append) would otherwise be included in this session's Wahba/SVD fit
+    // and could make it ill-conditioned.
+    await grpcCall('ClearBootstrapMeasurements', {}, ORCHESTRATION_GRPC_TIMEOUT_S);
+
+    // Register the session with the controller.  While active, INDI
+    // Sync / BOOTSTRAP_CALIBRATION are ignored so an operator correction made
+    // from INDI (e.g. a Sync after centering) cannot inject an extra
+    // measurement or recalibrate mid-session.  The Web UI confirmation below
+    // records the corrected mount position itself.
+    await grpcCall('BeginAutomaticBootstrap', {
+      target_star_names: s.stars.map((star) => star.name),
+      min_measurements: s.minMeasurements,
+      max_alignment_error_arcsec: s.maxAlignmentErrorArcsec,
+      proceed_to_tpoint: s.proceedToTpoint,
+    }, ORCHESTRATION_GRPC_TIMEOUT_S);
+
     s.phase = 'BOOTSTRAP';
     s.targetCount = Math.max(s.minMeasurements, s.stars.length);
     await runSlewMeasureLoop(s);
@@ -252,6 +311,15 @@ async function runLoop(s) {
     setState(s, STATE.CALIBRATING, 'Uruchamianie kalibracji bootstrap...');
     const bootstrapResult = await grpcCall('RunBootstrapCalibration', {}, ORCHESTRATION_GRPC_TIMEOUT_S);
     s.bootstrapResult = bootstrapResult;
+    // Do not report success when the C++ fit was rejected (e.g. nearly
+    // collinear stars or too few measurements).  Previously the failure was
+    // silently swallowed and the UI showed "completed successfully".
+    if (!bootstrapResult || bootstrapResult.success === false) {
+      const reason = bootstrapResult && bootstrapResult.error_message
+        ? bootstrapResult.error_message
+        : 'Kalibracja bootstrap nie powiodła się — sprawdź rozkład gwiazd i liczbę pomiarów';
+      throw new Error(reason);
+    }
 
     if (s.proceedToTpoint && !s.cancelled) {
       s.phase = 'TPOINT';
@@ -293,6 +361,15 @@ async function runLoop(s) {
     }
   } finally {
     s.confirm = null;
+    // Always release the controller-side session lease (best-effort).  The
+    // controller also expires the flag after inactivity and clears it on a
+    // successful calibration, so a proxy crash cannot leave Sync disabled.
+    try {
+      await grpcCall('FinishAutomaticBootstrap', {}, ORCHESTRATION_GRPC_TIMEOUT_S);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('[auto-bootstrap] FinishAutomaticBootstrap failed (non-fatal):', err.message);
+    }
   }
 }
 

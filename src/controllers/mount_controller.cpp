@@ -5249,6 +5249,7 @@ public:
         status.bootstrap_mode = static_cast<int>(bootstrap_mode_);
         status.bootstrap_calibrated = bootstrap_calibrated_;
         status.bootstrap_measurement_count = static_cast<int>(bootstrap_measurements_.size());
+        status.auto_bootstrap_active = isAutoBootstrapActive();
 
         // Environmental conditions — read under env_mutex_ (level 1 below state_mutex_)
         {
@@ -5667,6 +5668,9 @@ public:
             0.0, 0.0, 0.0, 2000.0, observed_is_absolute,
             std::chrono::system_clock::now()
         });
+        // Keep the proxy auto-bootstrap session lease fresh while measurements
+        // are being collected.
+        touchAutoBootstrapActivity();
         
         return true;
     }
@@ -6002,6 +6006,9 @@ public:
                      bootstrap_estimated_quaternion_error_arcsec_);
             
             bootstrap_calibrated_ = true;
+            // A successful calibration ends the auto-bootstrap session even if
+            // the proxy died before calling FinishAutomaticBootstrap().
+            setAutoBootstrapActive(false);
             // Auto-switch gamepad to CELESTIAL mode after successful calibration
             if (gamepad_mode_ == 0) {
                 setGamepadMode(1);
@@ -6033,6 +6040,35 @@ public:
     config::BootstrapMode getBootstrapMode() const {
         std::shared_lock<std::shared_mutex> lock(*state_mutex_);
         return bootstrap_mode_;
+    }
+
+    static int64_t steadyNowMs() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void setAutoBootstrapActive(bool active) {
+        auto_bootstrap_active_.store(active, std::memory_order_release);
+        // Set the timestamp on both transitions so a new session starts with a
+        // fresh lease and a finish leaves a meaningful value behind.
+        auto_bootstrap_last_activity_ms_.store(steadyNowMs(), std::memory_order_release);
+    }
+
+    bool isAutoBootstrapActive() const {
+        if (!auto_bootstrap_active_.load(std::memory_order_acquire)) {
+            return false;
+        }
+        const int64_t last = auto_bootstrap_last_activity_ms_.load(std::memory_order_acquire);
+        if (last <= 0 || steadyNowMs() - last > kAutoBootstrapStaleMs) {
+            return false;
+        }
+        return true;
+    }
+
+    void touchAutoBootstrapActivity() {
+        if (auto_bootstrap_active_.load(std::memory_order_acquire)) {
+            auto_bootstrap_last_activity_ms_.store(steadyNowMs(), std::memory_order_release);
+        }
     }
 
     void clearBootstrapMeasurements() {
@@ -9140,6 +9176,7 @@ public:
             status.bootstrap_mode = static_cast<int>(bootstrap_mode_);
             status.bootstrap_calibrated = bootstrap_calibrated_;
             status.bootstrap_measurement_count = static_cast<int>(bootstrap_measurements_.size());
+            status.auto_bootstrap_active = isAutoBootstrapActive();
 
             // Environmental conditions (mirrors getStatus())
             {
@@ -10274,6 +10311,15 @@ private:
     bool bootstrap_calibrated_;
     config::BootstrapMode bootstrap_mode_{config::BootstrapMode::BOOTSTRAP_MANUAL};
 
+    // Proxy-owned automatic bootstrap session.  While active, INDI Sync and
+    // BOOTSTRAP_CALIBRATION must not inject measurements or run a calibration:
+    // the web orchestrator records the operator-confirmed measurement itself.
+    // The activity timestamp lets a crashed proxy expire the flag automatically
+    // instead of disabling INDI Sync forever.
+    std::atomic<bool> auto_bootstrap_active_{false};
+    std::atomic<int64_t> auto_bootstrap_last_activity_ms_{0};
+    static constexpr int64_t kAutoBootstrapStaleMs = 30 * 60 * 1000;  // 30 minutes
+
     // Guider delta corrections — stored as POSITION OFFSETS in degrees.
     // Written by applyGuiderCorrection() under rate_mutex_ as arcsec→deg
     // conversions (RA: *15/3600, Dec: /3600), read and reset each tracking
@@ -11144,6 +11190,14 @@ bool MountController::addBootstrapMeasurement(double observed_ra, double observe
 
 bool MountController::runBootstrapCalibration() {
     return pimpl->runBootstrapCalibration();
+}
+
+void MountController::setAutoBootstrapActive(bool active) {
+    pimpl->setAutoBootstrapActive(active);
+}
+
+bool MountController::isAutoBootstrapActive() const {
+    return pimpl->isAutoBootstrapActive();
 }
 
 bool MountController::isBootstrapCalibrated() const {

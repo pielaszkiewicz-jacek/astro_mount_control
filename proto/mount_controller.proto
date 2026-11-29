@@ -278,6 +278,13 @@ message ControllerState {
     double home_offset_axis2 = 41;      // Home offset axis2 [servo deg]
     double rewind_last_axis1 = 42;      // Last successful axis1 rewind shift [servo deg]
     double rewind_last_axis2 = 43;      // Last successful axis2 rewind shift [servo deg]
+
+    // True while the proxy auto-bootstrap orchestrator owns the calibration
+    // session.  INDI Sync/Run-Bootstrap must not add measurements or start a
+    // calibration during this window: the web UI records the operator's
+    // centered measurement itself, and a mid-session calibration changes the
+    // orientation between stars (observed as "calibration failed").
+    bool auto_bootstrap_active = 44;
 }
 
 // Pole position
@@ -379,6 +386,13 @@ service MountControllerService {
     rpc SetBootstrapMode(BootstrapModeRequest) returns (google.protobuf.Empty);
     rpc RunAutomaticBootstrap(AutoBootstrapRequest) returns (google.protobuf.Empty);
     rpc GetAutoBootstrapStatus(google.protobuf.Empty) returns (AutoBootstrapStatus);
+
+    // Proxy-owned auto-bootstrap session lifecycle.  Begin validates the same
+    // preconditions as RunAutomaticBootstrap and marks the session active so
+    // INDI Sync/BOOTSTRAP_CALIBRATION cannot inject measurements or recalibrate
+    // mid-session.  Finish clears the flag; it is safe to call at any time.
+    rpc BeginAutomaticBootstrap(AutoBootstrapRequest) returns (google.protobuf.Empty);
+    rpc FinishAutomaticBootstrap(google.protobuf.Empty) returns (google.protobuf.Empty);
     
     // TPOINT calibration API (for precise calibration after bootstrap)
     rpc AddTPointMeasurement(Measurement) returns (google.protobuf.Empty);

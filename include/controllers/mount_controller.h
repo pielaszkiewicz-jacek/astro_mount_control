@@ -161,6 +161,7 @@ public:
         int bootstrap_mode{0};                    ///< Current bootstrap mode (BootstrapMode enum)
         bool bootstrap_calibrated{false};         ///< Whether bootstrap calibration completed
         int bootstrap_measurement_count{0};       ///< Number of bootstrap measurements stored
+        bool auto_bootstrap_active{false};        ///< Proxy-owned auto-bootstrap session in progress
 
         // === Environmental conditions ===
         double env_temperature{0.0};  ///< Temperature from HAL sensors [°C]
@@ -368,6 +369,25 @@ public:
      * @return True if mode accepted
      */
     bool setBootstrapMode(config::BootstrapMode mode);
+
+    /**
+     * @brief Mark a proxy-owned automatic bootstrap session as active/inactive.
+     *
+     * While active, INDI Sync / BOOTSTRAP_CALIBRATION must not inject extra
+     * measurements or run a calibration — the web orchestrator records each
+     * operator-confirmed measurement itself.  The flag expires automatically
+     * after a period of inactivity so a crashed proxy cannot disable Sync
+     * forever.
+     *
+     * @param active True when the auto-bootstrap session starts
+     */
+    void setAutoBootstrapActive(bool active);
+
+    /**
+     * @brief Whether a proxy-owned automatic bootstrap session is in progress.
+     * @return True while the session is active and not stale
+     */
+    bool isAutoBootstrapActive() const;
     
     /**
      * @brief Get current bootstrap calibration mode
