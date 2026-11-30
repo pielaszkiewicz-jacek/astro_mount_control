@@ -746,6 +746,13 @@
             <div class="card-header">
               <h2 class="card-title" data-i18n="card.configuration">Configuration</h2>
               <div class="config-header-actions">
+                <label class="config-tier-control" data-i18n-title="settings.tier_title" title="Choose which configuration parameters are visible">
+                  <span data-i18n="settings.tier_label">Parameter set</span>
+                  <select id="cfg-tier-select" class="form-input form-select" style="max-width:160px;">
+                    <option value="basic" data-i18n="settings.tier_basic">Basic</option>
+                    <option value="advanced" data-i18n="settings.tier_advanced">Advanced</option>
+                  </select>
+                </label>
                 <button id="btn-export-config" class="btn btn-sm btn-secondary" data-i18n-title="settings.export_title" title="Export configuration to a JSON file">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:4px;">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -3156,7 +3163,7 @@
   <script src="vendor/d3-celestial/celestial.min.js"></script>
   <script src="js/components/mountStatus.js"></script>
   <script src="js/components/mountControl.js"></script>
-  <script src="js/components/settings.js?v=20260601"></script>
+  <script src="js/components/settings.js?v=20261130"></script>
   <script src="js/components/database.js"></script>
   <script src="js/components/calibration.js"></script>
   <script src="js/components/tracking.js"></script>

@@ -2695,6 +2695,22 @@ body.mobile-mode .config-group-body {
   margin-left: auto;
 }
 
+/* Basic/Advanced parameter scope selector */
+.config-tier-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.config-tier-control select {
+  padding: 4px 6px;
+  font-size: 0.78rem;
+  height: auto;
+}
+
 /* Danger button variant */
 .btn-danger {
   background: var(--color-danger);

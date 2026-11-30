@@ -475,6 +475,102 @@ const SettingsComponent = (() => {
     },
   ];
 
+  // ─── Parameter Tier Definitions (Basic / Advanced) ────────────────────────
+  // 'basic'    — group/field shown in the default "Basic" view.
+  // 'advanced' — group/field shown only in the "Advanced" view.
+  // 'mixed'    — group contains both basic and advanced fields; the field-level
+  //              tier (FIELD_TIER) decides what is visible in the Basic view.
+
+  const GROUP_TIER = {
+    // ── Basic ──
+    mount_location:      'basic',
+    mount_general:       'basic',
+    mount_environmental: 'basic',
+    mount_tolerances:    'basic',
+    mount_meridian_flip: 'basic',
+    mount_soft_limits:   'basic',
+    mount_park:          'basic',
+    mount_atmosphere:    'basic',
+    mount_tracking_mode: 'basic',
+    calibration:         'basic',
+    lx200:               'basic',
+    hal_gamepad:         'basic',
+    // ── Mixed (basic + advanced fields) ──
+    network:             'mixed',
+    logging:             'mixed',
+    mount_encoders:      'mixed',
+    telescope:           'mixed',
+    // ── Advanced ──
+    canopen:             'advanced',
+    mount_orientation:   'advanced',
+    ha_axis_params:      'advanced',
+    dec_axis_params:     'advanced',
+    kalman:              'advanced',
+    tpoint:              'advanced',
+    field_rotation:      'advanced',
+    servo_init:          'advanced',
+    split_tracking_loop: 'advanced',
+    loop_timing:         'advanced',
+    guider:              'advanced',
+    hal:                 'advanced',
+    hal_mf7025v2:        'advanced',
+    hal_pid_params:      'advanced',
+    hal_safety:          'advanced',
+    hal_axes:            'advanced',
+  };
+
+  // Field-level tier overrides for groups marked as 'mixed'.
+  // Any field not listed here is treated as 'basic'.
+  const FIELD_TIER = {
+    // Network
+    network_max_connections: 'advanced',
+    network_enable_ssl:      'advanced',
+    network_ssl_cert_path:   'advanced',
+    network_ssl_key_path:    'advanced',
+    // Logging
+    log_directory:        'advanced',
+    log_rotation_days:    'advanced',
+    log_max_file_size_mb: 'advanced',
+    // Mount encoders
+    encoders_absolute:         'advanced',
+    encoder_resolution_config: 'advanced',
+    // Telescope
+    camera_model:  'advanced',
+    pixel_size:    'advanced',
+    sensor_width:  'advanced',
+    sensor_height: 'advanced',
+  };
+
+  const TIER_STORAGE_KEY = 'astroMountConfigTier';
+
+  function getTierMode() {
+    try {
+      return localStorage.getItem(TIER_STORAGE_KEY) === 'advanced' ? 'advanced' : 'basic';
+    } catch (e) {
+      return 'basic';
+    }
+  }
+
+  function setTierMode(mode) {
+    try {
+      localStorage.setItem(TIER_STORAGE_KEY, mode === 'advanced' ? 'advanced' : 'basic');
+    } catch (e) { /* ignore (private mode / storage disabled) */ }
+  }
+
+  function isGroupVisibleInTier(group, mode) {
+    if (mode === 'advanced') return true;
+    const tier = GROUP_TIER[group.id] || 'advanced';
+    return tier === 'basic' || tier === 'mixed';
+  }
+
+  function isFieldVisibleInTier(group, field, mode) {
+    if (mode === 'advanced') return true;
+    const groupTier = GROUP_TIER[group.id] || 'advanced';
+    if (groupTier === 'basic') return true;
+    if (groupTier === 'mixed') return (FIELD_TIER[field.key] || 'basic') === 'basic';
+    return false;
+  }
+
   // ─── Config Group Icons ───────────────────────────────────────────────────
   // Simple SVG icons for each config group category.
 
@@ -1603,6 +1699,10 @@ const SettingsComponent = (() => {
       currentConfig = configData;
       renderConfig(configData, configEl);
 
+      // Reflect the persisted parameter-scope choice in the selector.
+      const tierSelect = $('#cfg-tier-select');
+      if (tierSelect) tierSelect.value = getTierMode();
+
       // Enhance angle inputs with DMS/HMS formatting
       Utils.enhanceAllAngleInputs(configEl);
 
@@ -1633,16 +1733,28 @@ const SettingsComponent = (() => {
   function renderConfig(config, container) {
     container.innerHTML = '';
 
+    const mode = getTierMode();
     CONFIG_GROUPS.forEach(group => {
-      const groupEl = createGroupElement(group, config);
-      container.appendChild(groupEl);
+      if (!isGroupVisibleInTier(group, mode)) return;
+      const groupEl = createGroupElement(group, config, mode);
+      if (groupEl) container.appendChild(groupEl);
     });
   }
 
   /**
    * Create a collapsible <details> element for a config group.
    */
-  function createGroupElement(group, config) {
+  function createGroupElement(group, config, mode) {
+    mode = mode || getTierMode();
+
+    // In the Basic view a "mixed" group may have no visible basic fields — skip it.
+    if (!group.sub_groups || group.sub_groups.length === 0) {
+      const hasVisibleField = (group.fields || []).some(
+        f => f.type !== 'nested_group' && isFieldVisibleInTier(group, f, mode)
+      );
+      if (!hasVisibleField) return null;
+    }
+
     const details = document.createElement('details');
     details.className = 'form-section config-group';
     details.id = `cfg-group-${group.id}`;
@@ -1717,9 +1829,10 @@ const SettingsComponent = (() => {
         details.appendChild(subDetails);
       });
     } else {
-      // Render regular fields
+      // Render regular fields (filtered by the active parameter tier)
       group.fields.forEach(field => {
         if (field.type === 'nested_group') return;
+        if (!isFieldVisibleInTier(group, field, mode)) return;
         let value;
         if (field.type === 'quaternion' && field.sub_fields) {
           // For quaternion, show a text input with comma-separated values
@@ -2617,12 +2730,32 @@ const SettingsComponent = (() => {
 
   // ─── Initialization ───────────────────────────────────────────────────────
 
+  /**
+   * Wire the Basic/Advanced parameter-scope selector.
+   * The choice is a per-browser preference stored in localStorage.
+   */
+  function initTierSelector() {
+    const select = $('#cfg-tier-select');
+    if (!select) return;
+    select.value = getTierMode();
+    select.addEventListener('change', () => {
+      setTierMode(select.value);
+      const container = $('#config-content');
+      if (container && currentConfig) {
+        renderConfig(currentConfig, container);
+        Utils.enhanceAllAngleInputs(container);
+        startGamepadPolling();
+      }
+    });
+  }
+
   function init() {
     buildSettingsHelpContent();
     document.addEventListener('i18n:applied', buildSettingsHelpContent);
     bindHelpToggle('card-settings-help');
     initEventHandlers();
     initAddressForm();
+    initTierSelector();
   }
 
   function bindHelpToggle(cardId) {
