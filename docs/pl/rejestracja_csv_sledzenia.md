@@ -3,6 +3,9 @@
 Funkcja zapisuje telemetrię montażu do plików CSV podczas **śledzenia (tracking)**
 lub **guidowania**. Poza tymi trybami zapis jest wstrzymany.
 
+> Mechanizm jest **domyślnie wyłączony** (`tracking_log_enabled = false`).
+> Wątek zapisujący nie jest uruchamiany, dopóki opcja nie zostanie włączona.
+
 ## Włączenie
 
 1. Otwórz zakładkę **Settings**.

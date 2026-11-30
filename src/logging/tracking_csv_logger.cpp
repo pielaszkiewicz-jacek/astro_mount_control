@@ -34,6 +34,7 @@ TrackingCsvLogger::~TrackingCsvLogger() {
 void TrackingCsvLogger::configure(bool enabled,
                                   const std::string& directory,
                                   int interval_ms) {
+    bool need_start = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         directory_ = directory.empty() ? std::string("/var/log/astro-mount/tracking") : directory;
@@ -42,18 +43,27 @@ void TrackingCsvLogger::configure(bool enabled,
         if (!enabled) {
             closeFileLocked();
         }
+        // Start the worker lazily on the first enable so the mechanism is
+        // completely inactive (no thread) while disabled by default.
+        need_start = enabled && static_cast<bool>(provider_);
+    }
+    if (need_start && !running_.exchange(true, std::memory_order_relaxed)) {
+        thread_ = std::thread(&TrackingCsvLogger::loop, this);
     }
 }
 
 void TrackingCsvLogger::start(SampleProvider provider) {
+    bool enabled = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         provider_ = std::move(provider);
+        enabled = enabled_.load(std::memory_order_relaxed);
     }
-    if (running_.exchange(true, std::memory_order_relaxed)) {
-        return;
+    // The logger is disabled by default: store the provider but do not spawn
+    // the worker thread until tracking_log_enabled becomes true.
+    if (enabled && !running_.exchange(true, std::memory_order_relaxed)) {
+        thread_ = std::thread(&TrackingCsvLogger::loop, this);
     }
-    thread_ = std::thread(&TrackingCsvLogger::loop, this);
 }
 
 void TrackingCsvLogger::stop() {
