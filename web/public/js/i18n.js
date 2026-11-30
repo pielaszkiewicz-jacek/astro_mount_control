@@ -25,11 +25,18 @@ const I18n = (() => {
       'tab.status': 'Status',
       'tab.control': 'Control',
       'tab.settings': 'Settings',
-      'tab.ui': 'Ustawienia UI',
+      'tab.ui': 'UI Settings',
       'tab.calibration': 'Calibration',
       'tab.database': 'Database',
       'tab.sky_map': 'Sky Map',
       'tab.tracking': 'Tracking',
+      'tracking.state.IDLE': 'Idle',
+      'tracking.state.SLEWING_TO_START': 'Slewing to Start',
+      'tracking.state.WAITING_AT_START': 'Waiting at Start',
+      'tracking.state.TRACKING': 'Tracking',
+      'tracking.state.PREDICTING': 'Predicting',
+      'tracking.state.ENDED': 'Ended',
+      'tracking.state.ERROR': 'Error',
       'tab.logging': 'Logging',
       'tab.tests': 'Tests',
 
@@ -84,6 +91,46 @@ const I18n = (() => {
       'status.disconnected': 'Disconnected',
       'status.db_off': 'DB Off',
       'status.offline': 'Offline',
+      'status.controller_state': 'Controller State',
+      'status.object': 'Object',
+      'status.position': 'Position',
+      'status.lbl_status': 'Status',
+      'status.lbl_encoders': 'Encoders',
+      'status.lbl_guider': 'Guider',
+      'status.lbl_pier_side': 'Pier Side',
+      'status.lbl_meridian_flip': 'Meridian Flip',
+      'status.lbl_time_to_meridian': 'Time to Meridian',
+      'status.lbl_servo_position': 'Servo Position (motor shaft)',
+      'status.lbl_telescope_position': 'Telescope (after gear ratio)',
+      'status.lbl_motor_velocity': 'Motor Velocity (actual)',
+      'status.lbl_tracking_rates': 'Tracking Rates',
+      'status.lbl_axis1': 'Axis 1',
+      'status.lbl_axis2': 'Axis 2',
+      'status.lbl_ra': 'RA',
+      'status.lbl_dec': 'Dec',
+      'status.lbl_altitude': 'Altitude',
+      'status.lbl_latitude': 'Latitude',
+      'status.lbl_longitude': 'Longitude',
+      'status.lbl_temperature': 'Temperature',
+      'status.lbl_pressure': 'Pressure',
+      'status.lbl_humidity': 'Humidity',
+      'status.lbl_target': 'Target',
+      'status.lbl_type': 'Type',
+      'status.lbl_catalog': 'Catalog',
+      'status.lbl_constellation': 'Constellation',
+      'status.lbl_spectral_type': 'Spectral Type',
+      'status.lbl_v_magnitude': 'V Magnitude',
+      'status.lbl_distance': 'Distance',
+      'status.lbl_tracking_error_ra': 'Tracking Error RA',
+      'status.lbl_tracking_error_dec': 'Tracking Error Dec',
+      'status.lbl_tracking_performance': 'Tracking Performance',
+      'status.lbl_pointing_error': 'Pointing Error',
+      'status.lbl_enabled': 'Enabled',
+      'status.lbl_disabled': 'Disabled',
+      'status.lbl_active': 'Active',
+      'status.lbl_inactive': 'Inactive',
+      'status.lbl_done': 'Done',
+      'status.lbl_not_tracking': 'Not tracking any object',
 
       // Control Panel
       'card.slew': 'Slew to Coordinates',
@@ -385,6 +432,24 @@ const I18n = (() => {
       'db.save_changes': 'Save Changes',
       'db.create_object': 'Create Object',
       'db.bulk_import': 'Bulk Import',
+      'db.fmt.csv_title': '✅ CSV (Comma-Separated Values) — fully supported',
+      'db.fmt.csv_desc': 'The only fully implemented server-side format. Columns are matched to astronomical object fields via field_mapping. The separator is detected automatically (; or ,).',
+      'db.fmt.csv_keys': 'Supported mapping keys: name, ra, dec, type, magnitude, constellation, b_magnitude, spectral_type, catalog_id, catalog_name, angular_size, distance, radial_velocity, redshift, notes.',
+      'db.fmt.csv_codes': 'Type codes: standard OpenNGC codes are supported — Gx (galaxy), OC (open cluster), Gb (globular cluster), Pn (planetary nebula), Nb (diffuse nebula), * (star), SNR (supernova remnant), QSO (quasar) and more.',
+      'db.fmt.csv_const': 'Constellation: use standard 3-letter IAU codes (e.g. And, Ori, UMa).',
+      'db.fmt.json_title': '⚠️ JSON — not implemented',
+      'db.fmt.json_desc': 'Declared in the gRPC protocol but not yet handled by the server. Expected structure:',
+      'db.fmt.json_obj': 'Each object maps to the AstronomicalObject protobuf fields.',
+      'db.fmt.fits_title': '⚠️ FITS (Flexible Image Transport System) — not implemented',
+      'db.fmt.fits_desc': 'Standard astronomy format for image and tabular data. Planned support for binary tables (BINTABLE) in FITS extensions containing object catalogs (e.g. Gaia, 2MASS, SDSS). A separate library (cfitsio) will be required.',
+      'db.fmt.votable_title': '⚠️ VOTable (XML) — not implemented',
+      'db.fmt.votable_desc': 'XML format adopted by the International Astronomical Union (IAU) for tabular data exchange. Planned parsing of RESOURCE → TABLE → FIELD/DATA → TR/TD with VOTable-to-protobuf type mapping. Used by services such as VizieR, SIMBAD and IRSA.',
+      'db.fmt.simbad_title': '⚠️ SIMBAD — not implemented',
+      'db.fmt.simbad_desc': 'Export format from the SIMBAD database (CDS, Strasbourg). Planned support for SIMBAD text-query results containing object ID, object type, equatorial coordinates (J2000), V/B magnitudes, spectral class and cross-catalog identifiers.',
+      'db.fmt.ned_title': '⚠️ NED (NASA/IPAC Extragalactic Database) — not implemented',
+      'db.fmt.ned_desc': 'Export format from the NASA/IPAC extragalactic database. Planned support for NED text-query results containing object names, coordinates, redshift, magnitudes, galaxy morphology and distances.',
+      'db.fmt.mpc_title': '⚠️ MPC (Minor Planet Center) — not implemented',
+      'db.fmt.mpc_desc': 'Standard format used by the Minor Planet Center to publish orbital data for asteroids and comets. Planned support for MPC 80-column (or MPC Packed) containing provisional and permanent designations, orbital elements (a, e, i, Ω, ω, M, epoch), absolute magnitude (H), slope parameter (G) and last-observation date.',
 
       // Tracking Panel
       'card.tracking_status': 'Tracking Status',
@@ -512,6 +577,75 @@ const I18n = (() => {
       'tests.help_step7_li2': 'Slew the mount to the same objects used during calibration.',
       'tests.help_step7_li3': 'Verify pointing accuracy after calibration adjustments.',
       'tests.help_step7_footer': 'If no object is selected in the Calibration tab, a warning toast is shown.',
+
+      // Extended service tabs
+      'tab.camera': 'Camera',
+      'camera.info': 'Camera Info',
+      'camera.model': 'Model',
+      'camera.sensor': 'Sensor',
+      'camera.chip': 'Chip',
+      'camera.cooler': 'Cooler',
+      'camera.device': 'Camera Device',
+      'camera.select_placeholder': '— Select camera —',
+      'camera.refresh': 'Refresh',
+      'camera.exposure': 'Exposure',
+      'camera.time_s': 'Time (s)',
+      'camera.gain': 'Gain:',
+      'camera.binning': 'Binning',
+      'camera.filter': 'Filter',
+      'camera.start_exposure': 'Start Exposure',
+      'camera.abort': 'Abort',
+      'camera.target_temp': 'Target Temperature (°C)',
+      'camera.current': 'Current',
+      'camera.cooler_power': 'Cooler Power',
+      'camera.set_cooler': 'Set Cooler',
+      'camera.properties': 'Camera Properties',
+      'camera.config': 'Camera configuration',
+      'camera.select_indi_hint': 'Select an INDI camera to view its properties.',
+      'camera.preview_hint': 'Preview image will appear here',
+      'camera.exposure_running': 'Exposure in progress...',
+      'camera.image_downloaded': 'Image downloaded',
+      'camera.saved': 'Saved:',
+      'camera.exposure_done_no_image': 'Exposure finished (no image)',
+      'camera.exposure_error': 'Exposure error:',
+      'camera.yes': '✅ Yes',
+      'camera.no': 'No',
+      'camera.no_props': 'No properties (select an INDI camera).',
+      'camera.indi_disconnected': 'No connection to the camera INDI server.',
+      'camera.property_set': 'Set',
+      'camera.property_set_error': 'Failed to set property:',
+      'camera.active_camera': 'Active camera:',
+      'camera.no_active_camera': 'No active camera (select an INDI camera)',
+      'camera.device_selected': 'Camera selected:',
+      'camera.no_device_selected': 'No camera selected',
+      'camera.device_select_error': 'Camera selection error:',
+      'tab.focuser': 'Focuser',
+      'tab.guider': 'Guider',
+      'tab.pec': 'PEC',
+      'tab.derotator': 'Derotator',
+      'tab.power': 'Power',
+      'tab.sequencer': 'Sequencer',
+      'tab.dome': 'Dome',
+      'tab.weather': 'Weather',
+      'tab.pulley': 'Pulley',
+      'tab.pid': 'PID',
+      'tab.notifications': 'Notifications',
+      'tab.lx200': 'LX200',
+
+      // UI settings tab
+      'ui.layout': 'Layout',
+      'ui.size': 'Size',
+      'ui.vertical_tabs': 'Vertical tab layout',
+      'ui.font_size': 'Font size:',
+      'ui.icon_size': 'Icon size:',
+      'settings.poll_interval_value': '1 second',
+
+      // Common control labels
+      'slew.use_current': 'Use current',
+      'slew.use_current_title': 'Use current (corrected) position',
+      'home.axis1_placeholder': 'e.g. -12° 30\' 45.2"',
+      'home.axis2_placeholder': 'e.g. +41° 16\' 12.3"',
+      'cfg.help.no_description': 'No description available.',
 
       // Footer
       'footer.version': 'Astro Mount Controller v1.0.0',
@@ -739,6 +873,13 @@ const I18n = (() => {
       'tab.database': 'Baza Danych',
       'tab.sky_map': 'Mapa nieba',
       'tab.tracking': 'Śledzenie',
+      'tracking.state.IDLE': 'Bezczynny',
+      'tracking.state.SLEWING_TO_START': 'Przewijanie do startu',
+      'tracking.state.WAITING_AT_START': 'Oczekiwanie na start',
+      'tracking.state.TRACKING': 'Śledzenie',
+      'tracking.state.PREDICTING': 'Predykcja',
+      'tracking.state.ENDED': 'Zakończone',
+      'tracking.state.ERROR': 'Błąd',
       'tab.logging': 'Logi',
       'tab.tests': 'Testy',
 
@@ -792,6 +933,47 @@ const I18n = (() => {
       'status.waiting': 'Oczekiwanie na dane...',
       'status.disconnected': 'Rozłączony',
       'status.db_off': 'DB Wył.',
+      'status.offline': 'Offline',
+      'status.controller_state': 'Stan kontrolera',
+      'status.object': 'Obiekt',
+      'status.position': 'Pozycja',
+      'status.lbl_status': 'Status',
+      'status.lbl_encoders': 'Enkodery',
+      'status.lbl_guider': 'Guider',
+      'status.lbl_pier_side': 'Strona piera',
+      'status.lbl_meridian_flip': 'Meridian Flip',
+      'status.lbl_time_to_meridian': 'Czas do południka',
+      'status.lbl_servo_position': 'Pozycja serwa (wał silnika)',
+      'status.lbl_telescope_position': 'Teleskop (po przełożeniu)',
+      'status.lbl_motor_velocity': 'Prędkość silnika (rzeczywista)',
+      'status.lbl_tracking_rates': 'Prędkości śledzenia',
+      'status.lbl_axis1': 'Oś 1',
+      'status.lbl_axis2': 'Oś 2',
+      'status.lbl_ra': 'RA',
+      'status.lbl_dec': 'Dec',
+      'status.lbl_altitude': 'Wysokość',
+      'status.lbl_latitude': 'Szerokość',
+      'status.lbl_longitude': 'Długość',
+      'status.lbl_temperature': 'Temperatura',
+      'status.lbl_pressure': 'Ciśnienie',
+      'status.lbl_humidity': 'Wilgotność',
+      'status.lbl_target': 'Cel',
+      'status.lbl_type': 'Typ',
+      'status.lbl_catalog': 'Katalog',
+      'status.lbl_constellation': 'Gwiazdozbiór',
+      'status.lbl_spectral_type': 'Typ widmowy',
+      'status.lbl_v_magnitude': 'Magnituda V',
+      'status.lbl_distance': 'Odległość',
+      'status.lbl_tracking_error_ra': 'Błąd śledzenia RA',
+      'status.lbl_tracking_error_dec': 'Błąd śledzenia Dec',
+      'status.lbl_tracking_performance': 'Wydajność śledzenia',
+      'status.lbl_pointing_error': 'Błąd wskazywania',
+      'status.lbl_enabled': 'Włączone',
+      'status.lbl_disabled': 'Wyłączone',
+      'status.lbl_active': 'Aktywne',
+      'status.lbl_inactive': 'Nieaktywne',
+      'status.lbl_done': 'Wykonano',
+      'status.lbl_not_tracking': 'Brak śledzenia obiektu',
 
       // Panel Sterowania
       'card.slew': 'Slew do Współrzędnych',
@@ -1093,6 +1275,24 @@ const I18n = (() => {
       'db.save_changes': 'Zapisz Zmiany',
       'db.create_object': 'Utwórz Obiekt',
       'db.bulk_import': 'Import Masowy',
+      'db.fmt.csv_title': '✅ CSV (Comma-Separated Values) — w pełni obsługiwany',
+      'db.fmt.csv_desc': 'Jedyny format w pełni zaimplementowany po stronie serwera. Kolumny są dopasowywane do pól obiektów astronomicznych przez field_mapping. Separator wykrywany jest automatycznie (; lub ,).',
+      'db.fmt.csv_keys': 'Dostępne klucze mapowania: name, ra, dec, type, magnitude, constellation, b_magnitude, spectral_type, catalog_id, catalog_name, angular_size, distance, radial_velocity, redshift, notes.',
+      'db.fmt.csv_codes': 'Kody typów: obsługiwane są standardowe kody OpenNGC — Gx (galaktyka), OC (gromada otwarta), Gb (gromada kulista), Pn (mgławica planetarna), Nb (mgławica dyfuzyjna), * (gwiazda), SNR (pozostałość po supernowej), QSO (kwazar) i wiele innych.',
+      'db.fmt.csv_const': 'Konstelacja: używaj standardowych 3-literowych kodów IAU (np. And, Ori, UMa).',
+      'db.fmt.json_title': '⚠️ JSON — niezaimplementowany',
+      'db.fmt.json_desc': 'Format zdefiniowany w protokole gRPC, ale nie jest jeszcze obsługiwany przez serwer. Docelowo spodziewana struktura:',
+      'db.fmt.json_obj': 'Każdy obiekt odpowiada polom zdefiniowanym w AstronomicalObject protobuf.',
+      'db.fmt.fits_title': '⚠️ FITS (Flexible Image Transport System) — niezaimplementowany',
+      'db.fmt.fits_desc': 'Standardowy format używany w astronomii do przechowywania danych obrazowych i tabelarycznych. Docelowo system będzie odczytywać tabele binarne (BINTABLE) z rozszerzeń FITS zawierające kolumny z katalogami obiektów (np. Gaia, 2MASS, SDSS). Wymagana będzie osobna biblioteka (cfitsio).',
+      'db.fmt.votable_title': '⚠️ VOTable (XML) — niezaimplementowany',
+      'db.fmt.votable_desc': 'Format XML przyjęty przez Międzynarodową Unię Astronomiczną (IAU) do wymiany danych tabelarycznych. Docelowo system będzie parsować strukturę RESOURCE → TABLE → FIELD/DATA → TR/TD z mapowaniem typów VOTable na pola protobuf. Wykorzystywany przez serwisy takie jak VizieR, SIMBAD i IRSA.',
+      'db.fmt.simbad_title': '⚠️ SIMBAD — niezaimplementowany',
+      'db.fmt.simbad_desc': 'Format eksportu z bazy danych SIMBAD (CDS, Strasbourg). Docelowo system będzie akceptować wyniki zapytań w formacie tekstowym SIMBAD, zawierające identyfikator obiektu, typ obiektu, współrzędne równikowe (J2000), wielkości gwiazdowe (V, B), klasę widmową i oznaczenia w innych katalogach.',
+      'db.fmt.ned_title': '⚠️ NED (NASA/IPAC Extragalactic Database) — niezaimplementowany',
+      'db.fmt.ned_desc': 'Format eksportu z bazy danych NASA/IPAC zawierającej obiekty pozagalaktyczne. Docelowo system będzie akceptować wyniki zapytań NED w formacie tekstowym, zawierające nazwy obiektów, współrzędne, przesunięcie ku czerwieni (redshift), wielkości gwiazdowe, morfologię galaktyk i odległości.',
+      'db.fmt.mpc_title': '⚠️ MPC (Minor Planet Center) — niezaimplementowany',
+      'db.fmt.mpc_desc': 'Standardowy format używany przez Minor Planet Center do publikacji danych orbitalnych planetoid i komet. Docelowo system będzie parsować format MPC 80-column (lub MPC Packed) zawierający oznaczenia tymczasowe i stałe, elementy orbitalne (a, e, i, Ω, ω, M, epoka), bezwzględną wielkość gwiazdową (H), parametr nachylenia jasności (G) i datę ostatniej obserwacji.',
 
       // Panel Śledzenia
       'card.tracking_status': 'Status Śledzenia',
@@ -1220,6 +1420,75 @@ const I18n = (() => {
       'tests.help_step7_li2': 'Slew montażu do tych samych obiektów, które były używane podczas kalibracji.',
       'tests.help_step7_li3': 'Weryfikację dokładności wskazywania po korektach kalibracyjnych.',
       'tests.help_step7_footer': 'Jeśli żaden obiekt nie jest wybrany w zakładce Calibration, wyświetlane jest ostrzeżenie.',
+
+      // Zakładki usług rozszerzonych
+      'tab.camera': 'Kamera',
+      'camera.info': 'Informacje o kamerze',
+      'camera.model': 'Model',
+      'camera.sensor': 'Sensor',
+      'camera.chip': 'Matryca',
+      'camera.cooler': 'Chłodzenie',
+      'camera.device': 'Urządzenie kamery',
+      'camera.select_placeholder': '— Wybierz kamerę —',
+      'camera.refresh': 'Odśwież',
+      'camera.exposure': 'Ekspozycja',
+      'camera.time_s': 'Czas (s)',
+      'camera.gain': 'Wzmocnienie:',
+      'camera.binning': 'Binning',
+      'camera.filter': 'Filtr',
+      'camera.start_exposure': 'Rozpocznij ekspozycję',
+      'camera.abort': 'Przerwij',
+      'camera.target_temp': 'Temperatura docelowa (°C)',
+      'camera.current': 'Aktualna',
+      'camera.cooler_power': 'Moc chłodzenia',
+      'camera.set_cooler': 'Ustaw chłodzenie',
+      'camera.properties': 'Właściwości kamery',
+      'camera.config': 'Konfiguracja kamery',
+      'camera.select_indi_hint': 'Wybierz kamerę INDI, aby zobaczyć jej właściwości.',
+      'camera.preview_hint': 'Podgląd obrazu pojawi się tutaj',
+      'camera.exposure_running': 'Ekspozycja trwa...',
+      'camera.image_downloaded': 'Obraz pobrany',
+      'camera.saved': 'Zapisano:',
+      'camera.exposure_done_no_image': 'Ekspozycja zakończona (brak obrazu)',
+      'camera.exposure_error': 'Błąd ekspozycji:',
+      'camera.yes': '✅ Tak',
+      'camera.no': 'Nie',
+      'camera.no_props': 'Brak właściwości (wybierz kamerę INDI).',
+      'camera.indi_disconnected': 'Brak połączenia z serwerem INDI kamery.',
+      'camera.property_set': 'Ustawiono',
+      'camera.property_set_error': 'Błąd ustawiania właściwości:',
+      'camera.active_camera': 'Aktywna kamera:',
+      'camera.no_active_camera': 'Brak aktywnej kamery (wybierz kamerę INDI)',
+      'camera.device_selected': 'Wybrano kamerę:',
+      'camera.no_device_selected': 'Brak wybranej kamery',
+      'camera.device_select_error': 'Błąd wyboru kamery:',
+      'tab.focuser': 'Focuser',
+      'tab.guider': 'Guider',
+      'tab.pec': 'PEC',
+      'tab.derotator': 'Derotator',
+      'tab.power': 'Zasilanie',
+      'tab.sequencer': 'Sekwencer',
+      'tab.dome': 'Kopuła',
+      'tab.weather': 'Pogoda',
+      'tab.pulley': 'Krążek',
+      'tab.pid': 'PID',
+      'tab.notifications': 'Powiadomienia',
+      'tab.lx200': 'LX200',
+
+      // Zakładka ustawień UI
+      'ui.layout': 'Układ',
+      'ui.size': 'Rozmiar',
+      'ui.vertical_tabs': 'Pionowy układ zakładek',
+      'ui.font_size': 'Rozmiar czcionki:',
+      'ui.icon_size': 'Rozmiar ikon:',
+      'settings.poll_interval_value': '1 sekunda',
+
+      // Wspólne etykiety sterowania
+      'slew.use_current': 'Użyj aktualnej',
+      'slew.use_current_title': 'Użyj aktualnej (skorygowanej) pozycji',
+      'home.axis1_placeholder': 'np. -12° 30\' 45.2"',
+      'home.axis2_placeholder': 'np. +41° 16\' 12.3"',
+      'cfg.help.no_description': 'Brak opisu.',
 
       // Stopka
       'footer.version': 'Astro Mount Controller v1.0.0',
@@ -1593,6 +1862,15 @@ const I18n = (() => {
    * @param {object} [params] - Optional substitution parameters (e.g. {page: 1})
    * @returns {string}
    */
+  /**
+   * Check whether a key exists in the current language dictionary.
+   * @param {string} key
+   * @returns {boolean}
+   */
+  function has(key) {
+    return !!(dict[currentLang] && Object.prototype.hasOwnProperty.call(dict[currentLang], key));
+  }
+
   function t(key, params) {
     let text;
     if (typeof params === 'string') {
@@ -1638,7 +1916,7 @@ const I18n = (() => {
    * Apply translations to all DOM elements with data-i18n attribute.
    * Also updates title, placeholder, and aria-label attributes.
    */
-  function applyTranslations() {
+  function applyTranslations(skipEvent) {
     // Update <html lang="...">
     document.documentElement.lang = currentLang;
 
@@ -1677,8 +1955,12 @@ const I18n = (() => {
     // Update the language switcher button
     updateLangToggle();
 
-    // Dispatch event so dynamic components (e.g. calibration help) can re-render
-    document.dispatchEvent(new CustomEvent('i18n:applied', { detail: { lang: currentLang } }));
+    // Dispatch event so dynamic components (e.g. calibration help) can re-render.
+    // Re-renderers may inject fresh [data-i18n] nodes and then call
+    // applyTranslations(true) to translate them without recursion.
+    if (!skipEvent) {
+      document.dispatchEvent(new CustomEvent('i18n:applied', { detail: { lang: currentLang } }));
+    }
   }
 
   /**
@@ -1698,6 +1980,7 @@ const I18n = (() => {
   return {
     init,
     t,
+    has,
     getLang,
     setLang,
     toggleLang,

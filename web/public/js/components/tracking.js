@@ -38,6 +38,10 @@ const TrackingComponent = (() => {
     ERROR: 'Error',
   };
 
+  function getTrackingStateLabel(state) {
+    return I18n.t('tracking.state.' + state, TRACKING_STATE_LABELS[state] || state);
+  }
+
   const TRACKING_STATE_CLASSES = {
     IDLE: 'idle',
     SLEWING_TO_START: 'slewing',
@@ -151,7 +155,7 @@ const TrackingComponent = (() => {
     try {
       const status = await Api.startTracking(idInput.value.trim());
       App.showToast(
-        `Tracking started: ${status.object_name || status.object_id} (${TRACKING_STATE_LABELS[status.state] || status.state})`,
+        `Tracking started: ${status.object_name || status.object_id} (${getTrackingStateLabel(status.state)})`,
         'success'
       );
       // Immediately refresh status display
@@ -308,7 +312,7 @@ const TrackingComponent = (() => {
     const badge = $('#tracking-state-badge');
     if (badge) {
       const state = status.state || 'IDLE';
-      const stateLabel = TRACKING_STATE_LABELS[state] || state;
+      const stateLabel = getTrackingStateLabel(state);
       const stateClass = TRACKING_STATE_CLASSES[state] || 'idle';
       badge.className = `status-badge ${stateClass}`;
       badge.textContent = stateLabel;

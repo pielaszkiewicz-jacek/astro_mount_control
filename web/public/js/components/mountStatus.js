@@ -773,6 +773,67 @@ const MountStatusComponent = (() => {
         updateTrackingCardWithDbInfo(objectName);
       }
     }
+
+    // Translate the static English labels emitted by the templates above.
+    localizeStatusPanel();
+  }
+
+  // Known English labels used inside the status templates. Mapping them to
+  // i18n keys keeps the status cards localized without rewriting every
+  // template string.
+  const STATUS_LABEL_KEYS = {
+    'Status': 'status.lbl_status',
+    'Encoders': 'status.lbl_encoders',
+    'Guider': 'status.lbl_guider',
+    'Pier Side': 'status.lbl_pier_side',
+    'Meridian Flip': 'status.lbl_meridian_flip',
+    'Time to Meridian': 'status.lbl_time_to_meridian',
+    'Servo Position (motor shaft)': 'status.lbl_servo_position',
+    'Telescope (after gear ratio)': 'status.lbl_telescope_position',
+    'Motor Velocity (actual)': 'status.lbl_motor_velocity',
+    'Tracking Rates': 'status.lbl_tracking_rates',
+    'Axis 1': 'status.lbl_axis1',
+    'Axis 2': 'status.lbl_axis2',
+    'RA': 'status.lbl_ra',
+    'Dec': 'status.lbl_dec',
+    'Altitude': 'status.lbl_altitude',
+    'Latitude': 'status.lbl_latitude',
+    'Longitude': 'status.lbl_longitude',
+    'Temperature': 'status.lbl_temperature',
+    'Pressure': 'status.lbl_pressure',
+    'Humidity': 'status.lbl_humidity',
+    'Target': 'status.lbl_target',
+    'Type': 'status.lbl_type',
+    'Catalog': 'status.lbl_catalog',
+    'Constellation': 'status.lbl_constellation',
+    'Spectral Type': 'status.lbl_spectral_type',
+    'V Magnitude': 'status.lbl_v_magnitude',
+    'Distance': 'status.lbl_distance',
+    'Tracking Error RA': 'status.lbl_tracking_error_ra',
+    'Tracking Error Dec': 'status.lbl_tracking_error_dec',
+    'Tracking Performance': 'status.lbl_tracking_performance',
+    'Pointing Error': 'status.lbl_pointing_error',
+    'Enabled': 'status.lbl_enabled',
+    'Disabled': 'status.lbl_disabled',
+    'Active': 'status.lbl_active',
+    'Inactive': 'status.lbl_inactive',
+    'Done': 'status.lbl_done',
+    'Not tracking any object': 'status.lbl_not_tracking',
+  };
+
+  function localizeStatusPanel() {
+    if (typeof I18n === 'undefined' || typeof I18n.t !== 'function') return;
+    const panel = document.getElementById('panel-status');
+    if (!panel) return;
+    const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const trimmed = node.nodeValue.trim();
+      const key = STATUS_LABEL_KEYS[trimmed];
+      if (key) {
+        node.nodeValue = node.nodeValue.replace(trimmed, I18n.t(key, trimmed));
+      }
+    }
   }
 
   /**

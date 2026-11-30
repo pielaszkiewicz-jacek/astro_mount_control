@@ -541,6 +541,35 @@ const SettingsComponent = (() => {
     sensor_height: 'advanced',
   };
 
+  // Fallback maps so every help icon has usable content even when a dedicated
+  // PARAM_HELP/GROUP_HELP entry is missing. The field `help` strings are the
+  // English one-line hints defined in CONFIG_GROUPS.
+  const FIELD_HELP_FALLBACK = (() => {
+    const map = {};
+    CONFIG_GROUPS.forEach(group => {
+      (group.fields || []).forEach(field => {
+        if (field.key) map[field.key] = { help: field.help || '', label: field.label || field.key };
+      });
+      (group.sub_groups || []).forEach(sub => {
+        (sub.fields || []).forEach(field => {
+          if (field.key && !map[field.key]) {
+            map[field.key] = { help: field.help || '', label: field.label || field.key };
+          }
+        });
+      });
+    });
+    return map;
+  })();
+
+  const GROUP_LABEL_FALLBACK = (() => {
+    const map = {};
+    CONFIG_GROUPS.forEach(group => {
+      map[group.id] = group.label;
+      (group.sub_groups || []).forEach(sub => { map[sub.id] = sub.label; });
+    });
+    return map;
+  })();
+
   const TIER_STORAGE_KEY = 'astroMountConfigTier';
 
   function getTierMode() {
@@ -2463,16 +2492,33 @@ const SettingsComponent = (() => {
     if (existing) existing.remove();
 
     const isParam = type === 'param';
-    const helpData = isParam ? PARAM_HELP[key] : GROUP_HELP[key];
+    let helpData = isParam ? PARAM_HELP[key] : GROUP_HELP[key];
     if (!helpData) {
-      console.warn('HelpPopup: no data for', key, type);
-      return;
+      if (isParam) {
+        // Graceful fallback: many newer fields do not have a PARAM_HELP entry.
+        // Use the per-field `help` hint (if any) so the tooltip still opens.
+        const fb = FIELD_HELP_FALLBACK[key] || {};
+        helpData = {
+          description: fb.help || '',
+          defaultValue: '—',
+          type: '—',
+          range: '—',
+        };
+      } else {
+        console.warn('HelpPopup: no data for', key, type);
+        return;
+      }
     }
 
     // Build content
     let bodyHtml;
     if (isParam) {
-      const desc = I18n.t('cfg.param.' + key + '.desc', helpData.description || 'Brak opisu.');
+      const isEnglish = typeof I18n.getLang === 'function' && I18n.getLang() === 'en';
+      const hasExplicitDesc = typeof I18n.has === 'function' && I18n.has('cfg.param.' + key + '.desc');
+      const fallback = FIELD_HELP_FALLBACK[key] || {};
+      const desc = (isEnglish && !hasExplicitDesc)
+        ? (fallback.help || fallback.label || I18n.t('cfg.help.no_description'))
+        : I18n.t('cfg.param.' + key + '.desc', helpData.description || I18n.t('cfg.help.no_description'));
       const defVal = I18n.t('cfg.param.' + key + '.default', helpData.defaultValue !== undefined ? String(helpData.defaultValue) : '—');
       const typeVal = I18n.t('cfg.param.' + key + '.type', helpData.type || '—');
       const rangeVal = I18n.t('cfg.param.' + key + '.range', helpData.range || '—');
@@ -2496,8 +2542,12 @@ const SettingsComponent = (() => {
         </div>
       `;
     } else {
-      const desc = I18n.t('cfg.help.' + key, helpData || '');
-      const labelClose = I18n.t('cfg.help.label_close', 'Zamknij');
+      const isEnglish = typeof I18n.getLang === 'function' && I18n.getLang() === 'en';
+      const hasExplicitGroupHelp = typeof I18n.has === 'function' && I18n.has('cfg.help.' + key);
+      const desc = (isEnglish && !hasExplicitGroupHelp)
+        ? (GROUP_LABEL_FALLBACK[key] || key)
+        : I18n.t('cfg.help.' + key, helpData || '');
+      const labelClose = I18n.t('cfg.help.label_close', 'Close');
       bodyHtml = `
         <div class="help-tip-header">
           <span class="help-tip-title">${escapeHtml(key)}</span>
@@ -2734,6 +2784,20 @@ const SettingsComponent = (() => {
    * Wire the Basic/Advanced parameter-scope selector.
    * The choice is a per-browser preference stored in localStorage.
    */
+  /**
+   * Re-render the configuration editor (used after a language change).
+   */
+  function refresh() {
+    const container = $('#config-content');
+    if (container && currentConfig) {
+      renderConfig(currentConfig, container);
+      Utils.enhanceAllAngleInputs(container);
+      startGamepadPolling();
+    }
+    const tierSelect = $('#cfg-tier-select');
+    if (tierSelect) tierSelect.value = getTierMode();
+  }
+
   function initTierSelector() {
     const select = $('#cfg-tier-select');
     if (!select) return;
@@ -2775,5 +2839,5 @@ const SettingsComponent = (() => {
   init();
 
   // Public API
-  return { loadConfig, loadAddresses, initAddressForm, stopGamepadPolling };
+  return { loadConfig, loadAddresses, initAddressForm, refresh, stopGamepadPolling };
 })();

@@ -6,54 +6,58 @@
 const CameraComponent = (() => {
   'use strict';
 
+  function t(key, fallback) {
+    return (typeof I18n !== 'undefined' && typeof I18n.t === 'function') ? I18n.t(key, fallback) : fallback;
+  }
+
   function render() {
     return `
       <div class="camera-dashboard">
-        <h3 style="margin:0 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Camera Info</h3>
+        <h3 style="margin:0 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">${t('camera.info', 'Camera Info')}</h3>
         <div class="sensor-grid">
           <div class="sensor-card">
-            <span class="sensor-label">Model</span>
+            <span class="sensor-label">${t('camera.model', 'Model')}</span>
             <span class="sensor-value" id="cam-model">--</span>
           </div>
           <div class="sensor-card">
-            <span class="sensor-label">Sensor</span>
+            <span class="sensor-label">${t('camera.sensor', 'Sensor')}</span>
             <span class="sensor-value" id="cam-sensor">--</span>
           </div>
           <div class="sensor-card">
-            <span class="sensor-label">Chip</span>
+            <span class="sensor-label">${t('camera.chip', 'Chip')}</span>
             <span class="sensor-value" id="cam-chip">--</span>
           </div>
           <div class="sensor-card">
-            <span class="sensor-label">Cooler</span>
+            <span class="sensor-label">${t('camera.cooler', 'Cooler')}</span>
             <span class="sensor-value" id="cam-cooler">--</span>
           </div>
         </div>
 
-        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Camera Device</h3>
+        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">${t('camera.device', 'Camera Device')}</h3>
         <div class="control-form">
           <div class="form-row" style="gap:8px; align-items:center;">
             <select id="cam-device" class="form-input form-select" style="flex:1;" onchange="CameraComponent.selectDevice()">
-              <option value="">— Wybierz kamerę —</option>
+              <option value="">${t('camera.select_placeholder', '— Select camera —')}</option>
             </select>
-            <button type="button" class="btn btn-secondary" onclick="CameraComponent.refreshDevices()">Refresh</button>
+            <button type="button" class="btn btn-secondary" onclick="CameraComponent.refreshDevices()">${t('camera.refresh', 'Refresh')}</button>
           </div>
           <p id="cam-device-status" style="margin:6px 0 0; font-size:0.8rem; color:var(--color-text-muted);"></p>
         </div>
 
-        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Exposure</h3>
+        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">${t('camera.exposure', 'Exposure')}</h3>
         <div class="control-form">
           <div class="form-row">
             <div class="form-group">
-              <label for="cam-exposure" class="form-label">Time (s)</label>
+              <label for="cam-exposure" class="form-label">${t('camera.time_s', 'Time (s)')}</label>
               <input type="number" id="cam-exposure" class="form-input" value="60" min="0.001" step="0.001" style="width:120px;">
             </div>
             <div class="form-group">
-              <label for="cam-gain" class="form-label">Gain: <span id="cam-gain-label">0</span></label>
+              <label for="cam-gain" class="form-label">${t('camera.gain', 'Gain:')} <span id="cam-gain-label">0</span></label>
               <input type="range" id="cam-gain" class="speed-slider" min="0" max="100" value="0"
                      oninput="document.getElementById('cam-gain-label').textContent=this.value">
             </div>
             <div class="form-group">
-              <label for="cam-binning" class="form-label">Binning</label>
+              <label for="cam-binning" class="form-label">${t('camera.binning', 'Binning')}</label>
               <select id="cam-binning" class="form-input form-select" style="width:80px;">
                 <option value="1">1x1</option>
                 <option value="2">2x2</option>
@@ -61,7 +65,7 @@ const CameraComponent = (() => {
               </select>
             </div>
             <div class="form-group">
-              <label for="cam-filter" class="form-label">Filter</label>
+              <label for="cam-filter" class="form-label">${t('camera.filter', 'Filter')}</label>
               <select id="cam-filter" class="form-input form-select" style="width:80px;">
                 <option value="0">L</option>
                 <option value="1">R</option>
@@ -72,8 +76,8 @@ const CameraComponent = (() => {
             </div>
           </div>
           <div class="action-grid" style="grid-template-columns:1fr 1fr;">
-            <button class="btn btn-primary" onclick="CameraComponent.startExposure()">▶ Start Exposure</button>
-            <button class="btn btn-danger" onclick="CameraComponent.abort()">⏹ Abort</button>
+            <button class="btn btn-primary" onclick="CameraComponent.startExposure()">▶ ${t('camera.start_exposure', 'Start Exposure')}</button>
+            <button class="btn btn-danger" onclick="CameraComponent.abort()">⏹ ${t('camera.abort', 'Abort')}</button>
           </div>
           <div class="progress-bar" style="margin-top:8px;">
             <div id="cam-progress" style="width:0%; height:100%; background:var(--color-primary); border-radius:4px; transition:width 0.3s ease;"></div>
@@ -81,43 +85,43 @@ const CameraComponent = (() => {
           <div id="cam-progress-label" style="margin-top:4px; font-size:0.8rem; text-align:right; color:var(--color-text-muted);">0%</div>
         </div>
 
-        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Cooler</h3>
+        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">${t('camera.cooler', 'Cooler')}</h3>
         <div class="control-form">
           <div class="form-row">
             <div class="form-group">
-              <label for="cam-cooler-target" class="form-label">Target Temperature (°C)</label>
+              <label for="cam-cooler-target" class="form-label">${t('camera.target_temp', 'Target Temperature (°C)')}</label>
               <input type="number" id="cam-cooler-target" class="form-input" value="-10" style="width:120px;">
             </div>
             <div class="form-group">
-              <span class="form-label">Current</span>
+              <span class="form-label">${t('camera.current', 'Current')}</span>
               <span id="cam-cooler-current" style="font-weight:600;">--°C</span>
             </div>
             <div class="form-group">
-              <span class="form-label">Cooler Power</span>
+              <span class="form-label">${t('camera.cooler_power', 'Cooler Power')}</span>
               <span id="cam-cooler-power" style="font-weight:600;">--%</span>
             </div>
             <div class="form-group" style="align-self:flex-end;">
-              <button class="btn btn-secondary" onclick="CameraComponent.setCooler()">Set Cooler</button>
+              <button class="btn btn-secondary" onclick="CameraComponent.setCooler()">${t('camera.set_cooler', 'Set Cooler')}</button>
             </div>
           </div>
         </div>
 
         <div style="display:flex; align-items:center; justify-content:space-between; margin:16px 0 8px;">
-          <h3 style="margin:0; font-size:0.9rem; color:var(--color-text-secondary);">Camera Properties</h3>
-          <button type="button" class="btn btn-secondary" style="font-size:0.75rem;" onclick="CameraComponent.refreshProperties()">Refresh</button>
+          <h3 style="margin:0; font-size:0.9rem; color:var(--color-text-secondary);">${t('camera.properties', 'Camera Properties')}</h3>
+          <button type="button" class="btn btn-secondary" style="font-size:0.75rem;" onclick="CameraComponent.refreshProperties()">${t('camera.refresh', 'Refresh')}</button>
         </div>
 
         <details class="form-section" id="cam-config-section" style="margin-top:16px;">
-          <summary>⚙️ Konfiguracja kamery</summary>
+          <summary>⚙️ ${t('camera.config', 'Camera configuration')}</summary>
           <div class="form-section-body">
             <div id="cam-properties" class="control-form">
-              <p style="margin:0; font-size:0.8rem; color:var(--color-text-muted);">Wybierz kamerę INDI, aby zobaczyć jej właściwości.</p>
+              <p style="margin:0; font-size:0.8rem; color:var(--color-text-muted);">${t('camera.select_indi_hint', 'Select an INDI camera to view its properties.')}</p>
             </div>
           </div>
         </details>
 
         <div id="cam-preview" class="chart-placeholder" style="margin-top:16px; padding:40px; text-align:center; color:var(--color-text-muted); border:1px dashed var(--color-border); border-radius:8px;">
-          📷 Preview image will appear here
+          📷 ${t('camera.preview_hint', 'Preview image will appear here')}
         </div>
       </div>`;
   }
@@ -128,7 +132,7 @@ const CameraComponent = (() => {
     const binning = parseInt(document.getElementById('cam-binning').value);
     const filter = parseInt(document.getElementById('cam-filter').value);
 
-    App.showToast('Ekspozycja trwa... (' + time + ' s)', 'info', 3000);
+    App.showToast(t('camera.exposure_running', 'Exposure in progress...') + ' (' + time + ' s)', 'info', 3000);
 
     // Time-based progress indicator. The proxy blocks until the exposure
     // stream completes, so the UI animates the bar from the requested duration.
@@ -153,7 +157,7 @@ const CameraComponent = (() => {
 
       if (result.image && result.image.data_base64) {
         const filename = downloadImage(result.image);
-        App.showToast('Obraz pobrany (' + (result.image.size_bytes || 0) + ' bajtów)', 'success');
+        App.showToast(t('camera.image_downloaded', 'Image downloaded') + ' (' + (result.image.size_bytes || 0) + ' B)', 'success');
         const preview = document.getElementById('cam-preview');
         if (preview) {
           if (result.image.thumbnail_base64) {
@@ -170,19 +174,19 @@ const CameraComponent = (() => {
             const caption = document.createElement('div');
             caption.style.marginTop = '8px';
             caption.style.fontSize = '0.8rem';
-            caption.textContent = '📷 Zapisano: ' + filename + ' (' + (result.image.size_bytes || 0) + ' bajtów)';
+            caption.textContent = '📷 ' + t('camera.saved', 'Saved:') + ' ' + filename + ' (' + (result.image.size_bytes || 0) + ' B)';
             preview.appendChild(caption);
           } else {
             preview.style.padding = '12px';
-            preview.textContent = '📷 Zapisano: ' + filename + ' (' + (result.image.size_bytes || 0) + ' bajtów)';
+            preview.textContent = '📷 ' + t('camera.saved', 'Saved:') + ' ' + filename + ' (' + (result.image.size_bytes || 0) + ' B)';
           }
         }
       } else {
-        const msg = result.message || 'Ekspozycja zakończona (brak obrazu)';
+        const msg = result.message || t('camera.exposure_done_no_image', 'Exposure finished (no image)');
         App.showToast(msg, result.success === false ? 'info' : 'success');
       }
     } catch (err) {
-      App.showToast('Błąd ekspozycji: ' + err.message, 'error');
+      App.showToast(t('camera.exposure_error', 'Exposure error:') + ' ' + err.message, 'error');
     } finally {
       clearInterval(progressTimer);
       if (progressEl) progressEl.style.width = '100%';
@@ -230,7 +234,7 @@ const CameraComponent = (() => {
       document.getElementById('cam-model').textContent = data.name || '--';
       document.getElementById('cam-sensor').textContent = data.sensor_name || '--';
       document.getElementById('cam-chip').textContent = (data.width || '--') + '×' + (data.height || '--');
-      document.getElementById('cam-cooler').textContent = data.has_cooler ? '✅ Yes' : 'No';
+      document.getElementById('cam-cooler').textContent = data.has_cooler ? t('camera.yes', '✅ Yes') : t('camera.no', 'No');
     }).catch(() => App.showServiceUnavailable('panel-camera', 'Camera service'));
     refreshCooler();
     refreshDevices();
@@ -259,7 +263,7 @@ const CameraComponent = (() => {
     Api.get('/api/camera/properties').then(data => {
       const props = (data.properties || []).filter(p => p.type);
       if (!props.length) {
-        container.innerHTML = '<p style="margin:0; font-size:0.8rem; color:var(--color-text-muted);">Brak właściwości (wybierz kamerę INDI).</p>';
+        container.innerHTML = '<p style="margin:0; font-size:0.8rem; color:var(--color-text-muted);">' + t('camera.no_props', 'No properties (select an INDI camera).') + '</p>';
         return;
       }
 
@@ -300,14 +304,14 @@ const CameraComponent = (() => {
         });
       });
     }).catch(() => {
-      container.innerHTML = '<p style="margin:0; font-size:0.8rem; color:var(--color-text-muted);">Brak połączenia z serwerem INDI kamery.</p>';
+      container.innerHTML = '<p style="margin:0; font-size:0.8rem; color:var(--color-text-muted);">' + t('camera.indi_disconnected', 'No connection to the camera INDI server.') + '</p>';
     });
   }
 
   function setProperty(prop, elem, value) {
     Api.post('/api/camera/property', { property: prop, element: elem, value: String(value) })
-      .then(() => App.showToast(`Ustawiono ${prop}.${elem}`, 'success', 1200))
-      .catch(err => App.showToast('Błąd ustawiania właściwości: ' + err.message, 'error'));
+      .then(() => App.showToast(t('camera.property_set', 'Set') + ' ' + prop + '.' + elem, 'success', 1200))
+      .catch(err => App.showToast(t('camera.property_set_error', 'Failed to set property:') + ' ' + err.message, 'error'));
   }
 
   function refreshDevices() {
@@ -317,7 +321,7 @@ const CameraComponent = (() => {
 
     Api.get('/api/camera/devices').then(data => {
       const current = select.value || data.active_device || '';
-      select.innerHTML = '<option value="">— Wybierz kamerę —</option>';
+      select.innerHTML = '<option value="">' + t('camera.select_placeholder', '— Select camera —') + '</option>';
       (data.devices || []).forEach(d => {
         const opt = document.createElement('option');
         opt.value = d.name;
@@ -327,12 +331,12 @@ const CameraComponent = (() => {
       select.value = current || data.active_device || '';
       if (status) {
         status.textContent = data.active_device
-          ? `Aktywna kamera: ${data.active_device}`
-          : 'Brak aktywnej kamery (wybierz kamerę INDI)';
+          ? t('camera.active_camera', 'Active camera:') + ' ' + data.active_device
+          : t('camera.no_active_camera', 'No active camera (select an INDI camera)');
       }
       refreshProperties();
     }).catch(() => {
-      if (status) status.textContent = 'Brak połączenia z serwerem INDI kamery';
+      if (status) status.textContent = t('camera.indi_disconnected', 'No connection to the camera INDI server.');
     });
   }
 
@@ -344,8 +348,8 @@ const CameraComponent = (() => {
     Api.post('/api/camera/select', { device: select.value })
       .then(() => {
         if (status) status.textContent = select.value
-          ? `Wybrano kamerę: ${select.value}`
-          : 'Brak wybranej kamery';
+          ? t('camera.device_selected', 'Camera selected:') + ' ' + select.value
+          : t('camera.no_device_selected', 'No camera selected');
         refreshInfo();
         // INDI properties arrive asynchronously after the device connects —
         // refresh a few times so the full list becomes visible.
@@ -353,7 +357,7 @@ const CameraComponent = (() => {
         setTimeout(refreshProperties, 1600);
       })
       .catch(err => {
-        if (status) status.textContent = 'Błąd wyboru kamery: ' + err.message;
+        if (status) status.textContent = t('camera.device_select_error', 'Camera selection error:') + ' ' + err.message;
       });
   }
 
