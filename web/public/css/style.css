@@ -176,26 +176,6 @@ body.red-theme.osx-theme {
   --focus-ring: rgba(204, 41, 41, 0.4);
 }
 
-/* Traffic lights — hidden by default, shown only in macOS theme */
-.traffic-lights {
-  display: none;
-}
-body.osx-theme .traffic-lights {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-right: 12px;
-}
-body.osx-theme .tl {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  display: inline-block;
-}
-body.osx-theme .tl-red    { background: #ff5f57; }
-body.osx-theme .tl-yellow { background: #febc2e; }
-body.osx-theme .tl-green  { background: #28c840; }
-
 /* Translucent toolbar chrome */
 body.osx-theme .app-header,
 body.osx-theme .tab-nav-wrapper {
