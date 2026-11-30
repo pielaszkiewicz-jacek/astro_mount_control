@@ -109,6 +109,13 @@ public:
         bool lx200_enabled{false};
         std::string lx200_port{"/dev/ttyUSB0"};
         int lx200_baud_rate{9600};
+
+        // Tracking/guiding telemetry CSV logger.
+        // Logs mount position, axis positions, rates and UTC timestamps while
+        // tracking or guiding; a new CSV file is created when the object changes.
+        bool tracking_log_enabled{false};
+        std::string tracking_log_directory{"/var/log/astro-mount/tracking"};
+        int tracking_log_interval_ms{500};
     };
 
     struct MountStatus {

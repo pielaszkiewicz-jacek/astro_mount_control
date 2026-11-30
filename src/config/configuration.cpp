@@ -278,6 +278,9 @@ public:
         config.tracking_error_retries = mount.value("tracking_error_retries", 3);
         config.tracking_mode = mount.value("tracking_mode", "auto");
         config.auto_track_after_goto = mount.value("auto_track_after_goto", true);
+        config.tracking_log_enabled = mount.value("tracking_log_enabled", false);
+        config.tracking_log_directory = mount.value("tracking_log_directory", "/var/log/astro-mount/tracking");
+        config.tracking_log_interval_ms = mount.value("tracking_log_interval_ms", 500);
         
         // Load environmental defaults from JSON
         config.default_temperature = mount.value("default_temperature", 15.0);
@@ -555,6 +558,9 @@ public:
         mount["tracking_error_retries"] = config.tracking_error_retries;
         mount["tracking_mode"] = config.tracking_mode;
         mount["auto_track_after_goto"] = config.auto_track_after_goto;
+        mount["tracking_log_enabled"] = config.tracking_log_enabled;
+        mount["tracking_log_directory"] = config.tracking_log_directory;
+        mount["tracking_log_interval_ms"] = config.tracking_log_interval_ms;
 
         // Mount orientation quaternion
         mount["orientation_quaternion"] = {config.orientation_quaternion[0],
@@ -950,6 +956,9 @@ private:
         mount_default.tracking_error_retries = 3;
         mount_default.tracking_mode = "auto";
         mount_default.auto_track_after_goto = true;
+        mount_default.tracking_log_enabled = false;
+        mount_default.tracking_log_directory = "/var/log/astro-mount/tracking";
+        mount_default.tracking_log_interval_ms = 500;
         
         // Mount orientation quaternion (default unit quaternion for standard mounts)
         mount_default.orientation_quaternion = {0.0, 0.0, 0.0, 1.0};

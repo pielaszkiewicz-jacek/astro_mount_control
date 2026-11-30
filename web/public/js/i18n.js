@@ -705,6 +705,11 @@ const I18n = (() => {
       'cfg.help.tpoint': 'TPoint model for systematic mount error correction: active terms, measurements, residuals.',
       'cfg.help.servo_init': 'Custom SDO initialization sequence for servo drives. Each entry specifies an axis (0=HA, 1=Dec), CANopen OD index, subindex, 32-bit value, and a description. Sent during drive initialization before normal operation.',
       'cfg.group.servo_init': 'Servo Initialization (SDO Sequence)',
+      'cfg.group.tracking_log': 'Tracking CSV Log',
+      'cfg.field.tracking_log_enabled': 'Enable Tracking CSV Log',
+      'cfg.field.tracking_log_directory': 'Log Directory',
+      'cfg.field.tracking_log_interval_ms': 'Sample Interval (ms)',
+      'cfg.help.tracking_log': 'Writes mount position, axis positions, rates, tracking errors and UTC timestamps to CSV files while tracking or guiding. A new file is created when the tracked object changes.',
       'cfg.field.servo_init_enabled': 'Enable Custom Init Sequence',
       'cfg.field.servo_init_sequence': 'SDO Sequence (JSON array)',
       'cfg.help.field_rotation': 'Computed field rotation: flexure correction, temperature, geometric parameters.',
@@ -1625,6 +1630,11 @@ const I18n = (() => {
 
       // Split tracking loop + PDO fast path
       'cfg.group.split_tracking_loop': 'Pętla Śledzenia (Split) i PDO',
+      'cfg.group.tracking_log': 'Rejestracja CSV Śledzenia',
+      'cfg.field.tracking_log_enabled': 'Włącz Rejestrację CSV Śledzenia',
+      'cfg.field.tracking_log_directory': 'Katalog Logów',
+      'cfg.field.tracking_log_interval_ms': 'Interwał Próbkowania (ms)',
+      'cfg.help.tracking_log': 'Zapisuje pozycję montażu, pozycje osi, prędkości, błędy śledzenia i znaczniki czasu UTC do plików CSV podczas śledzenia lub guidowania. Zmiana śledzonego obiektu tworzy nowy plik.',
       'cfg.field.split_tracking_loop': 'Podzielona Pętla Śledzenia',
       'cfg.field.calc_update_hz': 'Częstotliwość Calc (Hz)',
       'cfg.field.io_update_hz': 'Częstotliwość IO (Hz)',

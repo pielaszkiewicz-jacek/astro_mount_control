@@ -303,6 +303,7 @@ set(NOTIFICATION_SOURCES
 
 set(LOGGING_SOURCES
     src/logging/logger.cpp
+    src/logging/tracking_csv_logger.cpp
 )
 
 set(MAIN_SOURCES

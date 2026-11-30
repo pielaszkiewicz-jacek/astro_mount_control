@@ -354,6 +354,16 @@ const SettingsComponent = (() => {
       ],
     },
     {
+      id: 'tracking_log',
+      label: 'Tracking CSV Log',
+      restartRequired: false,
+      fields: [
+        { key: 'tracking_log_enabled', label: 'Enable Tracking CSV Log', type: 'checkbox', help: 'Write mount position, axis positions, rates, tracking errors and UTC timestamps to a CSV file while tracking or guiding. A new file is created when the tracked object changes.' },
+        { key: 'tracking_log_directory', label: 'Log Directory', type: 'text', help: 'Directory for the tracking CSV files. The directory is created automatically. Files are named tracking_<object>_<timestamp>.csv.' },
+        { key: 'tracking_log_interval_ms', label: 'Sample Interval (ms)', type: 'number', min: 50, max: 60000, step: 50, help: 'Interval between CSV samples while tracking or guiding. Default 500 ms (2 Hz).' },
+      ],
+    },
+    {
       id: 'split_tracking_loop',
       label: 'Split Tracking Loop & PDO',
       restartRequired: true,
@@ -509,6 +519,7 @@ const SettingsComponent = (() => {
     tpoint:              'advanced',
     field_rotation:      'advanced',
     servo_init:          'advanced',
+    tracking_log:        'advanced',
     split_tracking_loop: 'advanced',
     loop_timing:         'advanced',
     guider:              'advanced',
@@ -670,6 +681,7 @@ const SettingsComponent = (() => {
     kalman: 'Filtr Kalmana do estymacji pozycji: szumy procesu i pomiaru, adaptacyjno\u015b\u0107, próg innowacji.',
     tpoint: 'Model TPoint do korekcji b\u0142\u0119dów systematycznych monta\u017cu: aktywne terminy, pomiary, residua.',
     loop_timing: 'Czasy p\u0119tli g\u0142ównej sterownika: interwa\u0142 odpytywania CANopen i cz\u0119stotliwo\u015b\u0107 aktualizacji trackingu.',
+    tracking_log: 'Rejestracja telemetrii \u015bledzenia do pliku CSV: pozycja monta\u017cu, pozycje osi, pr\u0119dko\u015bci, b\u0142\u0119dy \u015bledzenia i znaczniki czasu UTC. Zapis odbywa si\u0119 tylko podczas \u015bledzenia lub guidowania; zmiana obiektu tworzy nowy plik.',
     split_tracking_loop: 'Podzia\u0142 p\u0119tli \u015bledzenia na w\u0105tek obliczeniowy (calc) oraz w\u0105tki komunikacyjne io (writer/reader) wraz z asynchroniczn\u0105 \u015bcie\u017ck\u0105 PDO (TPDO1/RPDO2).',
     servo_init: 'Sekwencja inicjalizacyjna SDO dla serwonap\u0119dów: w\u0142\u0105czenie/wy\u0142\u0105czenie oraz lista wpisów JSON ({axis, index, subindex, value, description}) wysy\u0142anych podczas startu.',
     mount_tracking_mode: 'Tryb \u015bledzenia dla monta\u017cu paralaktycznego. "Position Mode" (domy\u015blny) wysy\u0142a bezwzgl\u0119dne pozycje docelowe do nap\u0119du, co zapewnia stabilne dzia\u0142anie. "Velocity Mode" korzysta z wewn\u0119trznego regulatora PID nap\u0119du, mo\u017ce by\u0107 mniej niezawodny przy niekt\u00f3rych sterownikach (problem z odczytem pr\u0119dko\u015bci 0x606C).',
@@ -1195,6 +1207,26 @@ const SettingsComponent = (() => {
       defaultValue: '20',
       type: 'integer',
       range: '5 – 200',
+    },
+
+    // ── Tracking CSV Log ──
+    tracking_log_enabled: {
+      description: 'W\u0142\u0105cza zapis telemetrii \u015bledzenia/guidowania do pliku CSV. Rejestrowane s\u0105: data i czas UTC, pozycja monta\u017cu (RA/Dec), pozycje osi teleskopu i serwa, pr\u0119dko\u015bci zadane i rzeczywiste oraz b\u0142\u0119dy \u015bledzenia. Zapis trwa tylko podczas \u015bledzenia lub guidowania.',
+      defaultValue: 'false (wy\u0142\u0105czone)',
+      type: 'boolean',
+      range: 'true / false',
+    },
+    tracking_log_directory: {
+      description: 'Katalog docelowy plików CSV. Katalog jest tworzony automatycznie. Nazwa pliku: tracking_<obiekt>_<znacznik_czasu>.csv. Zmiana \u015bledzonego obiektu powoduje utworzenie nowego pliku.',
+      defaultValue: '/var/log/astro-mount/tracking',
+      type: 'string (\u015bcie\u017cka)',
+      range: 'dowolna \u015bcie\u017cka z prawem zapisu',
+    },
+    tracking_log_interval_ms: {
+      description: 'Interwa\u0142 pr\u00f3bkowania telemetrii w milisekundach. Domy\u015blnie 500 ms (2 Hz). Ni\u017csza warto\u015b\u0107 daje wi\u0119ksz\u0105 rozdzielczo\u015b\u0107 kosztem wi\u0119kszego pliku.',
+      defaultValue: '500',
+      type: 'integer',
+      range: '50 – 60000',
     },
 
     // ── Split Tracking Loop + PDO Fast Path ──

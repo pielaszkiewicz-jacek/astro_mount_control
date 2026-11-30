@@ -141,6 +141,11 @@ public:
         // once the slew settles. Runtime-modifiable via UpdateConfiguration.
         bool auto_track_after_goto{true};
 
+        // Tracking/guiding CSV telemetry logger.
+        bool tracking_log_enabled{false};
+        std::string tracking_log_directory{"/var/log/astro-mount/tracking"};
+        int tracking_log_interval_ms{500};
+
         // Position-mode tracking tuning:
         //   tracking_pos_velocity_factor — profile velocity multiplier over the
         //     sidereal servo rate (1.0 = exact sidereal, continuous motion;

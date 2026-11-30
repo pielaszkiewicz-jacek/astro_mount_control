@@ -1079,6 +1079,11 @@ grpc::Status MountControllerServiceImpl::SendGuiderCorrection(grpc::ServerContex
         response->set_tracking_mode(config.mount_config.tracking_mode);
         response->set_auto_track_after_goto(config.mount_config.auto_track_after_goto);
 
+        // Tracking/guiding CSV telemetry logger
+        response->set_tracking_log_enabled(config.tracking_log_enabled);
+        response->set_tracking_log_directory(config.tracking_log_directory);
+        response->set_tracking_log_interval_ms(config.tracking_log_interval_ms);
+
         // Position/rate tolerances for slew operations
         response->set_position_tolerance(config.mount_config.position_tolerance);
         response->set_rate_tolerance(config.mount_config.rate_tolerance);
@@ -1262,6 +1267,11 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
 
     // ── Auto-track after a normal Goto ────────────────────────────
     if (request->has_auto_track_after_goto()) config.mount_config.auto_track_after_goto = request->auto_track_after_goto();
+
+    // ── Tracking/guiding CSV telemetry logger ─────────────────────
+    if (request->has_tracking_log_enabled()) config.tracking_log_enabled = request->tracking_log_enabled();
+    if (!request->tracking_log_directory().empty()) config.tracking_log_directory = request->tracking_log_directory();
+    if (request->tracking_log_interval_ms() != 0) config.tracking_log_interval_ms = request->tracking_log_interval_ms();
     
     // ── Guider configuration ─────────────────────────────────────
     if (request->has_enable_guider()) config.tracking_config.enable_guider = request->enable_guider();

@@ -790,6 +790,14 @@ message Configuration {
     // Goto target once the slew settles. Runtime-modifiable via
     // UpdateConfiguration (no controller restart required).
     optional bool auto_track_after_goto = 112;
+
+    // Tracking/guiding telemetry CSV logger.
+    // When enabled, the controller writes mount position, axis positions,
+    // rates, tracking errors and UTC timestamps to a CSV file while tracking
+    // or guiding. A new file is created when the tracked object changes.
+    optional bool tracking_log_enabled = 113;
+    string tracking_log_directory = 114;
+    int32 tracking_log_interval_ms = 115;
 }
 
 // Health check messages

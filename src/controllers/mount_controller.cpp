@@ -12,10 +12,14 @@
 #include "models/tpoint_model.h"
 #include "proto/mount_controller.pb.h"
 #include "logging/logger.h"
+#include "logging/tracking_csv_logger.h"
 #include <google/protobuf/util/time_util.h>
 #include <chrono>
 #include <ctime>
 #include <thread>
+#include <mutex>
+#include <sstream>
+#include <iomanip>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <filesystem>
@@ -455,8 +459,61 @@ public:
     }
     
     ~Impl() {
+        tracking_csv_logger_.stop();
         stopLx200();
         stopGamepad();  // must join gamepad thread before destroying members
+    }
+
+    // ── Tracking/guiding CSV telemetry logger ───────────────────────────
+    void configureTrackingCsvLogger() {
+        tracking_csv_logger_.configure(config_.tracking_log_enabled,
+                                       config_.tracking_log_directory,
+                                       config_.tracking_log_interval_ms);
+    }
+
+    void startTrackingCsvLogger() {
+        configureTrackingCsvLogger();
+        tracking_csv_logger_.start([this]() { return makeTrackingCsvSample(); });
+    }
+
+    void setTrackingLogObject(const std::string& key, const std::string& name) {
+        std::lock_guard<std::mutex> lock(tracking_log_object_mutex_);
+        tracking_log_object_key_ = key;
+        tracking_log_object_name_ = name;
+    }
+
+    static std::string makeTrackingTargetKey(double ra_hours, double dec_deg) {
+        std::ostringstream oss;
+        oss << "target_ra" << std::fixed << std::setprecision(4) << ra_hours
+            << "_dec" << std::fixed << std::setprecision(3) << dec_deg;
+        return oss.str();
+    }
+
+    logging::TrackingCsvSample makeTrackingCsvSample() {
+        logging::TrackingCsvSample sample;
+        const MountStatus st = getStatus();
+        sample.tracking = st.tracking_active;
+        sample.guiding = st.guider_active;
+        sample.mount_ra_hours = st.current_ra;
+        sample.mount_dec_deg = st.current_dec;
+        sample.telescope_axis1_deg = st.telescope_axis1_position;
+        sample.telescope_axis2_deg = st.telescope_axis2_position;
+        sample.servo_axis1_deg = st.axis1_position;
+        sample.servo_axis2_deg = st.axis2_position;
+        sample.target_ra_hours = st.tracking_target_ra;
+        sample.target_dec_deg = st.tracking_target_dec;
+        sample.commanded_rate_axis1_dps = st.axis1_rate;
+        sample.commanded_rate_axis2_dps = st.axis2_rate;
+        sample.actual_rate_axis1_dps = st.actual_axis1_rate;
+        sample.actual_rate_axis2_dps = st.actual_axis2_rate;
+        sample.tracking_error_ra_arcsec = st.tracking_error_ra;
+        sample.tracking_error_dec_arcsec = st.tracking_error_dec;
+        {
+            std::lock_guard<std::mutex> lock(tracking_log_object_mutex_);
+            sample.object_key = tracking_log_object_key_;
+            sample.object_name = tracking_log_object_name_;
+        }
+        return sample;
     }
     
     bool initialize(const ControllerConfig& config) {
@@ -792,11 +849,15 @@ public:
         // normal slewing/tracking.  UI shows live axes/buttons but
         // the mount is never driven by the gamepad.
         initGamepadInput();
-        
+
+        // Start the tracking/guiding CSV logger (no-op while disabled).
+        startTrackingCsvLogger();
+
         return true;
     }
     
     void shutdown() {
+        tracking_csv_logger_.stop();
         // Idempotency guard: if already UNINITIALIZED, return immediately.
         // Prevents double-shutdown issues such as hal_interface_->shutdown()
         // being called twice, or redundant joinWorkThread()/HAL teardown.
@@ -2306,6 +2367,12 @@ public:
             has_prev_ha_target_log_ = false;
             large_residual_count_ = 0;
             last_large_residual_ = 0.0;
+
+            // Tag the telemetry log with the new target so the CSV logger
+            // rotates to a fresh file when the tracked object changes.
+            setTrackingLogObject(
+                makeTrackingTargetKey(tracking_target_ra_hours_, tracking_target_dec_deg_),
+                makeTrackingTargetKey(tracking_target_ra_hours_, tracking_target_dec_deg_));
 
             tracking_active_ = true;
             // Reset the split-loop command snapshot (no stale command on start).
@@ -7612,6 +7679,9 @@ public:
         std::lock_guard<std::shared_mutex> lock(*state_mutex_);
         config_ = config;
 
+        // Apply the tracking CSV logger settings at runtime.
+        configureTrackingCsvLogger();
+
         // Persist to disk if a config file path has been set
         if (!config_file_path_.empty()) {
             saveConfigToFile();
@@ -7755,6 +7825,13 @@ public:
 
             if (config_.mount_config.max_slew_rate != 0.0) m["max_slew_rate"] = config_.mount_config.max_slew_rate;
             if (config_.mount_config.max_tracking_rate != 0.0) m["max_tracking_rate"] = config_.mount_config.max_tracking_rate;
+            m["tracking_log_enabled"] = config_.tracking_log_enabled;
+            if (!config_.tracking_log_directory.empty()) {
+                m["tracking_log_directory"] = config_.tracking_log_directory;
+            }
+            if (config_.tracking_log_interval_ms > 0) {
+                m["tracking_log_interval_ms"] = config_.tracking_log_interval_ms;
+            }
             if (config_.mount_config.slew_acceleration != 0.0) m["slew_acceleration"] = config_.mount_config.slew_acceleration;
             if (config_.mount_config.tracking_acceleration != 0.0) m["tracking_acceleration"] = config_.mount_config.tracking_acceleration;
 
@@ -8038,6 +8115,9 @@ public:
             return "";
         }
         
+        // Tag the telemetry log with the ephemeris object name.
+        setTrackingLogObject(object_id, object_name.empty() ? object_id : object_name);
+
         // Start tracking
         return startEphemerisTracking(object_id, start_time, lead_time_seconds,
                                      true, false, 1.0, tracking_mode, 0.0, 0.0);
@@ -10307,6 +10387,12 @@ private:
     bool axis_position_control_active_[2]{false, false};  // True when axis is in POSITION_CONTROL mode (step/nudge); allows refreshPositions to show real velocity during position moves
     bool encoders_active_;
     bool guider_active_;
+
+    // Tracking/guiding CSV telemetry logger.
+    logging::TrackingCsvLogger tracking_csv_logger_;
+    mutable std::mutex tracking_log_object_mutex_;
+    std::string tracking_log_object_key_;
+    std::string tracking_log_object_name_;
     bool tpoint_calibrated_;
     bool bootstrap_calibrated_;
     config::BootstrapMode bootstrap_mode_{config::BootstrapMode::BOOTSTRAP_MANUAL};

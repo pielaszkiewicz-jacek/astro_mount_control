@@ -269,6 +269,9 @@ int main(int argc, char* argv[]) {
         mount_cfg.tracking_pos_velocity_margin = cfg_mount.tracking_pos_velocity_margin;
         mount_cfg.tracking_mode = cfg_mount.tracking_mode;
         mount_cfg.auto_track_after_goto = cfg_mount.auto_track_after_goto;
+        controller_config.tracking_log_enabled = cfg_mount.tracking_log_enabled;
+        controller_config.tracking_log_directory = cfg_mount.tracking_log_directory;
+        controller_config.tracking_log_interval_ms = cfg_mount.tracking_log_interval_ms;
         mount_cfg.position_tolerance = cfg_mount.position_tolerance;
         mount_cfg.rate_tolerance = cfg_mount.rate_tolerance;
         mount_cfg.slew_verify_tolerance_servo_deg = cfg_mount.slew_verify_tolerance_servo_deg;

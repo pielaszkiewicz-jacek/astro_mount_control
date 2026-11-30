@@ -173,6 +173,11 @@ function flattenConfig(proto) {
     // Auto-track after a normal Goto (SlewToCoordinates)
     auto_track_after_goto:        proto.auto_track_after_goto !== undefined ? proto.auto_track_after_goto : true,
 
+    // Tracking/guiding CSV telemetry logger
+    tracking_log_enabled:         proto.tracking_log_enabled !== undefined ? proto.tracking_log_enabled : false,
+    tracking_log_directory:       proto.tracking_log_directory || '/var/log/astro-mount/tracking',
+    tracking_log_interval_ms:     proto.tracking_log_interval_ms || 500,
+
     // Loop timing
     controller_poll_ms:           proto.controller_poll_ms || 0,
     tracking_update_ms:           proto.tracking_update_ms || 0,
