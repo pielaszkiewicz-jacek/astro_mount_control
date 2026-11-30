@@ -268,6 +268,47 @@ body.osx-theme .form-textarea:focus {
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
+/* Keep popovers, footer and native controls opaque in the glass layout.
+   Without these overrides the translucent surface tokens make tooltips,
+   the footer status bar and native dropdown lists see-through. */
+body.osx-theme {
+  color-scheme: dark;
+}
+
+body.osx-theme .help-tooltip,
+body.osx-theme .help-tooltip::before,
+body.osx-theme .app-footer {
+  background: #1c1c1e;
+}
+
+body.osx-theme option,
+body.osx-theme optgroup {
+  background-color: #1c1c1e;
+  color: var(--color-text);
+}
+
+body.osx-theme .status-badge.idle,
+body.osx-theme .footer-status-badge.status-idle { background: #2c2c2e; }
+body.osx-theme .status-badge.slewing,
+body.osx-theme .status-badge.warning,
+body.osx-theme .footer-status-badge.status-busy { background: #3a2a00; }
+body.osx-theme .status-badge.tracking,
+body.osx-theme .footer-status-badge.status-tracking { background: #0f2e18; }
+body.osx-theme .status-badge.parked,
+body.osx-theme .footer-status-badge.status-parked { background: #0e2436; }
+body.osx-theme .status-badge.error,
+body.osx-theme .footer-status-badge.status-error { background: #3a1414; }
+body.osx-theme .status-badge.muted { background: #242426; }
+
+/* Same treatment for the red night-vision palette on top of the macOS layout. */
+body.red-theme.osx-theme .help-tooltip,
+body.red-theme.osx-theme .help-tooltip::before,
+body.red-theme.osx-theme .app-footer,
+body.red-theme.osx-theme option,
+body.red-theme.osx-theme optgroup {
+  background: #120202;
+}
+
 /* ─── Night-Vision Toggle Button ──────────────────────────────────────── */
 .theme-toggle {
   display: flex;
