@@ -1060,7 +1060,7 @@ const I18n = (() => {
       'settings.export_title': 'Eksportuj konfigurację do pliku JSON',
       'settings.import_title': 'Importuj konfigurację z pliku JSON',
       'settings.reset_title': 'Resetuj całą konfigurację do wartości domyślnych',
-      'settings.restart_soft': '↻ Mi\xEAkki Restart',
+      'settings.restart_soft': '↻ Miękki Restart',
       'settings.restart_hard': '☠ Twardy Restart',
       'settings.restart_soft_title': 'Prze\u0142aduj konfiguracj\u0119 i zreinicializuj (zachowuje kalibracje)',
       'settings.restart_hard_title': 'Prze\u0142aduj konfiguracj\u0119 i zreinicializuj (USUWA wszystkie kalibracje)',
