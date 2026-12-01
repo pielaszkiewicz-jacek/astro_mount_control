@@ -117,6 +117,10 @@ const SkyMapComponent = (() => {
     'SUPERNOVA_REMNANT',
   ]);
 
+  // Stellar point sources use the d3-celestial star sizing law instead of the
+  // deep-sky symbol sizing law.
+  const STAR_LIKE_TYPES = new Set(['STAR', 'DOUBLE_STAR', 'VARIABLE_STAR']);
+
   // Friendly labels for database object types.
   const TYPE_LABELS = {
     UNKNOWN_TYPE: 'Unknown',
@@ -651,6 +655,92 @@ const SkyMapComponent = (() => {
     return Math.min(MAX_MAG, 4 + (z - 1) * 4.0);
   }
 
+  // d3-celestial sizing laws (celestial.min.js defaults):
+  //   star point radius = stars.size * Kt * exp(stars.exponent * (mag + 2))
+  //   DSO symbol size   = 4 * Kt * exp(-0.05 * (mag + 2)), radius = sqrt(size)/2
+  // Kt equals sqrt(current zoom) for the adaptable projection, i.e. `adapt`.
+  const STAR_SIZE = 7;
+  const STAR_EXPONENT = -0.28;
+  const DSO_SIZE = 4;
+  const DSO_EXPONENT = -0.05;
+
+  /**
+   * Marker radius for point-like database objects, mirroring the size curve
+   * d3-celestial uses for its own star and deep-sky layers. Bright objects are
+   * therefore slightly smaller than before, while the zoom response matches
+   * the library-sourced view.
+   */
+  function pointRadiusForMagnitude(type, mag, adapt) {
+    if (STAR_LIKE_TYPES.has(type)) {
+      const radius = STAR_SIZE * adapt * Math.exp(STAR_EXPONENT * (mag + 2));
+      return Math.max(1.0, Math.min(7, radius));
+    }
+    const symbolSize = DSO_SIZE * adapt * Math.exp(DSO_EXPONENT * (mag + 2));
+    return Math.max(1.2, Math.min(6, Math.sqrt(symbolSize) / 2));
+  }
+
+  // d3-celestial paints a fixed 15°×10° graticule. Extra, progressively denser
+  // grid lines are added on the raw overlay so zooming in reveals a finer grid
+  // (5° → 2° → 1°) without touching the library configuration.
+  const GRATICULE_LEVELS = [
+    { minZoom: 6.0, step: 1, alpha: 0.16 },
+    { minZoom: 2.5, step: 2, alpha: 0.22 },
+    { minZoom: 1.4, step: 5, alpha: 0.28 },
+  ];
+  function graticuleLevelForZoom(zoom) {
+    for (const level of GRATICULE_LEVELS) {
+      if (zoom >= level.minZoom) return level;
+    }
+    return null;
+  }
+  function drawAdaptiveGraticule(ctx, proj, clip, zoom) {
+    const level = graticuleLevelForZoom(zoom);
+    if (!level) return;
+    const step = level.step;
+    // Coarser point sampling keeps the number of projections low while still
+    // following the projection curvature closely enough at these spacings.
+    const sampleStep = Math.max(step, 5);
+    ctx.save();
+    ctx.strokeStyle = `rgba(38, 48, 74, ${level.alpha})`;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+
+    // Meridians (constant RA), sampled in declination.
+    for (let lon = 0; lon < 360; lon += step) {
+      let drawing = false;
+      for (let dec = -90; dec <= 90; dec += sampleStep) {
+        const coord = [lon, dec];
+        if (!clip(coord)) { drawing = false; continue; }
+        const pt = proj(coord);
+        if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+          drawing = false;
+          continue;
+        }
+        if (drawing) ctx.lineTo(pt[0], pt[1]);
+        else { ctx.moveTo(pt[0], pt[1]); drawing = true; }
+      }
+    }
+
+    // Parallels (constant Dec), sampled in right ascension.
+    for (let dec = -90 + step; dec < 90; dec += step) {
+      let drawing = false;
+      for (let lon = 0; lon <= 360; lon += sampleStep) {
+        const coord = [lon, dec];
+        if (!clip(coord)) { drawing = false; continue; }
+        const pt = proj(coord);
+        if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+          drawing = false;
+          continue;
+        }
+        if (drawing) ctx.lineTo(pt[0], pt[1]);
+        else { ctx.moveTo(pt[0], pt[1]); drawing = true; }
+      }
+    }
+
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawCustomLayers() {
     if (typeof Celestial === 'undefined' || !Celestial.context || !Celestial.map) return;
     const ctx = Celestial.context;
@@ -659,6 +749,9 @@ const SkyMapComponent = (() => {
     const zoom = currentZoom();
     const magLimit = magnitudeForZoom(zoom);
     const adapt = Math.sqrt(Math.max(1, zoom));
+
+    // Background grid first, so markers and labels stay on top.
+    drawAdaptiveGraticule(ctx, proj, clip, zoom);
 
     if (source === 'database') {
       const labels = [];
@@ -689,16 +782,18 @@ const SkyMapComponent = (() => {
           r = radiusForAngularSize(proj, coord, extSizeArcmin);
         } else {
           r = hasMag
-            ? Math.max(1.2, Math.min(8, (6.5 - mag) * 1.2 * adapt))
+            ? pointRadiusForMagnitude(type, mag, adapt)
             : 2.5;
         }
 
         // Bright point-like objects keep their type-specific symbol; fainter
-        // objects collapse to a simple dot.  Extended objects always keep their
-        // symbol because their size now encodes the angular extent.
+        // objects collapse to a simple dot.  The threshold follows magnitude
+        // (not the new, smaller radii) so symbol usage stays as before.
+        // Extended objects always keep their symbol because their size encodes
+        // the angular extent.
         const shape = isExtended
           ? markerShape(o.object_type)
-          : ((hasMag && r < 3.0) ? 'dot' : markerShape(o.object_type));
+          : ((hasMag && mag > 4.0) ? 'dot' : markerShape(o.object_type));
 
         drawMarker(ctx, pt[0], pt[1], r, shape, typeColor(o.object_type));
 
