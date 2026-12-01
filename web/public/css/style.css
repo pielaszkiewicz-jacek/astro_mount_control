@@ -3940,6 +3940,12 @@ body.red-theme .splash-logo svg {
   flex: 0 0 auto;
 }
 
+/* The RA/Dec mode is hidden for end users (Observer is the default view).
+   The `.btn` display rule would otherwise override the native [hidden]. */
+.skymap-toolbar .btn[hidden] {
+  display: none;
+}
+
 .skymap-toolbar .btn.active {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;

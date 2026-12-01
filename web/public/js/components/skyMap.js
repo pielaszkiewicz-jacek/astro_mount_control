@@ -8,9 +8,9 @@
  * one-click centring on the telescope, and a maximise (fullscreen) toggle.
  *
  * View modes map onto d3-celestial projections:
- *   - "equatorial" (default): full-sky equirectangular RA/Dec chart,
- *   - "polar":     orthographic view centred on the north celestial pole,
- *   - "horizontal": orthographic view centred on the local zenith.
+ *   - "equatorial": full-sky equirectangular RA/Dec chart (hidden in the UI),
+ *   - "polar":      orthographic view centred on the north celestial pole,
+ *   - "horizontal": orthographic view centred on the local zenith (default).
  */
 
 const SkyMapComponent = (() => {
@@ -189,11 +189,15 @@ const SkyMapComponent = (() => {
   let displayObjects = [];
   let initialized = false;
   let mapCreated = false;
+  // Observer view is recentred once the real site coordinates are known.
+  let observerCentered = false;
   let pointerDownPos = null;
   let selectedObject = null;
   let mountTimer = null;
 
-  let viewMode = 'equatorial';
+  // Observer (local zenith) view is the default; the RA/Dec mode button is
+  // hidden for end users but the mode itself is kept for internal use.
+  let viewMode = 'horizontal';
   let source = 'database';
   let location = { latitude: 52.0, longitude: 21.0 };
   let mountRaHours = null;
@@ -257,6 +261,14 @@ const SkyMapComponent = (() => {
       mountDecDeg = (typeof status.current_dec === 'number') ? status.current_dec : null;
     } catch (err) {
       console.warn('[SkyMap] Failed to read mount status:', err);
+    }
+    // The default Observer view is built before the controller reports its
+    // location. Recentre it once on the first successful status response so
+    // the zenith matches the actual observing site.
+    if (viewMode === 'horizontal' && mapCreated && !observerCentered &&
+        typeof Celestial !== 'undefined' && typeof Celestial.rotate === 'function') {
+      observerCentered = true;
+      Celestial.rotate({ center: centerForMode() });
     }
     updateCenterButton();
     redrawMap();
