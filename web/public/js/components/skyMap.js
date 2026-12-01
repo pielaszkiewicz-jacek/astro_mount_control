@@ -23,36 +23,51 @@ const SkyMapComponent = (() => {
   const MAX_OBJECTS = 180000;
   const MOUNT_POLL_MS = 2000;
 
-  // Colors for database objects by type.
-  const TYPE_COLORS = {
-    UNKNOWN_TYPE:         '#b0b0b0',
-    STAR:                 '#f5f5f5',
-    DOUBLE_STAR:          '#e6eeff',
-    VARIABLE_STAR:        '#ffab91',
-    STAR_CLUSTER_OPEN:    '#ffb74d',
-    STAR_CLUSTER_GLOBULAR:'#ffd54f',
-    PLANETARY_NEBULA:     '#4dd0e1',
-    DIFFUSE_NEBULA:       '#66bb6a',
-    DARK_NEBULA:          '#78909c',
-    EMISSION_NEBULA:      '#8bc34a',
-    REFLECTION_NEBULA:    '#80cbc4',
-    GALAXY_SPIRAL:        '#4fc3f7',
-    GALAXY_ELLIPTICAL:    '#82b1ff',
-    GALAXY_IRREGULAR:     '#40c4ff',
-    GALAXY_LENTICULAR:    '#b39ddb',
-    QUASAR:               '#e040fb',
-    SUPERNOVA_REMNANT:    '#e57373',
-    PLANET:               '#ff7043',
-    DWARF_PLANET:         '#ff8a65',
-    MOON:                 '#eeeeee',
-    ASTEROID:             '#a1887f',
-    COMET:                '#4db6ac',
-    SATELLITE:            '#90a4ae',
-    EXOPLANET:            '#ff8a65',
-    ARTIFICIAL_SATELLITE: '#90a4ae',
-    SPACE_DEBRIS:         '#78909c',
+  // Database object colours follow d3-celestial's own palette: every service
+  // type is mapped to the library's DSO symbol code, and the colour itself is
+  // read from the live library (Celestial.color / Celestial.starColor) so the
+  // database markers match the built-in catalogue symbols exactly.
+  const LIBRARY_TYPE_CODES = {
+    UNKNOWN_TYPE:         'pos',
+    STAR:                 'star',
+    DOUBLE_STAR:          'star',
+    VARIABLE_STAR:        'star',
+    STAR_CLUSTER_OPEN:    'oc',
+    STAR_CLUSTER_GLOBULAR:'gc',
+    PLANETARY_NEBULA:     'pn',
+    DIFFUSE_NEBULA:       'en',
+    EMISSION_NEBULA:      'en',
+    REFLECTION_NEBULA:    'rn',
+    DARK_NEBULA:          'dn',
+    GALAXY_SPIRAL:        's',
+    GALAXY_ELLIPTICAL:    'e',
+    GALAXY_IRREGULAR:     'i',
+    GALAXY_LENTICULAR:    's0',
+    QUASAR:               'pos',
+    SUPERNOVA_REMNANT:    'snr',
+    PLANET:               'pos',
+    DWARF_PLANET:         'pos',
+    MOON:                 'pos',
+    ASTEROID:             'pos',
+    COMET:                'pos',
+    SATELLITE:            'pos',
+    EXOPLANET:            'pos',
+    ARTIFICIAL_SATELLITE: 'pos',
+    SPACE_DEBRIS:         'pos',
   };
-  const DEFAULT_COLOR = '#b0b0b0';
+
+  // d3-celestial defaults (celestial.min.js → dsos.symbols + stars.style),
+  // used only before the library exposes its live palette.
+  const LIBRARY_COLOR_FALLBACKS = {
+    star: '#ffffff',
+    gg: '#ff0000', g: '#ff0000', s: '#ff0000', s0: '#ff0000',
+    sd: '#ff0000', e: '#ff0000', i: '#ff0000',
+    oc: '#ff9900', gc: '#ff9900',
+    en: '#ff00cc', bn: '#ff00cc', sfr: '#cc00ff',
+    rn: '#0000ff', pn: '#00cccc', snr: '#ff00cc',
+    dn: '#999999', pos: '#cccccc',
+  };
+  const DEFAULT_COLOR = '#cccccc';
 
   // Marker shapes for database objects by type (standard sky-map conventions).
   const TYPE_SHAPES = {
@@ -374,8 +389,36 @@ const SkyMapComponent = (() => {
   function toCoord(raHours, decDeg) {
     return [((raHours * 15) % 360 + 360) % 360, decDeg];
   }
+  /**
+   * Colour assigned by d3-celestial to the given symbol code.
+   * Prefers the live library palette and falls back to its documented
+   * defaults while the map library is not initialised yet.
+   */
+  function libraryColor(code) {
+    if (typeof Celestial === 'undefined') return null;
+    try {
+      if (code === 'star') {
+        if (typeof Celestial.starColor === 'function') {
+          // Sun-like B-V gives the library's default warm-white star colour.
+          const color = Celestial.starColor({ properties: { bv: 0.65 } });
+          if (color) return color;
+        }
+        return null;
+      }
+      if (typeof Celestial.color === 'function') {
+        const color = Celestial.color(code);
+        if (color && color !== '#000') return color;
+      }
+    } catch (err) {
+      // Fall through to the static library defaults below.
+    }
+    return null;
+  }
   function typeColor(type) {
-    return TYPE_COLORS[(type || '').toUpperCase()] || DEFAULT_COLOR;
+    const code = LIBRARY_TYPE_CODES[(type || '').toUpperCase()] || 'pos';
+    return libraryColor(code) ||
+           LIBRARY_COLOR_FALLBACKS[code] ||
+           DEFAULT_COLOR;
   }
   function typeLabel(type) {
     return TYPE_LABELS[(type || '').toUpperCase()] || (type || 'Object');
@@ -1110,9 +1153,11 @@ const SkyMapComponent = (() => {
 
   function categoryColor(cat) {
     for (const ty of cat.types) {
-      if (TYPE_COLORS[ty]) return TYPE_COLORS[ty];
+      if (Object.prototype.hasOwnProperty.call(LIBRARY_TYPE_CODES, ty)) {
+        return typeColor(ty);
+      }
     }
-    return DEFAULT_COLOR;
+    return typeColor('UNKNOWN_TYPE');
   }
 
   /**
