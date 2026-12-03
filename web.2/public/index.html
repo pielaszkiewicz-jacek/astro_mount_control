@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1c2434">
+  <meta name="description" content="Astronomical Mount Controller — TailAdmin web console">
+  <title>Astro Mount Control · TailAdmin</title>
+  <link rel="stylesheet" href="css/tailadmin.css">
+</head>
+<body>
+  <!-- ─── Splash ───────────────────────────────────────────────────────── -->
+  <div id="splash-screen" class="ta-splash" role="status" aria-label="Loading Astro Mount Control">
+    <div class="ta-splash-content">
+      <div class="ta-splash-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <circle cx="12" cy="12" r="6"/>
+          <circle cx="12" cy="12" r="2"/>
+          <line x1="12" y1="2" x2="12" y2="6"/>
+          <line x1="12" y1="18" x2="12" y2="22"/>
+          <line x1="2" y1="12" x2="6" y2="12"/>
+          <line x1="18" y1="12" x2="22" y2="12"/>
+        </svg>
+      </div>
+      <h1 class="ta-splash-title">Astro Mount Control</h1>
+      <div class="ta-spinner" aria-hidden="true"></div>
+      <p class="ta-splash-status" data-i18n="splash.loading">Initialising control console…</p>
+      <p class="ta-splash-countdown" id="splash-countdown" aria-hidden="true"></p>
+    </div>
+  </div>
+
+  <!-- ─── App shell ────────────────────────────────────────────────────── -->
+  <div class="ta-layout">
+    <!-- Sidebar -->
+    <aside class="ta-sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="ta-sidebar-header">
+        <span class="ta-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="4"/>
+            <line x1="12" y1="1.5" x2="12" y2="5"/>
+            <line x1="12" y1="19" x2="12" y2="22.5"/>
+            <line x1="1.5" y1="12" x2="5" y2="12"/>
+            <line x1="19" y1="12" x2="22.5" y2="12"/>
+          </svg>
+        </span>
+        <div class="ta-brand">
+          <span class="ta-brand-title">Astro Mount</span>
+          <span class="ta-brand-sub">TailAdmin Console</span>
+        </div>
+        <button class="ta-sidebar-close" id="sidebar-close" type="button" aria-label="Close navigation">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <nav class="ta-sidebar-nav" id="tab-nav" role="tablist" aria-label="Mount control sections">
+        <p class="ta-nav-label" data-i18n="nav.overview">Overview</p>
+        <button class="tab-btn active" data-tab="status" role="tab" aria-selected="true">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="20" x2="4" y2="12"/><line x1="9" y1="20" x2="9" y2="6"/><line x1="14" y1="20" x2="14" y2="2"/><line x1="19" y1="20" x2="19" y2="10"/></svg></span>
+          <span class="tab-label" data-i18n="tab.status">Status</span>
+        </button>
+        <button class="tab-btn" data-tab="control" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6,3 20,12 6,21"/></svg></span>
+          <span class="tab-label" data-i18n="tab.control">Control</span>
+        </button>
+        <button class="tab-btn" data-tab="skymap" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+          <span class="tab-label" data-i18n="tab.sky_map">Sky Map</span>
+        </button>
+
+        <p class="ta-nav-label" data-i18n="nav.observing">Observing</p>
+        <button class="tab-btn" data-tab="database" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="9" ry="3"/><path d="M3 6v12c0 1.66 4.03 3 9 3s9-1.34 9-3V6"/><line x1="3" y1="12" x2="21" y2="12" opacity="0.4"/></svg></span>
+          <span class="tab-label" data-i18n="tab.database">Database</span>
+        </button>
+        <button class="tab-btn" data-tab="calibration" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg></span>
+          <span class="tab-label" data-i18n="tab.calibration">Calibration</span>
+        </button>
+        <button class="tab-btn" data-tab="tracking" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="3" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="21"/><line x1="3" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="21" y2="12"/></svg></span>
+          <span class="tab-label" data-i18n="tab.tracking">Tracking</span>
+        </button>
+        <button class="tab-btn" data-tab="sequencer" role="tab" aria-selected="false" data-service="sequencer">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
+          <span class="tab-label" data-i18n="tab.sequencer">Sequencer</span>
+        </button>
+
+        <p class="ta-nav-label" data-i18n="nav.equipment">Equipment</p>
+        <button class="tab-btn" data-tab="camera" role="tab" aria-selected="false" data-service="camera">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+          <span class="tab-label" data-i18n="tab.camera">Camera</span>
+        </button>
+        <button class="tab-btn" data-tab="focuser" role="tab" aria-selected="false" data-service="focuser">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg></span>
+          <span class="tab-label" data-i18n="tab.focuser">Focuser</span>
+        </button>
+        <button class="tab-btn" data-tab="guider" role="tab" aria-selected="false" data-service="guider">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="12"/><line x1="12" y1="12" x2="16" y2="16"/></svg></span>
+          <span class="tab-label" data-i18n="tab.guider">Guider</span>
+        </button>
+        <button class="tab-btn" data-tab="pec" role="tab" aria-selected="false" data-service="pec">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
+          <span class="tab-label" data-i18n="tab.pec">PEC</span>
+        </button>
+        <button class="tab-btn" data-tab="derotator" role="tab" aria-selected="false" data-service="derotator">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg></span>
+          <span class="tab-label" data-i18n="tab.derotator">Derotator</span>
+        </button>
+        <button class="tab-btn" data-tab="dome" role="tab" aria-selected="false" data-service="dome">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>
+          <span class="tab-label" data-i18n="tab.dome">Dome</span>
+        </button>
+        <button class="tab-btn" data-tab="weather" role="tab" aria-selected="false" data-service="weather">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg></span>
+          <span class="tab-label" data-i18n="tab.weather">Weather</span>
+        </button>
+        <button class="tab-btn" data-tab="power" role="tab" aria-selected="false" data-service="power">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
+          <span class="tab-label" data-i18n="tab.power">Power</span>
+        </button>
+        <button class="tab-btn" data-tab="pulley" role="tab" aria-selected="false" data-service="pulley">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H5.78a1.65 1.65 0 0 0-1.51 1 1.65 1.65 0 0 0 .33 1.82l.04.04A10 10 0 0 0 12 18a10 10 0 0 0 7.36-2.96z"/></svg></span>
+          <span class="tab-label" data-i18n="tab.pulley">Pulley</span>
+        </button>
+        <button class="tab-btn" data-tab="pidcal" role="tab" aria-selected="false" data-service="pidcal">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg></span>
+          <span class="tab-label" data-i18n="tab.pid">PID</span>
+        </button>
+
+        <p class="ta-nav-label" data-i18n="nav.system">System</p>
+        <button class="tab-btn" data-tab="settings" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><circle cx="9" cy="9" r="3"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="16" cy="16" r="3"/></svg></span>
+          <span class="tab-label" data-i18n="tab.settings">Settings</span>
+        </button>
+        <button class="tab-btn" data-tab="logging" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
+          <span class="tab-label" data-i18n="tab.logging">Logging</span>
+        </button>
+        <button class="tab-btn" data-tab="notifications" role="tab" aria-selected="false" data-service="notifications">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+          <span class="tab-label" data-i18n="tab.notifications">Notifications</span>
+        </button>
+        <button class="tab-btn" data-tab="lx200" role="tab" aria-selected="false" data-service="lx200">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+          <span class="tab-label" data-i18n="tab.lx200">LX200</span>
+        </button>
+        <button class="tab-btn" data-tab="tests" role="tab" aria-selected="false">
+          <span class="tab-icon-svg"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span>
+          <span class="tab-label" data-i18n="tab.tests">Tests</span>
+        </button>
+      </nav>
+
+      <div class="ta-sidebar-footer">
+        <div><strong>Astro Mount Controller</strong></div>
+        <div>web.2 · TailAdmin UI · v1.0.0</div>
+      </div>
+    </aside>
+
+    <div class="ta-sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <!-- Main column -->
+    <div class="ta-main">
+      <header class="ta-header">
+        <div class="ta-header-left">
+          <button class="ta-icon-btn" id="sidebar-toggle" type="button" aria-label="Toggle navigation" title="Toggle navigation">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          </button>
+          <div class="ta-breadcrumb">
+            <span class="ta-breadcrumb-title" id="page-title">Status</span>
+            <span class="ta-breadcrumb-sub" id="page-subtitle">Real-time mount overview</span>
+          </div>
+        </div>
+        <div class="ta-header-right">
+          <button id="lang-toggle" class="ta-icon-btn" type="button" title="Switch language" aria-label="Switch language">
+            <span id="lang-toggle-label" style="font-size:0.72rem;font-weight:700;">PL</span>
+          </button>
+          <button id="fullscreen-toggle" class="ta-icon-btn" type="button" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          </button>
+          <button id="theme-toggle" class="ta-icon-btn" type="button" title="Switch theme (light / dark / night)" aria-label="Switch theme">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <span id="connection-indicator" class="connection-badge disconnected" title="Mount controller connection">
+            <span class="badge-dot"></span><span class="badge-label" data-i18n="status.disconnected">Offline</span>
+          </span>
+          <span id="db-connection-indicator" class="connection-badge disconnected" title="Object database connection">
+            <span class="badge-dot"></span><span class="badge-label" data-i18n="status.db_off">DB Off</span>
+          </span>
+        </div>
+      </header>
+
+      <main class="ta-content" role="main">
+        <div class="tab-panels">
+
+          <!-- ═══ Status ═════════════════════════════════════════════════ -->
+          <section id="panel-status" class="tab-panel active" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="status.title">Mount overview</h2>
+                <p class="ta-page-desc" data-i18n="status.desc">Live telemetry from the mount controller.</p>
+              </div>
+              <span id="status-badge" class="status-badge idle">IDLE</span>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title" data-i18n="card.mount_status">Mount Status</h3>
+                </div>
+                <div class="ta-card-body"><div id="mount-status-content" class="ta-info-list"><div class="status-placeholder" data-i18n="status.connecting">Connecting…</div></div></div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.position">Position</h3></div>
+                <div class="ta-card-body"><div id="position-content" class="ta-info-list"><div class="status-placeholder" data-i18n="status.waiting">Waiting for data…</div></div></div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.environment">Environment</h3></div>
+                <div class="ta-card-body"><div id="environment-content" class="ta-info-list"><div class="status-placeholder" data-i18n="status.waiting">Waiting for data…</div></div></div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.location">Location</h3></div>
+                <div class="ta-card-body"><div id="location-content" class="ta-info-list"><div class="status-placeholder" data-i18n="status.waiting">Waiting for data…</div></div></div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.tracking">Tracking</h3></div>
+                <div class="ta-card-body"><div id="tracking-content" class="ta-info-list"><div class="status-placeholder" data-i18n="status.waiting">Waiting for data…</div></div></div>
+              </div>
+
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title" data-i18n="card.axis_velocity">Axis Velocity</h3>
+                  <span class="chart-legend">
+                    <span class="legend-item"><span class="legend-dot" style="background:#4fc3f7"></span> <span data-i18n="chart.axis1">Axis 1</span></span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#81c784"></span> <span data-i18n="chart.axis2">Axis 2</span></span>
+                  </span>
+                  <span class="chart-controls">
+                    <label class="toggle-label" title="Lock Y-axis scale"><input type="checkbox" id="vel-scale-lock" checked> <span>🔒</span></label>
+                    <label class="toggle-label" title="Moving average"><input type="checkbox" id="vel-ma-toggle" checked> <span>MA</span></label>
+                    <input type="number" id="vel-ma-window" class="ma-window-input" value="5" min="2" max="30" step="1" title="Moving average window">
+                    <label class="toggle-label" title="Exponential smoothing"><input type="checkbox" id="vel-smooth-toggle" checked> <span>~</span></label>
+                  </span>
+                </div>
+                <div class="ta-card-body">
+                  <div class="chart-shell">
+                    <canvas id="velocity-canvas" class="velocity-canvas" width="600" height="220"></canvas>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Control ════════════════════════════════════════════════ -->
+          <section id="panel-control" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="control.title">Mount control</h2>
+                <p class="ta-page-desc" data-i18n="control.desc">Slew, jog and manage the mount safely.</p>
+              </div>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.slew">Slew to coordinates</h3></div>
+                <div class="ta-card-body">
+                  <form id="slew-form">
+                    <div class="ta-form-grid">
+                      <div class="ta-field">
+                        <label for="slew-ra" data-i18n="slew.ra_label">Right Ascension (hours)</label>
+                        <input type="text" id="slew-ra" class="ta-input" placeholder="e.g. 10.5 or 10h 30m 00s">
+                      </div>
+                      <div class="ta-field">
+                        <label for="slew-dec" data-i18n="slew.dec_label">Declination (degrees)</label>
+                        <input type="text" id="slew-dec" class="ta-input" placeholder="e.g. 41.27 or +41 deg 16 min 12 sec">
+                      </div>
+                    </div>
+                    <div class="ta-row">
+                      <button type="button" id="btn-slew-use-current" class="ta-btn ta-btn-secondary" data-i18n="slew.use_current">Use current</button>
+                      <button type="submit" id="btn-slew" class="ta-btn ta-btn-primary" data-i18n="slew.btn">Slew</button>
+                      <button type="button" id="btn-track" class="ta-btn ta-btn-success" data-i18n="slew.track_btn">Slew & Track</button>
+                    </div>
+                  </form>
+                  <hr class="ta-divider">
+                  <div class="ta-row">
+                    <div class="ta-field" style="flex:1 1 240px;">
+                      <label for="slew-object-search" data-i18n="slew.search_label">Find object in database</label>
+                      <input type="text" id="slew-object-search" class="ta-input" placeholder="M31, Vega, NGC 224…">
+                    </div>
+                    <button type="button" id="btn-slew-search" class="ta-btn ta-btn-secondary" data-i18n="slew.search_btn">Search</button>
+                  </div>
+                  <div id="slew-search-results" class="calibration-search-results"></div>
+                </div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.quick_actions">Quick actions</h3></div>
+                <div class="ta-card-body">
+                  <div class="action-grid">
+                    <button id="btn-stop" class="ta-btn ta-btn-danger" data-i18n="btn.stop">Stop</button>
+                    <button id="btn-park" class="ta-btn ta-btn-warning" data-i18n="btn.park">Park</button>
+                    <button id="btn-unpark" class="ta-btn ta-btn-secondary" data-i18n="btn.unpark">Unpark</button>
+                    <button id="btn-clear-errors" class="ta-btn ta-btn-secondary" data-i18n="btn.clear_errors">Clear errors</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.home">🏠 Home reference</h3></div>
+                <div class="ta-card-body">
+                  <p class="ta-help" data-i18n="home.description">Point the telescope at a known object, then set reference axis coordinates.</p>
+                  <div class="ta-form-grid">
+                    <div class="ta-field"><label for="home-axis1" data-i18n="home.axis1_label">Axis 1 (°)</label><input type="text" id="home-axis1" class="ta-input" value="0"></div>
+                    <div class="ta-field"><label for="home-axis2" data-i18n="home.axis2_label">Axis 2 (°)</label><input type="text" id="home-axis2" class="ta-input" value="0"></div>
+                  </div>
+                  <button id="btn-home" class="ta-btn ta-btn-primary ta-btn-full" data-i18n="btn.home">Set home reference</button>
+                </div>
+              </div>
+
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title" data-i18n="card.axis_control">Axis control</h3>
+                  <span id="axis-mode-badge" class="status-badge idle" data-i18n="axis.mode_low">Low-level</span>
+                </div>
+                <div class="ta-card-body">
+                  <div id="axis-mode-info" class="axis-mode-info"><span id="axis-mode-text" data-i18n="axis.mode_uncalibrated">Uncalibrated — direct axis velocity control</span></div>
+
+                  <div class="axis-pad">
+                    <button id="btn-axis-up" class="ta-btn btn-axis btn-axis-up" type="button" title="Dec+ / Alt+">▲</button>
+                    <button id="btn-axis-left" class="ta-btn btn-axis btn-axis-left" type="button" title="RA− / Az−">◄</button>
+                    <div class="axis-pad-center">
+                      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="2" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="22" y2="12"/></svg>
+                    </div>
+                    <button id="btn-axis-right" class="ta-btn btn-axis btn-axis-right" type="button" title="RA+ / Az+">►</button>
+                    <button id="btn-axis-down" class="ta-btn btn-axis btn-axis-down" type="button" title="Dec− / Alt−">▼</button>
+                  </div>
+
+                  <div class="axis-mode-select">
+                    <span class="axis-mode-label" data-i18n="axis.mode_label">Mode:</span>
+                    <button id="axis-mode-toggle" class="ta-btn ta-btn-sm ta-btn-secondary" type="button"><span id="axis-mode-toggle-label" data-i18n="axis.mode_velocity">Velocity</span></button>
+                    <div id="axis-step-control" class="axis-mode-select" style="display:none;margin:0;">
+                      <label class="axis-mode-label" for="axis-step-size" data-i18n="axis.step_label">Step (°)</label>
+                      <input type="number" id="axis-step-size" class="ta-input axis-step-input" value="1.0" min="0.01" max="360" step="0.1">
+                    </div>
+                    <label class="checkbox-label" style="margin-left:auto;">
+                      <input type="checkbox" id="axis-speed-ref-toggle"> <span data-i18n="axis.speed_ref_telescope">Telescope axis (°/s)</span>
+                    </label>
+                  </div>
+
+                  <div class="speed-control">
+                    <label for="axis-speed"><span data-i18n="axis.speed_label">Speed</span>: <span id="axis-speed-label">1.0</span> °/s</label>
+                    <div class="slider-with-input">
+                      <input type="range" id="axis-speed" min="0.01" max="4000" step="0.01" value="1">
+                      <input type="number" id="axis-speed-input" class="speed-input" min="0.01" max="4000" step="0.01" value="1">
+                    </div>
+                    <div class="speed-labels"><span data-i18n="axis.slow">Slow</span><span data-i18n="axis.fast">Fast</span></div>
+                  </div>
+
+                  <div class="speed-control">
+                    <label for="axis-accel"><span data-i18n="axis.accel_label">Acceleration</span>: <span id="axis-accel-label">50</span> °/s²</label>
+                    <div class="slider-with-input">
+                      <input type="range" id="axis-accel" min="0.1" max="10000" step="0.1" value="50">
+                      <input type="number" id="axis-accel-input" class="speed-input" min="0.1" max="10000" step="0.1" value="50">
+                    </div>
+                  </div>
+
+                  <div class="speed-control">
+                    <label for="axis-decel"><span data-i18n="axis.decel_label">Deceleration</span>: <span id="axis-decel-label">50</span> °/s²</label>
+                    <div class="slider-with-input">
+                      <input type="range" id="axis-decel" min="0.1" max="10000" step="0.1" value="50">
+                      <input type="number" id="axis-decel-input" class="speed-input" min="0.1" max="10000" step="0.1" value="50">
+                    </div>
+                  </div>
+
+                  <button id="btn-emergency-stop" class="ta-btn ta-btn-emergency ta-btn-full" style="margin-top:16px;" data-i18n="axis.emergency_stop">EMERGENCY STOP</button>
+                </div>
+              </div>
+
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.mount_state">Mount state</h3></div>
+                <div class="ta-card-body">
+                  <p class="ta-help" data-i18n="state.hint">Save or restore controller state on the server.</p>
+                  <div class="ta-row">
+                    <div class="ta-field" style="flex:1 1 200px;">
+                      <label for="state-file-name" data-i18n="state.file_label">Filename</label>
+                      <input type="text" id="state-file-name" class="ta-input" placeholder="mount_state.json">
+                    </div>
+                    <button id="btn-state-default-name" class="ta-btn ta-btn-sm ta-btn-secondary" type="button" data-i18n="state.now_btn">Now</button>
+                  </div>
+                  <div class="ta-row">
+                    <button id="btn-save-state" class="ta-btn ta-btn-secondary" data-i18n="state.save_btn">Save state</button>
+                    <button id="btn-load-state" class="ta-btn ta-btn-secondary" data-i18n="state.load_btn">Load state</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Sky map (unchanged d3-celestial implementation) ════════ -->
+          <section id="panel-skymap" class="tab-panel" role="tabpanel">
+            <div class="ta-grid">
+              <div class="ta-card ta-col-span-all">
+                <div id="skymap-panel" class="skymap-panel">
+                  <div class="skymap-panel-header">
+                    <h2 class="ta-card-title" data-i18n="skymap.title">Sky Map</h2>
+                    <div class="skymap-toolbar">
+                      <button id="skymap-mode-eq" class="btn btn-sm btn-secondary" hidden data-i18n="skymap.mode_eq">RA/Dec</button>
+                      <button id="skymap-mode-polar" class="btn btn-sm btn-secondary" data-i18n="skymap.mode_polar">Polar</button>
+                      <button id="skymap-mode-obs" class="btn btn-sm btn-secondary active" data-i18n="skymap.mode_obs">Observer</button>
+                      <label class="skymap-source-label"><span data-i18n="skymap.source_label">Objects:</span>
+                        <select id="skymap-source" class="form-input form-select skymap-source-select">
+                          <option value="database" selected data-i18n="skymap.source_db">Database</option>
+                          <option value="library" data-i18n="skymap.source_lib">Library</option>
+                        </select>
+                      </label>
+                      <button id="skymap-refresh" class="btn btn-sm btn-secondary" type="button" title="Refresh">↻</button>
+                      <button id="skymap-maximize" class="btn btn-sm btn-secondary" type="button" title="Maximize">⛶</button>
+                    </div>
+                  </div>
+                  <div class="skymap-panel-body">
+                    <div class="skymap-controls">
+                      <input id="skymap-search-input" type="text" class="form-input skymap-search" placeholder="Search object...">
+                      <button id="skymap-search-btn" class="btn btn-sm btn-secondary" type="button" data-i18n="skymap.search_btn">Search</button>
+                      <div class="skymap-types">
+                        <button id="skymap-types-toggle" class="btn btn-sm btn-secondary" type="button" data-i18n="skymap.types_btn">Types</button>
+                        <div id="skymap-types-menu" class="skymap-types-menu" hidden></div>
+                      </div>
+                      <button id="skymap-center-mount" class="btn btn-sm btn-secondary" type="button" data-i18n="skymap.center_mount">Center on telescope</button>
+                      <div class="skymap-zoom">
+                        <button id="skymap-zoom-in" class="btn btn-sm btn-secondary" type="button" title="Zoom in">+</button>
+                        <button id="skymap-zoom-out" class="btn btn-sm btn-secondary" type="button" title="Zoom out">−</button>
+                        <button id="skymap-zoom-reset" class="btn btn-sm btn-secondary" type="button" title="Reset zoom">⟳</button>
+                      </div>
+                    </div>
+                    <div class="skymap-stage">
+                      <div id="skymap-container" aria-label="All-sky map"></div>
+                      <div id="skymap-popup" class="skymap-popup" hidden>
+                        <div class="skymap-popup-card" role="dialog" aria-modal="true" aria-labelledby="skymap-popup-title">
+                          <div class="skymap-popup-header">
+                            <h3 id="skymap-popup-title" class="skymap-popup-title"></h3>
+                            <button id="skymap-popup-close" class="skymap-popup-close" type="button" aria-label="Close">×</button>
+                          </div>
+                          <dl id="skymap-popup-body" class="skymap-popup-body"></dl>
+                          <div class="skymap-popup-actions">
+                            <button id="skymap-popup-slew" class="btn btn-sm btn-primary" type="button">Slew</button>
+                            <button id="skymap-popup-track" class="btn btn-sm btn-secondary" type="button">Slew & Track</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div id="skymap-legend" class="skymap-legend"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Database ═══════════════════════════════════════════════ -->
+          <section id="panel-database" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="database.title">Object database</h2>
+                <p class="ta-page-desc" data-i18n="database.desc">Search, inspect and curate the astronomical catalogue.</p>
+              </div>
+              <span id="db-list-count" class="ta-badge ta-badge-info">0</span>
+            </div>
+
+            <div class="ta-card" style="margin-bottom:20px;">
+              <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.search_objects">Search objects</h3></div>
+              <div class="ta-card-body">
+                <div class="ta-row">
+                  <div class="ta-field" style="flex:1 1 260px;">
+                    <label for="db-search-input" data-i18n="db.search_label">Name or catalogue ID</label>
+                    <input type="text" id="db-search-input" class="ta-input" placeholder="M31, NGC 224, Vega…">
+                  </div>
+                  <button id="btn-db-search" class="ta-btn ta-btn-primary" data-i18n="db.search_btn">Search</button>
+                </div>
+                <div class="ta-form-grid">
+                  <div class="ta-field">
+                    <label for="db-type-filter" data-i18n="db.type">Type</label>
+                    <select id="db-type-filter" class="ta-select">
+                      <option value="" data-i18n="db.all_types">All types</option>
+                      <option value="STAR">Star</option>
+                      <option value="DOUBLE_STAR">Double Star</option>
+                      <option value="VARIABLE_STAR">Variable Star</option>
+                      <option value="STAR_CLUSTER_OPEN">Open Cluster</option>
+                      <option value="STAR_CLUSTER_GLOBULAR">Globular Cluster</option>
+                      <option value="PLANETARY_NEBULA">Planetary Nebula</option>
+                      <option value="DIFFUSE_NEBULA">Diffuse Nebula</option>
+                      <option value="EMISSION_NEBULA">Emission Nebula</option>
+                      <option value="REFLECTION_NEBULA">Reflection Nebula</option>
+                      <option value="DARK_NEBULA">Dark Nebula</option>
+                      <option value="GALAXY_SPIRAL">Spiral Galaxy</option>
+                      <option value="GALAXY_ELLIPTICAL">Elliptical Galaxy</option>
+                      <option value="GALAXY_IRREGULAR">Irregular Galaxy</option>
+                      <option value="GALAXY_LENTICULAR">Lenticular Galaxy</option>
+                      <option value="QUASAR">Quasar</option>
+                      <option value="SUPERNOVA_REMNANT">Supernova Remnant</option>
+                      <option value="PLANET">Planet</option>
+                      <option value="MOON">Moon</option>
+                      <option value="ASTEROID">Asteroid</option>
+                      <option value="COMET">Comet</option>
+                      <option value="SATELLITE">Satellite</option>
+                    </select>
+                  </div>
+                  <div class="ta-field">
+                    <label for="db-mag-max" data-i18n="db.max_mag">Max magnitude</label>
+                    <input type="number" id="db-mag-max" class="ta-input" step="0.5" min="0" max="30" placeholder="e.g. 10">
+                  </div>
+                  <div class="ta-field">
+                    <label for="db-mag-min" data-i18n="db.min_mag">Min magnitude</label>
+                    <input type="number" id="db-mag-min" class="ta-input" step="0.5" min="0" max="30" placeholder="e.g. 4">
+                  </div>
+                  <div class="ta-field">
+                    <label for="db-sort-by" data-i18n="db.sort_by">Sort by</label>
+                    <select id="db-sort-by" class="ta-select">
+                      <option value="name" data-i18n="db.sort_name">Name</option>
+                      <option value="magnitude" data-i18n="db.sort_mag">Magnitude</option>
+                      <option value="ra" data-i18n="db.sort_ra">Right ascension</option>
+                      <option value="dec" data-i18n="db.sort_dec">Declination</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="ta-row" style="align-items:center;">
+                  <label class="checkbox-label"><input type="checkbox" id="db-sort-desc"> <span data-i18n="db.descending">Descending</span></label>
+                  <label class="checkbox-label"><input type="checkbox" id="db-fav-only"> <span data-i18n="db.favorites_only">Favorites only</span></label>
+                  <div class="ta-field" style="flex:0 0 120px;margin:0;">
+                    <label for="db-page-size" data-i18n="db.per_page">Per page</label>
+                    <select id="db-page-size" class="ta-select">
+                      <option value="10">10</option><option value="20" selected>20</option>
+                      <option value="50">50</option><option value="100">100</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ta-card" style="margin-bottom:20px;">
+              <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.objects">Objects</h3></div>
+              <div class="ta-card-body">
+                <div id="db-list-content" class="ta-empty" data-i18n="db.browse_hint">Search or browse to load objects.</div>
+                <div class="ta-toolbar" style="margin:14px 0 0;">
+                  <button id="btn-db-prev" class="ta-btn ta-btn-sm ta-btn-secondary" disabled>←</button>
+                  <span id="db-page-info" class="ta-help">Page 1 of 1</span>
+                  <button id="btn-db-next" class="ta-btn ta-btn-sm ta-btn-secondary" disabled>→</button>
+                  <span class="ta-spacer"></span>
+                  <span id="db-detail-mount"></span>
+                </div>
+              </div>
+            </div>
+
+            <div id="card-db-detail" class="ta-card" style="display:none;margin-bottom:20px;">
+              <div class="ta-card-header">
+                <h3 class="ta-card-title" id="db-detail-title">Object details</h3>
+                <div class="detail-actions">
+                  <button id="btn-db-slew" class="ta-btn ta-btn-sm ta-btn-primary" data-i18n="db.slew_btn">Slew</button>
+                  <button id="btn-db-fav" class="ta-btn ta-btn-sm ta-btn-secondary" data-i18n="db.fav_btn">Favorite</button>
+                  <button id="btn-db-delete" class="ta-btn ta-btn-sm ta-btn-danger" data-i18n="db.delete_btn">Delete</button>
+                  <button id="btn-db-close-detail" class="ta-btn ta-btn-sm ta-btn-secondary">✕</button>
+                </div>
+              </div>
+              <div class="ta-card-body" id="db-detail-content"></div>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title">Database statistics</h3></div>
+                <div class="ta-card-body" id="db-stats-content"><div class="status-placeholder">Loading…</div></div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.create_object">Add object</h3></div>
+                <div class="ta-card-body">
+                  <form id="db-create-form">
+                    <div class="ta-form-grid">
+                      <div class="ta-field"><label for="db-new-name">Name *</label><input type="text" id="db-new-name" class="ta-input" required></div>
+                      <div class="ta-field"><label for="db-new-type">Type</label>
+                        <select id="db-new-type" class="ta-select">
+                          <option value="STAR">Star</option><option value="GALAXY_SPIRAL">Spiral Galaxy</option>
+                          <option value="GALAXY_ELLIPTICAL">Elliptical Galaxy</option><option value="STAR_CLUSTER_OPEN">Open Cluster</option>
+                          <option value="STAR_CLUSTER_GLOBULAR">Globular Cluster</option><option value="PLANETARY_NEBULA">Planetary Nebula</option>
+                          <option value="EMISSION_NEBULA">Emission Nebula</option><option value="PLANET">Planet</option>
+                          <option value="COMET">Comet</option><option value="ASTEROID">Asteroid</option>
+                        </select>
+                      </div>
+                      <div class="ta-field"><label for="db-new-ra">RA (hours)</label><input type="text" id="db-new-ra" class="ta-input" placeholder="0.0"></div>
+                      <div class="ta-field"><label for="db-new-dec">Dec (degrees)</label><input type="text" id="db-new-dec" class="ta-input" placeholder="0.0"></div>
+                      <div class="ta-field"><label for="db-new-mag">Magnitude</label><input type="number" id="db-new-mag" class="ta-input" step="0.1"></div>
+                      <div class="ta-field"><label for="db-new-catalog">Catalogue</label><input type="text" id="db-new-catalog" class="ta-input" placeholder="e.g. NGC"></div>
+                      <div class="ta-field"><label for="db-new-constellation">Constellation</label><input type="text" id="db-new-constellation" class="ta-input" placeholder="e.g. And"></div>
+                    </div>
+                    <div class="ta-field"><label for="db-new-notes">Notes</label><textarea id="db-new-notes" class="ta-textarea" rows="2"></textarea></div>
+                    <button type="submit" class="ta-btn ta-btn-primary ta-btn-full">Create object</button>
+                  </form>
+                </div>
+              </div>
+
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header"><h3 class="ta-card-title">Import catalogue</h3></div>
+                <div class="ta-card-body">
+                  <div class="ta-field">
+                    <label for="db-preset-select">Built-in preset</label>
+                    <select id="db-preset-select" class="ta-select"><option value="">Loading…</option></select>
+                  </div>
+                  <label class="checkbox-label" style="margin-bottom:10px;"><input type="checkbox" id="db-import-overwrite"> Overwrite existing</label>
+                  <div class="ta-row">
+                    <button id="btn-db-import-preset" class="ta-btn ta-btn-primary" type="button">Import preset</button>
+                  </div>
+                  <hr class="ta-divider">
+                  <div class="ta-field">
+                    <label for="db-import-file">Upload CSV / JSON</label>
+                    <input type="file" id="db-import-file" class="ta-input" accept=".csv,.json">
+                  </div>
+                  <div class="ta-form-grid">
+                    <div class="ta-field"><label for="db-import-format">Format</label>
+                      <select id="db-import-format" class="ta-select"><option value="CSV">CSV</option><option value="JSON">JSON</option></select>
+                    </div>
+                    <div class="ta-field"><label for="db-import-catalog">Catalogue name</label><input type="text" id="db-import-catalog" class="ta-input" placeholder="My catalog"></div>
+                  </div>
+                  <button id="btn-db-import" class="ta-btn ta-btn-secondary ta-btn-full" type="button">Upload & import</button>
+                  <div id="db-import-result" class="ta-result"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Calibration ═══════════════════════════════════════════ -->
+          <section id="panel-calibration" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="cal.title">Calibration</h2>
+                <p class="ta-page-desc" data-i18n="cal.desc">Bootstrap alignment and precise TPOINT pointing model.</p>
+              </div>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title" data-i18n="card.bootstrap">Initial calibration (Bootstrap)</h3>
+                  <span id="bootstrap-status-badge" class="status-badge idle">NOT CALIBRATED</span>
+                  <div class="ta-card-actions">
+                    <button id="btn-refresh-bootstrap" class="ta-btn ta-btn-sm ta-btn-secondary">Refresh</button>
+                  </div>
+                </div>
+                <div class="ta-card-body">
+                  <div class="calibration-status-grid">
+                    <div class="calibration-stat"><span class="calibration-stat-label">State</span><span class="calibration-stat-value" id="bootstrap-state">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Measurements</span><span class="calibration-stat-value" id="bootstrap-count">0</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Alignment error</span><span class="calibration-stat-value" id="bootstrap-alignment-error">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Ready for TPOINT</span><span class="calibration-stat-value" id="bootstrap-ready">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Mode</span><span class="calibration-stat-value" id="bootstrap-mode">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Encoder absolute</span><span class="calibration-stat-value" id="bootstrap-encoder">—</span></div>
+                  </div>
+                  <div class="calibration-actions">
+                    <button id="btn-run-bootstrap" class="ta-btn ta-btn-primary">Run initial calibration</button>
+                    <button id="btn-clear-bootstrap" class="ta-btn ta-btn-sm ta-btn-danger">Clear measurements</button>
+                  </div>
+                  <div id="bootstrap-result" class="ta-result"></div>
+
+                  <details class="ta-details" style="margin-top:14px;">
+                    <summary data-i18n="cal.add_ref_meas">Add reference measurement</summary>
+                    <div class="ta-details-body">
+                      <div class="calibration-search-bar">
+                        <input type="text" id="bs-object-search" class="ta-input" placeholder="Search reference object…">
+                        <button id="btn-bs-search" class="ta-btn ta-btn-primary ta-btn-sm" type="button">Search</button>
+                      </div>
+                      <div id="bs-search-results" class="calibration-search-results"></div>
+                      <div class="calibration-coord-inputs">
+                        <div class="ta-field"><label for="bs-expected-ra">Expected RA (h)</label><input type="text" id="bs-expected-ra" class="ta-input"></div>
+                        <div class="ta-field"><label for="bs-expected-dec">Expected Dec (°)</label><input type="text" id="bs-expected-dec" class="ta-input"></div>
+                        <div class="ta-field"><label for="bs-observed-ra">Observed RA (h)</label><input type="text" id="bs-observed-ra" class="ta-input"></div>
+                        <div class="ta-field"><label for="bs-observed-dec">Observed Dec (°)</label><input type="text" id="bs-observed-dec" class="ta-input"></div>
+                      </div>
+                      <div class="ta-row">
+                        <button id="btn-bs-add" class="ta-btn ta-btn-secondary ta-btn-sm" type="button">Add measurement</button>
+                        <button id="btn-bs-slew-measure" class="ta-btn ta-btn-primary ta-btn-sm" type="button">Slew & measure</button>
+                      </div>
+                      <div id="bs-result" class="ta-result"></div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+
+              <div class="ta-card ta-col-span-2">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title" data-i18n="card.tpoint">Precise calibration (TPOINT)</h3>
+                  <span id="tpoint-status-badge" class="status-badge idle">INACTIVE</span>
+                  <div class="ta-card-actions">
+                    <button id="btn-refresh-tpoint" class="ta-btn ta-btn-sm ta-btn-secondary">Refresh</button>
+                  </div>
+                </div>
+                <div class="ta-card-body">
+                  <div class="calibration-status-grid">
+                    <div class="calibration-stat"><span class="calibration-stat-label">Calibrated</span><span class="calibration-stat-value" id="tpoint-calibrated">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Chi-squared</span><span class="calibration-stat-value" id="tpoint-chi-squared">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Coefficients</span><span class="calibration-stat-value" id="tpoint-coeff-count">—</span></div>
+                    <div class="calibration-stat"><span class="calibration-stat-label">Last update</span><span class="calibration-stat-value" id="tpoint-last-update">—</span></div>
+                  </div>
+                  <div class="calibration-actions">
+                    <button id="btn-run-tpoint" class="ta-btn ta-btn-primary">Run TPOINT calibration</button>
+                    <button id="btn-clear-tpoint" class="ta-btn ta-btn-sm ta-btn-danger">Clear measurements</button>
+                  </div>
+                  <div id="tpoint-result" class="ta-result"></div>
+
+                  <details class="ta-details" style="margin-top:14px;">
+                    <summary data-i18n="cal.add_precise_meas">Add precise measurement</summary>
+                    <div class="ta-details-body">
+                      <div class="calibration-search-bar">
+                        <input type="text" id="tp-object-search" class="ta-input" placeholder="Search reference object…">
+                        <button id="btn-tp-search" class="ta-btn ta-btn-primary ta-btn-sm" type="button">Search</button>
+                      </div>
+                      <div id="tp-search-results" class="calibration-search-results"></div>
+                      <div class="calibration-coord-inputs">
+                        <div class="ta-field"><label for="tp-expected-ra">Expected RA (h)</label><input type="text" id="tp-expected-ra" class="ta-input"></div>
+                        <div class="ta-field"><label for="tp-expected-dec">Expected Dec (°)</label><input type="text" id="tp-expected-dec" class="ta-input"></div>
+                        <div class="ta-field"><label for="tp-observed-ra">Observed RA (h)</label><input type="text" id="tp-observed-ra" class="ta-input"></div>
+                        <div class="ta-field"><label for="tp-observed-dec">Observed Dec (°)</label><input type="text" id="tp-observed-dec" class="ta-input"></div>
+                      </div>
+                      <div class="ta-row">
+                        <button id="btn-tp-add" class="ta-btn ta-btn-secondary ta-btn-sm" type="button">Add measurement</button>
+                        <button id="btn-tp-slew-measure" class="ta-btn ta-btn-primary ta-btn-sm" type="button">Slew & measure</button>
+                      </div>
+                      <div id="tp-result" class="ta-result"></div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Tracking ══════════════════════════════════════════════ -->
+          <section id="panel-tracking" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="tracking.title">Ephemeris tracking</h2>
+                <p class="ta-page-desc" data-i18n="tracking.desc">Track satellites, comets, asteroids and planets.</p>
+              </div>
+              <span id="tracking-state-badge" class="status-badge idle">IDLE</span>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title">Tracking status</h3></div>
+                <div class="ta-card-body"><dl id="tracking-status-content" class="ta-kv"><dt>State</dt><dd>—</dd></dl></div>
+              </div>
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title">Metrics</h3></div>
+                <div class="ta-card-body"><dl id="tracking-metrics-content" class="ta-kv"><dt>Object</dt><dd>—</dd></dl></div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title">Start by object ID</h3></div>
+                <div class="ta-card-body">
+                  <div class="ta-field"><label for="tracking-object-id">Object ID</label><input type="text" id="tracking-object-id" class="ta-input" placeholder="SAT123 / C/2023 A3"></div>
+                  <div class="ta-row">
+                    <button id="btn-tracking-start" class="ta-btn ta-btn-primary" type="button">Start tracking</button>
+                    <button id="btn-tracking-stop" class="ta-btn ta-btn-danger" type="button">Stop</button>
+                    <button id="btn-tracking-clear" class="ta-btn ta-btn-secondary" type="button">Clear cache</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title">Ephemeris data</h3></div>
+                <div class="ta-card-body">
+                  <div class="ta-field"><label for="tracking-json">Paste ephemeris JSON</label><textarea id="tracking-json" class="ta-textarea mono" rows="5" placeholder='{"object_id":"...","points":[...]}'></textarea></div>
+                  <button id="btn-tracking-start-data" class="ta-btn ta-btn-secondary ta-btn-full" type="button" style="margin-bottom:10px;">Start with data</button>
+                  <div class="ta-field"><label for="tracking-file">Upload ephemeris file</label><input type="file" id="tracking-file" class="ta-input" accept=".json"></div>
+                  <button id="btn-tracking-upload" class="ta-btn ta-btn-secondary ta-btn-full" type="button">Upload ephemeris</button>
+                  <div id="tracking-result" class="ta-result"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Service panel (all extended services) ═════════════════ -->
+          <section id="panel-service" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" id="service-title">Service</h2>
+                <p class="ta-page-desc" id="service-desc">Service control panel.</p>
+              </div>
+              <button id="btn-service-refresh" class="ta-btn ta-btn-secondary" type="button">Refresh</button>
+            </div>
+            <div id="service-content"></div>
+          </section>
+
+          <!-- ═══ Settings ══════════════════════════════════════════════ -->
+          <section id="panel-settings" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="settings.title">Settings</h2>
+                <p class="ta-page-desc" data-i18n="settings.desc">Controller configuration, connections and appearance.</p>
+              </div>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="card.conn_addresses">Connection addresses</h3></div>
+                <div class="ta-card-body">
+                  <form id="settings-address-form">
+                    <h4 class="ta-card-subtitle" style="margin-bottom:8px;">Mount controller</h4>
+                    <div class="ta-form-grid">
+                      <div class="ta-field"><label for="ctrl-address-host">Host</label><input type="text" id="ctrl-address-host" class="ta-input" placeholder="127.0.0.1"></div>
+                      <div class="ta-field"><label for="ctrl-address-port">Port</label><input type="number" id="ctrl-address-port" class="ta-input" min="1" max="65535" placeholder="50051"></div>
+                    </div>
+                    <h4 class="ta-card-subtitle" style="margin:12px 0 8px;">Object database</h4>
+                    <div class="ta-form-grid">
+                      <div class="ta-field"><label for="db-address-host">Host</label><input type="text" id="db-address-host" class="ta-input" placeholder="127.0.0.1"></div>
+                      <div class="ta-field"><label for="db-address-port">Port</label><input type="number" id="db-address-port" class="ta-input" min="1" max="65535" placeholder="50052"></div>
+                    </div>
+                    <button type="submit" class="ta-btn ta-btn-primary">Save & reconnect</button>
+                    <span id="address-status" class="ta-help"></span>
+                  </form>
+                </div>
+              </div>
+
+              <div class="ta-card">
+                <div class="ta-card-header"><h3 class="ta-card-title" data-i18n="ui.appearance">Appearance</h3></div>
+                <div class="ta-card-body">
+                  <div class="ta-field">
+                    <label for="theme-select">Theme</label>
+                    <select id="theme-select" class="ta-select">
+                      <option value="light">Light</option>
+                      <option value="dark">Dark</option>
+                      <option value="night">Night vision (red)</option>
+                    </select>
+                  </div>
+                  <div class="ta-field">
+                    <label for="font-scale-slider">Font size: <span id="font-scale-value">100%</span></label>
+                    <input type="range" id="font-scale-slider" min="0.8" max="1.7" step="0.05" value="1">
+                  </div>
+                  <div class="ta-field">
+                    <label for="icon-scale-slider">Icon size: <span id="icon-scale-value">100%</span></label>
+                    <input type="range" id="icon-scale-slider" min="0.8" max="1.5" step="0.05" value="1">
+                  </div>
+                  <div class="ta-field">
+                    <label>Language</label>
+                    <div class="ta-row">
+                      <button class="ta-btn ta-btn-sm ta-btn-secondary" type="button" id="btn-lang-en">English</button>
+                      <button class="ta-btn ta-btn-sm ta-btn-secondary" type="button" id="btn-lang-pl">Polski</button>
+                    </div>
+                  </div>
+                  <div class="ta-field">
+                    <label>Layout</label>
+                    <label class="ta-check"><input type="checkbox" id="tab-layout-toggle" checked> <span>Vertical sidebar navigation</span></label>
+                    <label class="ta-check"><input type="checkbox" id="mobile-toggle"> <span>Compact mobile layout</span></label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ta-card ta-col-span-all">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title" data-i18n="card.configuration">Configuration</h3>
+                  <div class="ta-card-actions">
+                    <input type="text" id="config-search" class="ta-input" placeholder="Filter parameters…" style="width:180px;">
+                    <button id="btn-save-config" class="ta-btn ta-btn-sm ta-btn-primary" type="button">Save</button>
+                    <button id="btn-export-config" class="ta-btn ta-btn-sm ta-btn-secondary" type="button">Export</button>
+                    <button id="btn-import-config" class="ta-btn ta-btn-sm ta-btn-secondary" type="button">Import</button>
+                    <input type="file" id="config-import-file" class="hidden" accept=".json">
+                    <button id="btn-reset-config" class="ta-btn ta-btn-sm ta-btn-danger" type="button">Reset all</button>
+                  </div>
+                </div>
+                <div class="ta-card-body" id="config-content">
+                  <div class="status-placeholder">Loading configuration…</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Logging ═══════════════════════════════════════════════ -->
+          <section id="panel-logging" class="tab-panel" role="tabpanel">
+            <div class="ta-page-head">
+              <div>
+                <h2 class="ta-page-title" data-i18n="logging.title">Logging</h2>
+                <p class="ta-page-desc" data-i18n="logging.desc">Live controller and browser logs.</p>
+              </div>
+              <span id="log-count" class="ta-badge ta-badge-info">0 entries</span>
+            </div>
+
+            <div class="ta-grid">
+              <div class="ta-card ta-col-span-all">
+                <div class="ta-card-header"><h3 class="ta-card-title">Controller logs</h3></div>
+                <div class="ta-card-body">
+                  <div class="log-toolbar">
+                    <select id="log-filter-level" class="ta-select" style="width:auto;">
+                      <option value="ALL">All levels</option><option value="debug">DEBUG</option>
+                      <option value="info">INFO</option><option value="warn">WARN</option><option value="error">ERROR</option>
+                    </select>
+                    <input type="text" id="log-filter-text" class="ta-input" placeholder="Search logs…" style="flex:1;min-width:140px;">
+                    <button id="log-reload" class="ta-btn ta-btn-sm ta-btn-secondary" type="button">⟳</button>
+                    <button id="log-toggle-scroll" class="ta-btn ta-btn-sm ta-btn-secondary active" type="button">Auto-scroll ON</button>
+                    <button id="log-clear-controller" class="ta-btn ta-btn-sm ta-btn-secondary" type="button">Clear</button>
+                  </div>
+                  <div id="log-controller-content" class="logging-content-area"></div>
+                </div>
+              </div>
+
+              <div class="ta-card ta-col-span-all">
+                <div class="ta-card-header">
+                  <h3 class="ta-card-title">Application logs</h3>
+                  <div class="ta-card-actions"><button id="log-clear-app" class="ta-btn ta-btn-sm ta-btn-secondary" type="button">Clear</button></div>
+                </div>
+                <div class="ta-card-body"><div id="log-app-content" class="logging-content-area"></div></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ═══ Diagnostics ═══════════════════════════════════════════ -->
+          <div class="ta-page-head">
+            <div>
+              <h2 class="ta-page-title" data-i18n="tests.title">Tests</h2>
+              <p class="ta-page-desc" data-i18n="tests.desc">Simulation, orientation and diagnostics console.</p>
+            </div>
+          </div>
+<section id="panel-tests" class="tab-panel" role="tabpanel" aria-label="Tests">
+        <div class="card-grid">
+
+          <!-- Tests Help / Instructions Card -->
+          <div id="card-tests-help" class="card full-width card-collapsible card-collapsed">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="tests.help_title">How to Use the Tests Tab</h2>
+              <button class="card-toggle-btn" aria-label="Toggle help" title="Show/hide">+</button>
+            </div>
+            <div class="card-body">
+              <div id="tests-help-content" class="calibration-help-content"></div>
+            </div>
+          </div>
+
+          <!-- Mount Simulation Setup Card -->
+          <div id="card-debug-sim" class="card full-width card-collapsible">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="card.mount_sim">Mount Simulation Setup</h2>
+              <button class="card-toggle-btn" aria-label="Toggle panel" title="Show/hide">−</button>
+            </div>
+            <div class="card-body">
+              <!-- Mount Type -->
+              <div class="form-group">
+                <label for="debug-mount-type" class="form-label">Mount Type</label>
+                <select id="debug-mount-type" class="form-input form-select">
+                  <option value="0" selected>EQUATORIAL</option>
+                  <option value="1">ALT_AZ</option>
+                  <option value="3">CASUAL (Randomly Oriented)</option>
+                </select>
+              </div>
+
+              <!-- Mount Orientation Angles (CASUAL) -->
+              <div id="debug-casual-orient" class="debug-subsection">
+                <h3 class="debug-subtitle">Mount Orientation (CASUAL mode)</h3>
+                <p class="debug-hint">Defines the physical tilt of the mount relative to the local horizontal frame. Axis1 is the "altitude-like" axis, axis2 is "azimuth-like".</p>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="debug-axis1-alt" class="form-label">Axis1 Altitude (°)</label>
+                    <input type="text" id="debug-axis1-alt" class="form-input" data-angle-type="deg" value="45.0">
+                  </div>
+                  <div class="form-group">
+                    <label for="debug-axis1-az" class="form-label">Axis1 Azimuth (°)</label>
+                    <input type="text" id="debug-axis1-az" class="form-input" data-angle-type="deg" value="0.0">
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="debug-qx" class="form-label">qx</label>
+                    <input type="number" id="debug-qx" class="form-input mono" value="0.0" step="0.0001" readonly>
+                  </div>
+                  <div class="form-group">
+                    <label for="debug-qy" class="form-label">qy</label>
+                    <input type="number" id="debug-qy" class="form-input mono" value="0.0" step="0.0001" readonly>
+                  </div>
+                  <div class="form-group">
+                    <label for="debug-qz" class="form-label">qz</label>
+                    <input type="number" id="debug-qz" class="form-input mono" value="0.0" step="0.0001" readonly>
+                  </div>
+                  <div class="form-group">
+                    <label for="debug-qw" class="form-label">qw</label>
+                    <input type="number" id="debug-qw" class="form-input mono" value="1.0" step="0.0001" readonly>
+                  </div>
+                </div>
+                <button id="btn-debug-apply-orient" class="btn btn-primary">Apply Orientation to Controller</button>
+              </div>
+
+              <!-- Axis Position Override -->
+              <div id="debug-axis-pos" class="debug-subsection">
+                <h3 class="debug-subtitle">Axis Position Override</h3>
+                <p class="debug-hint">Set the simulated axis positions directly (bypasses encoders). Used for testing calibration and tracking corrections.</p>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="debug-pos-axis1" class="form-label">Axis 1 Position (°)</label>
+                    <input type="text" id="debug-pos-axis1" class="form-input" data-angle-type="deg" value="0.0">
+                    <span id="debug-pos-axis1-label" class="form-hint">HA/RA/Azimuth</span>
+                  </div>
+                  <div class="form-group">
+                    <label for="debug-pos-axis2" class="form-label">Axis 2 Position (°)</label>
+                    <input type="text" id="debug-pos-axis2" class="form-input" data-angle-type="deg" value="0.0">
+                    <span id="debug-pos-axis2-label" class="form-hint">Dec/Altitude</span>
+                  </div>
+                </div>
+                <button id="btn-debug-sync-pos" class="btn btn-secondary">Sync from Live Status</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Euler Angles & Rotation Matrix Card -->
+          <div id="card-debug-euler" class="card full-width card-collapsible">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="card.euler_matrix">Euler Angles & Rotation Matrix</h2>
+              <button class="card-toggle-btn" aria-label="Toggle panel" title="Show/hide">−</button>
+            </div>
+            <div class="card-body">
+              <p class="debug-hint" id="debug-euler-hint">Define Euler angles (ZYX convention: yaw→pitch→roll) that describe the mount orientation. For CASUAL mounts these are user-defined; for EQUATORIAL and ALT_AZ they are precomputed from the mount's geographic position.</p>
+
+              <!-- Euler Angles Inputs -->
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="debug-euler-yaw" class="form-label">Yaw ψ (Z-axis) [°]</label>
+                  <input type="text" id="debug-euler-yaw" class="form-input" data-angle-type="deg" value="0.0">
+                  <span class="form-hint">Rotation around Up axis</span>
+                </div>
+                <div class="form-group">
+                  <label for="debug-euler-pitch" class="form-label">Pitch θ (Y'-axis) [°]</label>
+                  <input type="text" id="debug-euler-pitch" class="form-input" data-angle-type="deg" value="0.0">
+                  <span class="form-hint">Rotation around tilted East axis</span>
+                </div>
+                <div class="form-group">
+                  <label for="debug-euler-roll" class="form-label">Roll φ (X''-axis) [°]</label>
+                  <input type="text" id="debug-euler-roll" class="form-input" data-angle-type="deg" value="0.0">
+                  <span class="form-hint">Rotation around final pointing axis</span>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <button id="btn-debug-apply-euler" class="btn btn-primary">Apply Euler Angles (Compute Matrix & Update Orientation)</button>
+                <button id="btn-debug-reset-euler" class="btn btn-secondary">Reset to Mount Defaults</button>
+              </div>
+
+              <!-- Rotation Matrix & Quaternion Display -->
+              <div id="debug-rotmatrix-display" class="debug-subsection" style="margin-top:12px;">
+                <div style="display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start;">
+                  <!-- 3×3 Matrix -->
+                  <div>
+                    <h3 class="debug-subtitle">Rotation Matrix R (ENU → Mount frame)</h3>
+                    <table class="rotmatrix-table">
+                      <tr>
+                        <td><span id="debug-rm-00">1.0000</span></td>
+                        <td><span id="debug-rm-01">0.0000</span></td>
+                        <td><span id="debug-rm-02">0.0000</span></td>
+                      </tr>
+                      <tr>
+                        <td><span id="debug-rm-10">0.0000</span></td>
+                        <td><span id="debug-rm-11">1.0000</span></td>
+                        <td><span id="debug-rm-12">0.0000</span></td>
+                      </tr>
+                      <tr>
+                        <td><span id="debug-rm-20">0.0000</span></td>
+                        <td><span id="debug-rm-21">0.0000</span></td>
+                        <td><span id="debug-rm-22">1.0000</span></td>
+                      </tr>
+                    </table>
+                  </div>
+
+                  <!-- Quaternion -->
+                  <div>
+                    <h3 class="debug-subtitle">Quaternion (qx, qy, qz, qw)</h3>
+                    <table class="rotmatrix-table" style="min-width:180px;">
+                      <tr><td style="color:var(--color-text-secondary);">qx</td><td><span id="debug-euler-qx">0.0000</span></td></tr>
+                      <tr><td style="color:var(--color-text-secondary);">qy</td><td><span id="debug-euler-qy">0.0000</span></td></tr>
+                      <tr><td style="color:var(--color-text-secondary);">qz</td><td><span id="debug-euler-qz">0.0000</span></td></tr>
+                      <tr><td style="color:var(--color-text-secondary);">qw</td><td><span id="debug-euler-qw">1.0000</span></td></tr>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Reference Object & Calibration Card -->
+          <div id="card-debug-ref-obj" class="card full-width card-collapsible">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="card.ref_obj_cal">Reference Object & Initial Calibration</h2>
+              <button class="card-toggle-btn" aria-label="Toggle panel" title="Show/hide">−</button>
+            </div>
+            <div class="card-body">
+              <p class="debug-hint">For initial calibration: enter the celestial coordinates of a reference object. These will be transformed via the rotation matrix into the telescope frame. You can then send a physical slew command to the servo.</p>
+
+              <!-- Reference Object Coordinates -->
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="debug-ref-ra" class="form-label">Reference RA [hours]</label>
+                  <input type="text" id="debug-ref-ra" class="form-input" data-angle-type="ra" value="0.0">
+                </div>
+                <div class="form-group">
+                  <label for="debug-ref-dec" class="form-label">Reference Dec [°]</label>
+                  <input type="text" id="debug-ref-dec" class="form-input" data-angle-type="dec" value="0.0">
+                </div>
+                <button id="btn-debug-import-calib" class="btn btn-sm btn-secondary" style="margin-top:8px;" title="Import selected object from Calibration tab">← Import from Calibration</button>
+              </div>
+
+              <!-- Transformed Coordinates (Telescope Frame) -->
+              <div class="debug-subsection" style="margin-top:12px;">
+                <h3 class="debug-subtitle">Transformed Telescope-Frame Coordinates</h3>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="debug-tf-axis1" class="form-label">Axis 1 (HA-like) [°]</label>
+                    <input type="text" id="debug-tf-axis1" class="form-input mono" data-angle-type="deg" value="0.0" readonly>
+                  </div>
+                  <div class="form-group">
+                    <label for="debug-tf-axis2" class="form-label">Axis 2 (Dec-like) [°]</label>
+                    <input type="text" id="debug-tf-axis2" class="form-input mono" data-angle-type="deg" value="0.0" readonly>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-row" style="margin-top:12px;">
+                <button id="btn-debug-transform" class="btn btn-primary">Transform Coordinates</button>
+                <button id="btn-debug-slew-ref" class="btn btn-warning">Slew to Telescope-Frame Position</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Calibration Error Injection Card -->
+          <div id="card-debug-errors" class="card full-width card-collapsible">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="card.cal_error_inject">Calibration Error Injection</h2>
+              <button class="card-toggle-btn" aria-label="Toggle panel" title="Show/hide">−</button>
+            </div>
+            <div class="card-body">
+              <p class="debug-hint">Inject systematic pointing errors to test TPoint calibration and mount modeling. These simulate physical mount misalignments.</p>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="debug-err-polar-alt" class="form-label">Polar Axis Altitude Error (°)</label>
+                  <input type="text" id="debug-err-polar-alt" class="form-input" data-angle-type="deg" value="0.0">
+                </div>
+                <div class="form-group">
+                  <label for="debug-err-polar-az" class="form-label">Polar Axis Azimuth Error (°)</label>
+                  <input type="text" id="debug-err-polar-az" class="form-input" data-angle-type="deg" value="0.0">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="debug-err-nonperp-ha" class="form-label">HA/Dec Non-Perpendicularity (°)</label>
+                  <input type="text" id="debug-err-nonperp-ha" class="form-input" data-angle-type="deg" value="0.0">
+                </div>
+                <div class="form-group">
+                  <label for="debug-err-collimation" class="form-label">Collimation Error (°)</label>
+                  <input type="text" id="debug-err-collimation" class="form-input" data-angle-type="deg" value="0.0">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="debug-err-flexure" class="form-label">Tube Flexure (°)</label>
+                  <input type="text" id="debug-err-flexure" class="form-input" data-angle-type="deg" value="0.0">
+                </div>
+                <div class="form-group">
+                  <label for="debug-err-backlash" class="form-label">Backlash (°)</label>
+                  <input type="text" id="debug-err-backlash" class="form-input" data-angle-type="deg" value="0.0">
+                </div>
+              </div>
+            </div>
+          </div>
+
+           <!-- Astrometric Corrections Card -->
+           <div id="card-debug-astro-corr" class="card full-width card-collapsible">
+             <div class="card-header">
+               <h2 class="card-title">Astrometric Corrections</h2>
+               <button class="card-toggle-btn" aria-label="Toggle panel" title="Show/hide">−</button>
+             </div>
+             <div class="card-body">
+               <p class="debug-hint">Compute the apparent place of a celestial object by applying precession, nutation, annual aberration, and atmospheric refraction corrections. J2000.0 catalog coordinates are transformed to the current epoch.</p>
+
+               <!-- Input Coordinates -->
+               <div class="form-row">
+                 <div class="form-group">
+                   <label for="debug-ac-ra" class="form-label">Catalog RA [hours] (J2000)</label>
+                   <input type="number" id="debug-ac-ra" class="form-input" value="10.5" step="0.0001" min="0" max="24">
+                 </div>
+                 <div class="form-group">
+                   <label for="debug-ac-dec" class="form-label">Catalog Dec [°] (J2000)</label>
+                   <input type="number" id="debug-ac-dec" class="form-input" value="41.27" step="0.01" min="-90" max="90">
+                 </div>
+               </div>
+
+               <!-- Proper Motion (optional) -->
+               <div class="form-row">
+                 <div class="form-group">
+                   <label for="debug-ac-pm-ra" class="form-label">PM RA [mas/yr]</label>
+                   <input type="number" id="debug-ac-pm-ra" class="form-input" value="0.0" step="0.01">
+                 </div>
+                 <div class="form-group">
+                   <label for="debug-ac-pm-dec" class="form-label">PM Dec [mas/yr]</label>
+                   <input type="number" id="debug-ac-pm-dec" class="form-input" value="0.0" step="0.01">
+                 </div>
+               </div>
+
+               <!-- Correction Toggles -->
+               <div class="debug-subsection" style="margin-bottom:10px;">
+                 <label class="checkbox-label" style="display:inline-flex; margin-right:16px;">
+                   <input type="checkbox" id="debug-ac-precession" checked> Precession (IAU 2006)
+                 </label>
+                 <label class="checkbox-label" style="display:inline-flex; margin-right:16px;">
+                   <input type="checkbox" id="debug-ac-nutation" checked> Nutation (IAU 2000A)
+                 </label>
+                 <label class="checkbox-label" style="display:inline-flex; margin-right:16px;">
+                   <input type="checkbox" id="debug-ac-aberration" checked> Aberration (annual)
+                 </label>
+                 <label class="checkbox-label" style="display:inline-flex;">
+                   <input type="checkbox" id="debug-ac-refraction" checked> Refraction
+                 </label>
+               </div>
+
+               <!-- Environmental Params for Refraction -->
+               <div class="form-row" style="margin-bottom:10px;">
+                 <div class="form-group">
+                   <label for="debug-ac-temp" class="form-label">Temperature [°C]</label>
+                   <input type="number" id="debug-ac-temp" class="form-input" value="15.0" step="0.5">
+                 </div>
+                 <div class="form-group">
+                   <label for="debug-ac-pressure" class="form-label">Pressure [hPa]</label>
+                   <input type="number" id="debug-ac-pressure" class="form-input" value="1013.25" step="1">
+                 </div>
+               </div>
+
+               <!-- Apparent Coordinates Output -->
+               <div class="debug-subsection" style="margin-top:10px;">
+                 <h3 class="debug-subtitle">Apparent Place</h3>
+                 <div class="form-row">
+                   <div class="form-group">
+                     <label for="debug-ac-apparent-ra" class="form-label">Apparent RA [hours]</label>
+                     <input type="text" id="debug-ac-apparent-ra" class="form-input mono" data-angle-type="ra" value="0.0" readonly>
+                   </div>
+                   <div class="form-group">
+                     <label for="debug-ac-apparent-dec" class="form-label">Apparent Dec [°]</label>
+                     <input type="text" id="debug-ac-apparent-dec" class="form-input mono" data-angle-type="dec" value="0.0" readonly>
+                   </div>
+                 </div>
+                 <div class="form-row">
+                   <div class="form-group">
+                     <label for="debug-ac-correction-ra" class="form-label">Δα Total [arcsec]</label>
+                     <input type="number" id="debug-ac-correction-ra" class="form-input mono" value="0.0" step="0.001" readonly>
+                   </div>
+                   <div class="form-group">
+                     <label for="debug-ac-correction-dec" class="form-label">Δδ Total [arcsec]</label>
+                     <input type="number" id="debug-ac-correction-dec" class="form-input mono" value="0.0" step="0.001" readonly>
+                   </div>
+                 </div>
+               </div>
+
+               <div class="form-row" style="margin-top:10px;">
+                 <button id="btn-debug-compute-apparent" class="btn btn-primary">Compute Apparent Place</button>
+               </div>
+             </div>
+           </div>
+
+
+          <!-- Test Actions Card -->
+          <div id="card-debug-actions" class="card full-width card-collapsible">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="card.test_actions">Test Actions</h2>
+              <button class="card-toggle-btn" aria-label="Toggle panel" title="Show/hide">−</button>
+            </div>
+            <div class="card-body">
+              <div class="action-grid" style="grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));">
+
+                <button id="btn-debug-test-slew-eq" class="btn btn-secondary">
+                  Test Slew (Equatorial)
+                </button>
+                <button id="btn-debug-test-slew-horiz" class="btn btn-secondary">
+                  Test Slew (Horizontal)
+                </button>
+                <button id="btn-debug-test-track" class="btn btn-secondary">
+                  Test Tracking
+                </button>
+                <button id="btn-debug-test-flip" class="btn btn-warning">
+                  Test Meridian Flip
+                </button>
+
+                <button id="btn-debug-inject-errors" class="btn btn-warning">
+                  Inject Calibration Errors
+                </button>
+                <button id="btn-debug-clear-errors" class="btn btn-secondary">
+                  Clear Injected Errors
+                </button>
+
+                <button id="btn-debug-dump-state" class="btn btn-secondary">
+                  Dump Controller State
+                </button>
+                <button id="btn-debug-reset-sim" class="btn btn-danger">
+                  Reset Simulation
+                </button>
+
+              </div>
+
+              <!-- Output Area -->
+              <div id="debug-output-container" class="debug-output-container" style="margin-top:12px;">
+                <div id="debug-output-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span style="font-size:0.8rem; font-weight:600; color:var(--color-text-secondary);">Simulation Output</span>
+                  <button id="btn-debug-clear-output" class="btn btn-sm btn-secondary">Clear</button>
+                </div>
+                <pre id="debug-output" class="debug-output"></pre>
+              </div>
+            </div>
+          </div>
+
+          <!-- API Connectivity Checks -->
+          <div class="card full-width">
+            <div class="card-header">
+              <h2 class="card-title">API Connectivity Checks</h2>
+            </div>
+            <div class="card-body">
+              <div class="action-grid">
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/status">/status</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/db/health">/db/health</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/db/stats">/db/stats</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/config">/config</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/config/addresses">/config/addresses</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/calibration/bootstrap/status">/bootstrap/status</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/tracking/status">/tracking/status</button>
+                <button class="ta-btn ta-btn-secondary test-api" data-path="/logs">/logs</button>
+              </div>
+              <pre id="test-output" class="ta-code" style="margin-top:14px;">Select a check…</pre>
+            </div>
+          </div>
+
+        </div>
+        </section>
+        </div>
+      </main>
+
+      <footer class="ta-footer">
+        <div class="ta-footer-group">
+          <span>Astro Mount Controller v1.0.0</span>
+          <span class="ta-tag">TailAdmin UI</span>
+        </div>
+        <div class="ta-footer-group">
+          <span id="footer-mount-state" class="status-badge idle">—</span>
+          <span id="footer-position" class="mono">—</span>
+          <span id="footer-object">—</span>
+          <span id="last-update" class="muted">—</span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ─── Scripts ──────────────────────────────────────────────────────── -->
+  <script src="js/utils.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/api.js"></script>
+  <!-- d3-celestial: unchanged sky-map implementation -->
+  <script src="vendor/d3-celestial/d3.js"></script>
+  <script src="vendor/d3-celestial/d3.geo.projection.js"></script>
+  <script src="vendor/d3-celestial/d3.geo.zoom.js"></script>
+  <script src="vendor/d3-celestial/celestial.min.js"></script>
+  <script src="js/components/skyMap.js"></script>
+  <script src="js/components/status.js"></script>
+  <script src="js/components/control.js"></script>
+  <script src="js/components/settings.js"></script>
+  <script src="js/components/calibration.js"></script>
+  <script src="js/components/database.js"></script>
+  <script src="js/components/tracking.js"></script>
+  <script src="js/components/logging.js"></script>
+  <script src="js/components/services.js"></script>
+  <script src="js/components/tests.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

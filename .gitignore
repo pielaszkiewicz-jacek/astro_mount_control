@@ -32,6 +32,13 @@ test_add_object.html
 # Node.js dependencies
 web/proxy/node_modules/
 web/proxy/.env
+web.2/node_modules/
+web.2/proxy/node_modules
+web.2/proxy/.env
+
+# Next.js build output
+web.2/.next/
+web.2/out/
 
 # IDE / editor files
 .vscode/
