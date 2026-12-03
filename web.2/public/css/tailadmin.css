@@ -838,6 +838,8 @@ label {
 
 .ta-input,
 .ta-select,
+select.form-input,
+.form-select,
 .ta-textarea,
 .form-input {
   width: 100%;
@@ -863,6 +865,49 @@ label {
 
 .ta-input::placeholder,
 .form-input::placeholder { color: var(--ta-muted-2); }
+
+/* TailAdmin-styled native selects (including legacy .form-select controls). */
+select.form-input,
+.ta-select,
+.form-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  cursor: pointer;
+  padding: 9px 38px 9px 12px;
+  background-color: var(--ta-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+}
+
+select.form-input:hover,
+.ta-select:hover,
+.form-select:hover {
+  border-color: var(--ta-border-strong);
+}
+
+select.form-input:focus,
+.ta-select:focus,
+.form-select:focus {
+  border-color: var(--ta-primary);
+  box-shadow: 0 0 0 3px var(--ta-primary-soft);
+}
+
+select.form-input option,
+.ta-select option,
+.form-select option {
+  background: var(--ta-surface);
+  color: var(--ta-text);
+}
+
+select.form-input[multiple],
+.ta-select[multiple],
+.form-select[multiple] {
+  padding-right: 12px;
+  background-image: none;
+}
 
 .ta-textarea,
 textarea.form-input { min-height: 84px; resize: vertical; }
