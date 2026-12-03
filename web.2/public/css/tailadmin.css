@@ -1801,6 +1801,21 @@ table.data-table tbody td {
   .ta-grid, .ta-grid-2, .ta-grid-3, .card-grid { grid-template-columns: 1fr; }
   .ta-col-span-2 { grid-column: span 1; }
   .ta-footer { flex-direction: column; align-items: flex-start; }
+
+  /* Tablet view: keep the single-column panel rail centred. */
+  .ta-content > .tab-panels {
+    width: 100%;
+    max-width: 900px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .tab-panel > .card-grid,
+  .tab-panel > .ta-grid {
+    width: 100%;
+    max-width: 880px;
+    margin-left: auto;
+    margin-right: auto;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1923,6 +1938,21 @@ body.red-theme {
 body.mobile-mode .ta-grid,
 body.mobile-mode .card-grid {
   grid-template-columns: 1fr !important;
+}
+
+/* Explicit tablet/mobile toggle: centre the whole panel column. */
+body.mobile-mode .ta-content > .tab-panels {
+  width: 100%;
+  max-width: 900px;
+  margin-left: auto;
+  margin-right: auto;
+}
+body.mobile-mode .tab-panel > .card-grid,
+body.mobile-mode .tab-panel > .ta-grid {
+  width: 100%;
+  max-width: 880px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 /* The original code creates .toast elements (not .ta-toast). */
