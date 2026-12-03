@@ -397,7 +397,7 @@ body.sidebar-open .ta-sidebar-backdrop { display: block; }
   align-items: center;
   gap: 12px;
   min-height: var(--ta-header-h);
-  padding: 12px 20px;
+  padding: 12px clamp(20px, 3vw, 48px);
   background: color-mix(in srgb, var(--ta-surface) 92%, transparent);
   border-bottom: 1px solid var(--ta-border);
   backdrop-filter: blur(10px);
@@ -468,7 +468,7 @@ body.sidebar-open .ta-sidebar-backdrop { display: block; }
 
 .ta-content {
   flex: 1;
-  padding: 24px 20px 40px;
+  padding: 24px clamp(24px, 4vw, 64px) 40px;
   min-width: 0;
 }
 
@@ -498,7 +498,7 @@ body.sidebar-open .ta-sidebar-backdrop { display: block; }
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 14px 22px;
+  padding: 14px clamp(20px, 3vw, 48px);
   border-top: 1px solid var(--ta-border);
   background: var(--ta-surface);
   color: var(--ta-muted);
@@ -1796,8 +1796,8 @@ table.data-table tbody td {
 }
 
 @media (max-width: 1023.98px) {
-  .ta-header { padding: 10px 14px; }
-  .ta-content { padding: 18px 14px 34px; }
+  .ta-header { padding: 10px clamp(14px, 4vw, 24px); }
+  .ta-content { padding: 18px clamp(16px, 5vw, 28px) 34px; }
   .ta-grid, .ta-grid-2, .ta-grid-3, .card-grid { grid-template-columns: 1fr; }
   .ta-col-span-2 { grid-column: span 1; }
   .ta-footer { flex-direction: column; align-items: flex-start; }
