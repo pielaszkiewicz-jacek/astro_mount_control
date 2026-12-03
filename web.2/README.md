@@ -1,34 +1,29 @@
-# Astro Mount Control — Web UI 2.0 (TailAdmin)
+# Astro Mount Control — Web UI 2.0 (TailAdmin shell + pełny zestaw funkcji)
 
-Nowa wersja interfejsu webowego zaimplementowana od zera w katalogu `web.2`
-w oparciu o system projektowy **TailAdmin** (ciemny sidebar, jasne/ciemne
-powierzchnie, karty z zaokrągleniami, akcent `#465fff`, typografia
-Outfit/Inter). Interfejs jest w pełni offline — nie wymaga CDN ani kroku
-budowania Tailwinda.
+Nowa wersja interfejsu webowego w katalogu `web.2`. Zewnętrzna warstwa
+wizualna i nawigacja korzystają z systemu projektowego **TailAdmin** (ciemny
+sidebar, sticky header, karty, formularze, tokeny `#465fff`, tryb ciemny i
+nocny czerwony). Wnętrze paneli oraz logika funkcjonalna pochodzą z
+dotychczasowej implementacji, dzięki czemu nowe UI ma **ten sam zakres
+funkcji** co stare.
 
-> `web/` (dotychczasowa implementacja) pozostaje **nietknięta**. Wszystkie
-> nowe pliki znajdują się w `web.2/`.
+> `web/` pozostaje **nietknięte**. Wszystkie zmiany znajdują się w `web.2/`.
 
-## Najważniejsze cechy
+## Co jest zachowane
 
-- **Nowy shell TailAdmin**: stały lewy sidebar z sekcjami, sticky header,
-  breadcrumb, przełącznik motywu (jasny / ciemny / nocny czerwony),
-  skalowanie czcionki i ikon, tryb kompaktowy.
-- **Pełny zakres funkcji**: Status, Sterowanie, Mapa nieba, Baza obiektów,
-  Kalibracja (Bootstrap + TPOINT), Śledzenie efemeryd, Ustawienia, Logi,
-  **Tests** (symulacja montażu, orientacja, macierz obrotu, transformacja
-  współrzędnych, wstrzykiwanie błędów kalibracji, korekcje astrometryczne,
-  testowe slew/tracking oraz konsola wyjściowa) i panele usług rozszerzonych
-  (kamera, focuser, guider, PEC, derotator, kopuła, pogoda, zasilanie,
-  sekwencer, krążek, PID, powiadomienia, LX200).
-- **Ta sama implementacja mapy nieba**: `public/js/components/skyMap.js`
-  jest niezmienionym plikiem z `web/public/js/components/skyMap.js`;
-  biblioteka d3-celestial i jej dane zostały skopiowane do
-  `web.2/public/vendor/d3-celestial/`.
-- **Ten sam backend**: `proxy/server.js` to kopia dotychczasowego proxy
-  Express/gRPC, serwująca statycznie `web.2/public`. API HTTP/JSON jest
-  identyczne jak w `web/`.
-- **Dwujęzyczność** EN/PL (przycisk `PL`/`EN` w nagłówku, wybór w Ustawieniach).
+- Wszystkie panele i komponenty oryginalnego UI: Status, Control, Settings,
+  UI Settings, Calibration, Database, Sky Map, Tracking, Logging, Tests,
+  Camera, Focuser, Guider, PEC, Derotator, Power, Sequencer, Dome, Weather,
+  Pulley, PID, Notifications i LX200.
+- Oryginalne moduły JS (`app.js`, `utils.js`, `i18n.js`, `api.js` oraz
+  wszystkie `components/*.js`) zostały użyte bez zmian logiki.
+- Oryginalny arkusz stylów trafił do `public/css/legacy.css`, a
+  `tailadmin.css` nakłada na niego wygląd TailAdmin.
+- [`skyMap.js`](public/js/components/skyMap.js) jest bajt w bajt identyczny
+  z `web/public/js/components/skyMap.js` (ten sam SHA-256).
+- Maksymalnie **dwie kolumny** na ekranach; panele mogą zajmować obie
+  kolumny przez `.full-width`, `.ta-col-span-2` lub `.ta-col-span-all`.
+  Poniżej 1024 px siatki przechodzą w jedną kolumnę.
 
 ## Szybki start
 
@@ -39,8 +34,7 @@ cp .env.example .env # opcjonalnie
 npm start
 ```
 
-Domyślnie serwer nasłuchuje na `http://localhost:8080`. Aby uruchomić nowe UI
-**obok** starego (które również używa 8080), ustaw inny port:
+Aby uruchomić nowe UI obok starego (oba domyślnie używają portu 8080):
 
 ```bash
 cd web.2/proxy
@@ -48,98 +42,86 @@ PROXY_PORT=8081 npm start
 # UI: http://localhost:8081
 ```
 
-Backend gRPC (kontroler montażu, baza obiektów, usługi) musi być uruchomiony
-tak jak dla `web/` — konfiguracja adresów jest dostępna w zakładce
-**Ustawienia → Adresy połączeń**.
-
 ## Struktura
 
 ```
 web.2/
 ├── README.md
-├── data/                       # katalogi CSV (kopie z web/data) dla importu presetów
+├── data/                       # katalogi CSV (kopie z web/data)
 ├── proxy/                      # kopia backendu Express/gRPC z web/proxy
 │   ├── server.js
-│   ├── routes/
+│   ├── routes/                 # + /api/axis/slew-horizontal, poprawki DB
 │   ├── grpc/
 │   └── ...
 └── public/
-    ├── index.html              # nowy shell TailAdmin + wszystkie panele
+    ├── index.html              # shell TailAdmin + oryginalne panele
+    ├── img/
+    │   └── rho_ophiuchi.jpg    # tło używane przez legacy.css
     ├── css/
-    │   └── tailadmin.css       # system projektowy TailAdmin (offline)
+    │   ├── legacy.css          # kopia web/public/css/style.css
+    │   └── tailadmin.css       # nakładka wizualna TailAdmin
+    ├── vendor/d3-celestial/    # niezmieniona biblioteka mapy nieba
     └── js/
-        ├── utils.js            # formatowanie, parser współrzędnych, DOM
-        ├── i18n.js             # słowniki EN/PL, tłumaczenie atrybutów data-i18n
-        ├── api.js              # klient HTTP/JSON (wszystkie endpointy proxy)
-        ├── app.js              # shell: nawigacja, polling, motywy, toasty
-        └── components/
-            ├── skyMap.js       # NIEZMIENIONY komponent d3-celestial
-            ├── status.js       # telemetria + wykres prędkości osi
-            ├── control.js      # slew, wyszukiwanie obiektów, jog-pad, home, stan
-            ├── settings.js     # dynamiczny edytor konfiguracji + adresy + wygląd
-            ├── calibration.js  # Bootstrap i TPOINT
-            ├── database.js     # wyszukiwanie, szczegóły, tworzenie, import
-            ├── tracking.js     # efemerydy, status, metryki
-            ├── logging.js      # SSE logów kontrolera + logi przeglądarki
-            ├── services.js     # generyczny renderer usług rozszerzonych
-            └── tests.js        # pełna zakładka Tests (symulacja + diagnostyka)
+        ├── logger.js
+        ├── utils.js
+        ├── i18n.js
+        ├── api.js
+        ├── app.js              # oryginalna logika aplikacji
+        ├── shell.js            # responsywny sidebar + breadcrumb TailAdmin
+        ├── data/               # linie/granice gwiazdozbiorów
+        └── components/         # pełny, oryginalny zestaw komponentów
+            ├── mountStatus.js
+            ├── mountControl.js
+            ├── settings.js
+            ├── database.js
+            ├── calibration.js
+            ├── tracking.js
+            ├── logging.js
+            ├── debugTest.js
+            ├── pec.js
+            ├── power.js
+            ├── guiderStatus.js
+            ├── derotator.js
+            ├── sequencer.js
+            ├── camera.js
+            ├── focuser.js
+            ├── dome.js
+            ├── weather.js
+            ├── pulley.js
+            ├── pidCalibration.js
+            ├── lx200.js
+            ├── notifications.js
+            └── skyMap.js       # NIEZMIENIONY komponent d3-celestial
 ```
 
-## Zakładka Tests
+## Warstwa wizualna
 
-Zakładka **Tests** odtwarza pełną funkcjonalność oryginalnej zakładki testowej:
+- `legacy.css` dostarcza style specyficzne dla oryginalnych komponentów
+  (siatki statusów, kalibracja, baza obiektów, logi, konsola testów itd.).
+- `tailadmin.css` jest ładowany po nim i nadpisuje ogólne komponenty:
+  karty, przyciski, inputy, badge, tabele, sidebar, header, toasty oraz
+  siatki ekranów (maks. 2 kolumny).
+- Motyw nocny (czerwony) z oryginalnego przycisku księżyca jest mapowany na
+  tokeny TailAdmin przez `body.red-theme`.
+- Suwaki rozmiaru czcionki/ikon z panelu **UI Settings** nadal działają
+  (zmienne `--ui-scale` / `--icon-scale` z `legacy.css`).
 
-- wybór typu montażu (EQUATORIAL / ALT_AZ / CASUAL),
-- orientacja montażu CASUAL przez kąty osi → kwaternion,
-- kąty Eulera (ZYX: yaw → pitch → roll) → macierz obrotu → kwaternion,
-- transformacja współrzędnych obiektu referencyjnego do ramy teleskopu,
-- nadpisywanie pozycji osi i synchronizacja z live status,
-- wstrzykiwanie błędów kalibracji (polarna, nieprostopadłość, kolimacja,
-  fleksja tuby, luz),
-- korekcje astrometryczne (precesja, nutacja, aberracja, refrakcja),
-- testowe akcje (slew równikowy/horyzontalny, tracking, meridian flip,
-  dump stanu, reset symulacji),
-- konsola wyjściowa oraz szybkie testy dostępności API.
+## Backend
 
-Do poprawnego działania tests.js korzysta z tych samych endpointów proxy co
-dotychczasowe UI; w kopii `web.2/proxy` dodano brakujący routing
-`POST /api/axis/slew-horizontal`.
-
-## Integracja mapy nieba
-
-Komponent `skyMap.js` oczekuje dokładnie tych samych identyfikatorów DOM i
-klas, co w `web/`. W `index.html` odtworzono kontrakt:
-
-- `#panel-skymap`, `#skymap-panel`, `#skymap-container`
-- `#skymap-source`, `#skymap-search-input`, `#skymap-search-btn`
-- `#skymap-types-toggle`, `#skymap-types-menu`
-- `#skymap-center-mount`, `#skymap-maximize`
-- `#skymap-zoom-in/out/reset`, `#skymap-legend`
-- `#skymap-popup` z `#skymap-popup-title`, `#skymap-popup-body`,
-  `#skymap-popup-slew`, `#skymap-popup-track`
-
-Dzięki temu mapa działa bez modyfikacji logiki: tryb Obserwator/Biegun,
-źródło Baza/Biblioteka, filtrowanie typów, wyszukiwanie, centrowanie na
-teleskopie, pełny ekran i podgląd obiektu.
-
-## Uwagi o backendzie
-
-Kopia proxy w `web.2/proxy` zawiera drobne poprawki zgodności z
-`db/proto/object_database.proto` (dotyczą wyłącznie nowej kopii, `web/` jest
-nietknięte):
+Kopia proxy w `web.2/proxy` zawiera drobne poprawki zgodności (dotyczą tylko
+nowej kopii):
 
 - `GET /api/db/health` używa `GetDatabaseStats` zamiast nieistniejącego
   `HealthCheck`;
 - ulubione korzystają z `AddToFavorites` / `RemoveFromFavorites`, a
   „Tonight best” z `GetTonightBestObjects`;
-- dodano `POST /api/axis/slew-horizontal` (`SlewToHorizontal`) dla zakładki
-  Tests.
+- dodano `POST /api/axis/slew-horizontal` (`SlewToHorizontal`) wymagany przez
+  testowy slew horyzontalny w zakładce Tests.
 
-## Skróty klawiszowe / UX
+## Uwagi
 
-- Motyw przełącza przycisk księżyca w nagłówku (jasny → ciemny → nocny).
-- `PL`/`EN` przełącza język bez przeładowania strony.
-- Sidebar na desktopie można zwinąć przyciskiem w nagłówku; na mobile jest
-  wysuwany z overlayem.
-- Ustawienia zapisują motyw, skalę czcionki, skalę ikon i tryb kompaktowy w
-  `localStorage`.
+- Domyślnie ustawiony jest ciemny motyw TailAdmin, bliższy oryginalnemu
+  wyglądowi; przycisk księżyca włącza dodatkowo nocny motyw czerwony.
+- `shell.js` obsługuje tylko wysuwany sidebar na mobile i breadcrumb w
+  nagłówku; cała logika zakładek, pollingu i komponentów pochodzi z
+  oryginalnego `app.js`.

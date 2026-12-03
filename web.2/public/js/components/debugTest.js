@@ -62,14 +62,14 @@ const DebugTestComponent = (() => {
    * Listen for tab activation to populate fields with current controller state.
    */
   function listenForTabActivation() {
-    const tab = $('.tab-btn[data-tab="tests"]');
+    const tab = $('.tab-btn[data-tab="debug"]');
     if (!tab) return;
 
     tab.addEventListener('click', () => {
       loadCurrentOrientation();
       loadCurrentConfig();
       // Re-run angle input enhancement for dynamically-shown inputs
-      Utils.enhanceAllAngleInputs(document.getElementById('panel-tests'));
+      Utils.enhanceAllAngleInputs(document.getElementById('panel-debug'));
     });
   }
 

@@ -1,161 +1,299 @@
 /**
- * Logging (web.2 / TailAdmin UI).
- * Controller log streaming (SSE) + browser console capture.
+ * Astronomical Mount Controller - Logging Component
+ *
+ * Displays real-time controller logs (streamed via SSE) alongside
+ * browser-side application logs from the Logger module.
+ *
+ * Features:
+ * - Real-time log streaming from the mount controller
+ * - Browser-side application log display
+ * - Filter by log level (ALL, DEBUG, INFO, WARN, ERROR)
+ * - Search/filter text
+ * - Auto-scroll toggle
+ * - Clear logs
+ * - Log count indicator
  */
 const LoggingComponent = (() => {
   'use strict';
+
   const { $, escapeHtml } = Utils;
 
-  let stream = null;
+  // ─── State ──────────────────────────────────────────────────────────────
+  let eventSource = null;
   let controllerLogs = [];
-  let appLogs = [];
+  let filterLevel = 'ALL';
+  let filterText = '';
   let autoScroll = true;
-  const MAX_LOGS = 5000;
-  const MAX_APP_LOGS = 1000;
+  let isActive = false;
+  const MAX_CONTROLLER_LOGS = 5000;
 
-  function captureConsole() {
-    ['log', 'info', 'warn', 'error', 'debug'].forEach((level) => {
-      const original = console[level] ? console[level].bind(console) : function () {};
-      console[level] = function (...args) {
-        try {
-          const msg = args.map((a) => {
-            if (typeof a === 'string') return a;
-            try { return JSON.stringify(a); } catch (_) { return String(a); }
-          }).join(' ');
-          pushAppLog(level === 'log' ? 'info' : level, msg);
-        } catch (_) { /* never break logging */ }
-        return original(...args);
-      };
+  // ─── Help Content ───────────────────────────────────────────────────────
+
+  function buildLoggingHelpContent() {
+    const container = $('#logging-help-content');
+    if (!container) return;
+
+    const t = I18n.t.bind(I18n);
+
+    const steps = [
+      { num: '1', titleKey: 'logging.help_step1_title', open: true,
+        bodyHtml: '<ol><li>' + t('logging.help_step1_li1') + '</li><li>' + t('logging.help_step1_li2') + '</li><li>' + t('logging.help_step1_li3') + '</li></ol>' },
+      { num: '2', titleKey: 'logging.help_step2_title', open: false,
+        bodyHtml: '<ol><li>' + t('logging.help_step2_li1') + '</li><li>' + t('logging.help_step2_li2') + '</li><li>' + t('logging.help_step2_li3') + '</li></ol>' },
+      { num: '3', titleKey: 'logging.help_step3_title', open: false,
+        bodyHtml: '<ol><li>' + t('logging.help_step3_li1') + '</li><li>' + t('logging.help_step3_li2') + '</li><li>' + t('logging.help_step3_li3') + '</li></ol>' },
+      { num: '4', titleKey: 'logging.help_step4_title', open: false,
+        bodyHtml: '<ul><li>' + t('logging.help_step4_li1') + '</li><li>' + t('logging.help_step4_li2') + '</li><li>' + t('logging.help_step4_li3') + '</li></ul>' }
+    ];
+
+    let html = '<p><strong>' + t('logging.help_purpose_label') + '</strong> ' + t('logging.help_purpose_text') + '</p>';
+
+    steps.forEach(function(step) {
+      html += '<details class="calibration-help-step"' + (step.open ? ' open' : '') + '>'
+        + '<summary class="calibration-help-step-summary">'
+        + '<span class="calibration-help-step-number">' + step.num + '</span>'
+        + t(step.titleKey) + '</summary>'
+        + '<div class="calibration-help-step-body">' + step.bodyHtml + '</div>'
+        + '</details>';
     });
+
+    container.innerHTML = html;
   }
 
-  function pushAppLog(level, message) {
-    const now = new Date();
-    appLogs.push({
-      time: now.toLocaleTimeString(),
-      level,
-      message,
-    });
-    if (appLogs.length > MAX_APP_LOGS) appLogs.shift();
-    if (isActiveTab('logging')) renderAppLogs();
-  }
-
-  function isActiveTab(name) {
-    const p = document.getElementById(`panel-${name}`);
-    return !!(p && p.classList.contains('active'));
-  }
-
-  function pushLogs(entries) {
-    for (const entry of entries) {
-      controllerLogs.push({
-        timestamp: entry.timestamp || '',
-        level: (entry.level || 'info').toLowerCase(),
-        message: entry.message || '',
-      });
-    }
-    if (controllerLogs.length > MAX_LOGS) controllerLogs = controllerLogs.slice(-MAX_LOGS);
-    renderControllerLogs();
-  }
-
-  function matches(entry) {
-    const level = $('#log-filter-level')?.value || 'ALL';
-    if (level !== 'ALL' && entry.level !== level) return false;
-    const q = ($('#log-filter-text')?.value || '').trim().toLowerCase();
-    if (!q) return true;
-    return `${entry.timestamp} ${entry.message}`.toLowerCase().includes(q);
-  }
-
-  function renderControllerLogs() {
-    const el = $('#log-controller-content');
-    if (!el) return;
-    const filtered = controllerLogs.filter(matches);
-    el.innerHTML = filtered.map((e) => `<div class="log-entry">
-      <span class="log-time">${escapeHtml(e.timestamp)}</span>
-      <span class="log-level ${escapeHtml(e.level)}">${escapeHtml(e.level)}</span>
-      <span class="log-msg">${escapeHtml(e.message)}</span>
-    </div>`).join('');
-    const count = $('#log-count');
-    if (count) count.textContent = `${filtered.length} / ${controllerLogs.length} entries`;
-    if (autoScroll) el.scrollTop = el.scrollHeight;
-  }
-
-  function renderAppLogs() {
-    const el = $('#log-app-content');
-    if (!el) return;
-    el.innerHTML = appLogs.map((e) => `<div class="log-entry">
-      <span class="log-time">${escapeHtml(e.time)}</span>
-      <span class="log-level ${escapeHtml(e.level)}">${escapeHtml(e.level)}</span>
-      <span class="log-msg">${escapeHtml(e.message)}</span>
-    </div>`).join('');
-    el.scrollTop = el.scrollHeight;
-  }
-
-  async function loadControllerLogs() {
-    try {
-      const res = await Api.getLogs(500);
-      controllerLogs = [];
-      pushLogs((res && res.logs) || []);
-    } catch (err) {
-      const el = $('#log-controller-content');
-      if (el) el.innerHTML = `<div class="ta-empty">${escapeHtml(err.message)}</div>`;
-    }
-  }
-
-  function startStreaming() {
-    if (stream) return;
-    loadControllerLogs();
-    renderAppLogs();
-    try {
-      stream = Api.streamLogs();
-      stream.addEventListener('init', (ev) => {
-        try {
-          const payload = JSON.parse(ev.data);
-          controllerLogs = [];
-          pushLogs(payload.logs || []);
-        } catch (_) { /* ignore */ }
-      });
-      stream.addEventListener('log', (ev) => {
-        try { pushLogs(JSON.parse(ev.data) || []); } catch (_) { /* ignore */ }
-      });
-      stream.onerror = () => {
-        // Browser reconnects automatically; avoid noisy rendering.
-      };
-    } catch (err) {
-      pushAppLog('error', `Log stream failed: ${err.message}`);
-    }
-  }
-
-  function stopStreaming() {
-    if (stream) { stream.close(); stream = null; }
-  }
-
-  function bind() {
-    $('#log-filter-level')?.addEventListener('change', renderControllerLogs);
-    $('#log-filter-text')?.addEventListener('input', Utils.debounce(renderControllerLogs, 150));
-    $('#log-reload')?.addEventListener('click', loadControllerLogs);
-    $('#log-clear-controller')?.addEventListener('click', () => {
-      controllerLogs = [];
-      renderControllerLogs();
-    });
-    $('#log-clear-app')?.addEventListener('click', () => {
-      appLogs = [];
-      renderAppLogs();
-    });
-    $('#log-toggle-scroll')?.addEventListener('click', (e) => {
-      autoScroll = !autoScroll;
-      e.currentTarget.textContent = autoScroll ? 'Auto-scroll ON' : 'Auto-scroll OFF';
-      e.currentTarget.classList.toggle('active', autoScroll);
-    });
-    document.addEventListener('ui:tab', (e) => {
-      if (e.detail === 'logging') startStreaming();
-      else stopStreaming();
-    });
-  }
+  // ─── Initialization ─────────────────────────────────────────────────────
 
   function init() {
-    captureConsole();
-    bind();
+    buildLoggingHelpContent();
+    document.addEventListener('i18n:applied', buildLoggingHelpContent);
+    bindHelpToggle('card-logging-help');
+    console.log('[LoggingComponent] init() called');
+    bindEvents();
+    renderBrowserLogs();
   }
 
-  return { init, startStreaming, stopStreaming, renderAppLogs };
+  function bindHelpToggle(cardId) {
+    const card = $('#' + cardId);
+    if (!card) return;
+    const toggleBtn = card.querySelector('.card-toggle-btn');
+    const header = card.querySelector('.card-header');
+    const doToggle = function() {
+      const collapsed = card.classList.toggle('card-collapsed');
+      if (toggleBtn) toggleBtn.textContent = collapsed ? '+' : '\u2212';
+    };
+    if (toggleBtn) { toggleBtn.addEventListener('click', function(e) { e.stopPropagation(); doToggle(); }); }
+    if (header) { header.addEventListener('click', function(e) { if (e.target.closest('button, input, select, a, label')) return; doToggle(); }); }
+  }
+
+  function bindEvents() {
+    const levelFilter = $('#log-filter-level');
+    const textFilter = $('#log-filter-text');
+    const clearBtn = $('#log-clear-controller');
+    const clearAppBtn = $('#log-clear-app');
+    const toggleScrollBtn = $('#log-toggle-scroll');
+    const reloadBtn = $('#log-reload');
+
+    if (levelFilter) {
+      levelFilter.addEventListener('change', () => {
+        filterLevel = levelFilter.value;
+        renderControllerLogs();
+      });
+    }
+
+    if (textFilter) {
+      textFilter.addEventListener('input', () => {
+        filterText = textFilter.value.toLowerCase();
+        renderControllerLogs();
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        controllerLogs = [];
+        renderControllerLogs();
+      });
+    }
+
+    if (clearAppBtn) {
+      clearAppBtn.addEventListener('click', () => {
+        Logger.clearLogs();
+        renderBrowserLogs();
+      });
+    }
+
+    if (toggleScrollBtn) {
+      toggleScrollBtn.addEventListener('click', () => {
+        autoScroll = !autoScroll;
+        toggleScrollBtn.classList.toggle('active', autoScroll);
+        toggleScrollBtn.textContent = autoScroll ? '📜 Auto-scroll ON' : '📜 Auto-scroll OFF';
+        if (autoScroll) scrollToBottom('#log-controller-content');
+      });
+    }
+
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', () => {
+        reloadControllerLogs();
+      });
+    }
+  }
+
+  // ─── Controller Logs (SSE) ──────────────────────────────────────────────
+
+  /**
+   * Start streaming controller logs via SSE.
+   */
+  function startStreaming() {
+    if (eventSource) return;
+    isActive = true;
+
+    const url = `/api/logs/stream`;
+    eventSource = new EventSource(url);
+
+    eventSource.addEventListener('init', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.logs && Array.isArray(data.logs)) {
+          controllerLogs = data.logs;
+          renderControllerLogs();
+          updateLogCount();
+        }
+      } catch (err) {
+        console.warn('[LoggingComponent] Failed to parse SSE init:', err);
+      }
+    });
+
+    eventSource.addEventListener('log', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data && Array.isArray(data)) {
+          data.forEach(entry => {
+            controllerLogs.push(entry);
+          });
+          if (controllerLogs.length > MAX_CONTROLLER_LOGS) {
+            controllerLogs = controllerLogs.slice(-MAX_CONTROLLER_LOGS);
+          }
+          renderControllerLogs();
+          updateLogCount();
+        }
+      } catch (err) {
+        console.warn('[LoggingComponent] Failed to parse SSE log:', err);
+      }
+    });
+
+    eventSource.onerror = () => {
+      console.warn('[LoggingComponent] SSE connection error, will retry...');
+    };
+  }
+
+  /**
+   * Stop streaming controller logs.
+   */
+  function stopStreaming() {
+    isActive = false;
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  }
+
+  /**
+   * Reload controller logs from the REST endpoint.
+   */
+  async function reloadControllerLogs() {
+    try {
+      const response = await fetch('/api/logs?lines=500');
+      const data = await response.json();
+      if (data.logs && Array.isArray(data.logs)) {
+        controllerLogs = data.logs;
+        renderControllerLogs();
+        updateLogCount();
+      }
+    } catch (err) {
+      console.warn('[LoggingComponent] Failed to reload logs:', err);
+    }
+  }
+
+  // ─── Rendering ──────────────────────────────────────────────────────────
+
+  /**
+   * Render controller log entries with current filters.
+   */
+  function renderControllerLogs() {
+    const container = $('#log-controller-content');
+    if (!container) return;
+
+    const filtered = controllerLogs.filter(entry => {
+      // Level filter
+      if (filterLevel !== 'ALL' && entry.level !== filterLevel.toLowerCase()) {
+        return false;
+      }
+      // Text filter
+      if (filterText && !entry.message.toLowerCase().includes(filterText) &&
+          !(entry.timestamp && entry.timestamp.toLowerCase().includes(filterText))) {
+        return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      container.innerHTML = '<div class="log-empty">No log entries matching filters.</div>';
+      return;
+    }
+
+    const html = filtered.map(entry => {
+      const time = entry.timestamp || '—';
+      const level = entry.level || 'info';
+      const msg = escapeHtml(entry.message);
+      return `<div class="log-entry log-${level}">
+        <span class="log-time">${escapeHtml(time)}</span>
+        <span class="log-level">${escapeHtml(level)}</span>
+        <span class="log-msg">${msg}</span>
+      </div>`;
+    }).join('');
+
+    container.innerHTML = html;
+
+    if (autoScroll) {
+      scrollToBottom('#log-controller-content');
+    }
+  }
+
+  /**
+   * Render browser-side application logs.
+   */
+  function renderBrowserLogs() {
+    const container = $('#log-app-content');
+    if (!container) return;
+
+    container.innerHTML = Logger.getLogHtml();
+    scrollToBottom('#log-app-content');
+  }
+
+  /**
+   * Update the log count badge.
+   */
+  function updateLogCount() {
+    const badge = $('#log-count');
+    if (badge) {
+      badge.textContent = `${controllerLogs.length} entries`;
+    }
+  }
+
+  /**
+   * Scroll a container to the bottom.
+   */
+  function scrollToBottom(selector) {
+    const el = $(selector);
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+
+  // ─── Public API ────────────────────────────────────────────────────────
+
+  return {
+    init,
+    startStreaming,
+    stopStreaming,
+    renderBrowserLogs,
+  };
 })();

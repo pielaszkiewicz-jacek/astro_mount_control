@@ -98,7 +98,8 @@
 }
 
 /* Night-vision red palette (applied on <html class="night">). */
-html.night {
+html.night,
+body.red-theme {
   color-scheme: dark;
   --ta-primary: #ff4d4d;
   --ta-primary-hover: #ff6b6b;
@@ -138,7 +139,7 @@ html.night {
 
 html {
   -webkit-text-size-adjust: 100%;
-  font-size: calc(16px * var(--ta-scale));
+  font-size: calc(16px * var(--ui-scale, var(--ta-scale, 1)));
   scroll-behavior: smooth;
 }
 
@@ -152,6 +153,13 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Dark mode keeps the original space backdrop behind TailAdmin surfaces. */
+html[data-theme="dark"] body {
+  background:
+    linear-gradient(180deg, rgba(12, 12, 26, 0.90), rgba(12, 12, 26, 0.95)),
+    url('../img/rho_ophiuchi.jpg') center center / cover no-repeat fixed;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -450,6 +458,12 @@ body.sidebar-open .ta-sidebar-backdrop { display: block; }
   color: var(--ta-text);
 }
 
+.ta-icon-btn.active {
+  background: var(--ta-primary-soft);
+  border-color: var(--ta-primary);
+  color: var(--ta-primary);
+}
+
 .ta-icon-btn svg { display: block; }
 
 .ta-content {
@@ -458,7 +472,7 @@ body.sidebar-open .ta-sidebar-backdrop { display: block; }
   min-width: 0;
 }
 
-.tab-panel { display: none; animation: taFadeIn 0.22s ease; }
+.tab-panel { display: none; padding: 0; animation: taFadeIn 0.22s ease; }
 .tab-panel.active { display: block; }
 
 @keyframes taFadeIn {
@@ -1807,6 +1821,8 @@ table.data-table tbody td {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   align-items: start;
+  max-width: none;
+  margin: 0;
 }
 
 .full-width { grid-column: 1 / -1; }
@@ -1896,6 +1912,36 @@ table.data-table tbody td {
 }
 
 .card.card-collapsible .card-body { min-width: 0; }
+
+/* ── Legacy component compatibility (original panels/components) ─────── */
+body.red-theme {
+  background:
+    linear-gradient(180deg, rgba(44, 0, 0, 0.84), rgba(18, 0, 0, 0.92)),
+    url('../img/rho_ophiuchi.jpg') center center / cover no-repeat fixed !important;
+}
+
+body.mobile-mode .ta-grid,
+body.mobile-mode .card-grid {
+  grid-template-columns: 1fr !important;
+}
+
+/* The original code creates .toast elements (not .ta-toast). */
+.toast {
+  padding: 11px 14px;
+  border: 1px solid var(--ta-border);
+  border-left: 4px solid var(--ta-info);
+  border-radius: var(--ta-radius);
+  background: var(--ta-surface);
+  color: var(--ta-text-secondary);
+  box-shadow: var(--ta-shadow-lg);
+  font-size: 0.85rem;
+  animation: taToastIn 0.22s ease;
+}
+.toast.success { border-left-color: var(--ta-success); }
+.toast.error { border-left-color: var(--ta-danger); }
+.toast.warning { border-left-color: var(--ta-warning); }
+.toast.info { border-left-color: var(--ta-info); }
+.toast.fade-out { opacity: 0; transition: opacity 0.2s ease; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
