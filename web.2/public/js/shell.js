@@ -8,6 +8,19 @@
 (function () {
   'use strict';
 
+  // Default to the vertical TailAdmin menu on first visit. The legacy UI
+  // Settings toggle then switches between body.vertical-tabs (sidebar) and
+  // the horizontal top-menu layout.
+  try {
+    const hasLayoutCookie = document.cookie.split(';').some(function (part) {
+      return part.trim().indexOf('tab-layout=') === 0;
+    });
+    if (!hasLayoutCookie) {
+      document.body.classList.add('vertical-tabs');
+      document.cookie = 'tab-layout=vertical; max-age=31536000; path=/; SameSite=Lax';
+    }
+  } catch (_) { /* ignore */ }
+
   function refreshBreadcrumb() {
     const active = document.querySelector('.tab-btn.active .tab-label');
     const title = document.getElementById('page-title');

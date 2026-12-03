@@ -2010,6 +2010,87 @@ body.mobile-mode .tab-panel > .ta-grid {
   margin-right: auto;
 }
 
+/* ── Horizontal menu layout (UI Settings → "Vertical tab layout" off) ── */
+body:not(.vertical-tabs) .ta-layout {
+  flex-direction: column;
+}
+
+body:not(.vertical-tabs) .ta-main {
+  display: contents;
+}
+
+body:not(.vertical-tabs) .ta-header {
+  order: 1;
+  width: 100%;
+}
+
+body:not(.vertical-tabs) .ta-sidebar {
+  order: 2;
+  position: sticky;
+  top: var(--ta-header-h);
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  height: auto;
+  transform: none !important;
+  flex-direction: row;
+  justify-content: center;
+  background: var(--ta-sidebar);
+  border-right: 0;
+  border-bottom: 1px solid var(--ta-sidebar-border);
+  box-shadow: var(--ta-shadow);
+}
+
+body:not(.vertical-tabs) .ta-sidebar-header,
+body:not(.vertical-tabs) .ta-sidebar-footer,
+body:not(.vertical-tabs) .ta-nav-label,
+body:not(.vertical-tabs) .ta-sidebar-close {
+  display: none;
+}
+
+body:not(.vertical-tabs) .ta-sidebar-nav {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 8px clamp(16px, 3vw, 48px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+body:not(.vertical-tabs) .tab-btn {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+body:not(.vertical-tabs) .tab-label {
+  white-space: nowrap;
+}
+
+body:not(.vertical-tabs) .ta-sidebar-backdrop {
+  display: none !important;
+}
+
+body:not(.vertical-tabs) .ta-content {
+  order: 3;
+  width: 100%;
+}
+
+body:not(.vertical-tabs) .ta-footer {
+  order: 4;
+  width: 100%;
+}
+
+body:not(.vertical-tabs) .ta-main {
+  padding-left: 0;
+}
+
 /* The original code creates .toast elements (not .ta-toast). */
 .toast {
   padding: 11px 14px;
