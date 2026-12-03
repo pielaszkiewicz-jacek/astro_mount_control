@@ -658,11 +658,11 @@ body.sidebar-open .ta-sidebar-backdrop { display: block; }
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border-radius: 14px;
+  border-radius: 18px;
   border: 1px solid var(--ta-border-strong);
   background: var(--ta-surface);
   color: var(--ta-text-secondary);
-  font-size: 1.15rem;
+  font-size: clamp(1.4rem, 4vw, 2.4rem);
   box-sizing: border-box;
 }
 .btn-axis:hover { background: var(--ta-primary-soft); border-color: var(--ta-primary); color: var(--ta-primary); }
@@ -1377,11 +1377,12 @@ table.data-table tbody td {
 
 .axis-pad {
   display: grid;
-  grid-template-columns: repeat(3, 64px);
-  grid-template-rows: repeat(3, 64px);
-  gap: 10px;
+  /* 2× the previous 64 px buttons; fluid fallback on narrow screens. */
+  grid-template-columns: repeat(3, min(128px, 28vw));
+  grid-template-rows: repeat(3, min(128px, 28vw));
+  gap: clamp(8px, 2vw, 18px);
   justify-content: center;
-  margin: 14px auto;
+  margin: 18px auto;
 }
 .axis-pad-center {
   width: 100%;
