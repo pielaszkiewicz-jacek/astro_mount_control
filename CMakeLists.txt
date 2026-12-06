@@ -578,6 +578,18 @@ if(GTest_FOUND)
     add_test(NAME FocusCurveTest
         COMMAND test_focus_curve)
 
+    add_executable(test_pec_model
+        tests/test_pec_model.cpp
+        src/models/pec_model.cpp
+    )
+
+    target_link_libraries(test_pec_model
+        GTest::gtest_main
+    )
+
+    add_test(NAME PECModelTest
+        COMMAND test_pec_model)
+
     add_executable(test_kalman_filter
         tests/test_kalman_filter.cpp
     )

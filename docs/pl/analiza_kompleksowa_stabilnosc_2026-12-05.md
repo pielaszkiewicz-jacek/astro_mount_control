@@ -10,17 +10,18 @@
 
 Projekt jest **rozbudowanym, dojrzałym prototypem inżynierskim** (sterownik montażu astronomicznego z pełnym ekosystemem: gRPC, INDI/ASCOM, CANopen, sekwencer, pogoda, powiadomienia, baza obiektów). Architektura jest w dużej mierze poprawna: warstwa HAL, modele numeryczne (TPOINT, Kalman, krzywa focusu, efemerydy, rotacja pola), maszyna stanów montażu i podział na procesy/subprocesy są przemyślane.
 
-Względem audytu z 2026-12-03 **pięć problemów zostało naprawionych i zweryfikowanych**:
+Względem audytu z 2026-12-03 **sześć problemów zostało naprawionych i zweryfikowanych**:
 
 - ✅ **Biegun refrakcji** — [`src/core/astronomical_calculations.cpp:202`](../src/core/astronomical_calculations.cpp:202) ma teraz dolny próg `alt < -1° → 0`, epsilon na mianownik `alt + 5.11` i jawny test `std::isfinite(r)`. Commit `5fdb54b`.
 - ✅ **`startTracking` blokujący RPC** — usunięto pętlę `while (targetReached())` w [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409); slejw asynchroniczny. Zweryfikowane: `test_mount_controller` 145/145, `test_hal_integration` 37/37.
 - ✅ **Zawieszanie gRPC przy zamykaniu** — [`src/api/grpc_server.cpp:110`](../src/api/grpc_server.cpp:110) używa `Shutdown(deadline 2 s)` i wywołuje `service_->notifyShutdown()`; [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293) (`WatchState`) sprawdza `shutting_down_`; [`src/main.cpp:821`](../src/main.cpp:821) zatrzymuje napędy przed serwerem. Zweryfikowane: `TrackObject` i wszystkie testy `WatchState_*` kończą się czysto (exit 0).
 - ✅ **Nieskuteczne limity osi HA** — usunięto zwijanie osi1 do `[-180°, 180°]` w [`computeSoftLimits()`](../src/controllers/mount_controller.cpp:356) i wyeliminowano `wrapHaTargetToLimits()`; limity `±270°` działają teraz na **niezawiniętej, home-referenced** współrzędnej HA ([`evaluateSoftLimits()`](../src/controllers/mount_controller.cpp:9377), [`targetExceedsSoftLimits()`](../src/controllers/mount_controller.cpp:9440)). Zweryfikowane 149/149 testów `test_mount_controller`, w tym 4 nowe testy granic `±270°` poza `±180°`.
 - ✅ **Niespójna skala czasu (GMST vs GAST, UTC jako UT1)** — [`core/sidereal_time.h`](../include/core/sidereal_time.h) liczy teraz **GAST IAU 2006/2000A** przez `iauGst06a()`; UTC jest jawnie konwertowane na UT1/TT (`iauUtcut1()`, `iauUtctai()`, `iauTaitt()`) z konfigurowalnym `mount.dut1_seconds`. Te same skale obowiązują w alt/az, nutacji, ERA i efemerydach. Zweryfikowane 27/27 `test_astronomical_calculations` (4 nowe testy skal czasu), 149/149 `test_mount_controller`, 68/68 `test_ephemeris_tracker`, 37/37 `test_hal_integration`.
+- ✅ **PEC: guardy i RMS** — [`startTraining()`](../src/models/pec_model.cpp:29) i [`setData()`](../src/models/pec_model.cpp:124) sanityzują `worm_cycle_seconds`/`sample_rate_hz`, [`getCorrectionAtTime()`](../src/models/pec_model.cpp:109) nie dzieli przez zero, a RMS jest liczone względem średniej ([`pec_model.cpp:96`](../src/models/pec_model.cpp:96)). Nowy `test_pec_model`: 6/6.
 
-Wszystkie problemy **P0** oraz dwa pierwsze **P1** (skala czasu, `detach()`) są naprawione. Pozostaje ryzyko **P1** w PEC.
+Wszystkie problemy **P0 i P1** z tabeli są naprawione; pozostają pozycje **P2**.
 
-**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: dwa monolity oraz guardy PEC.
+**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: dwa monolity i pozostałe P2 (m.in. CANopen `sleep_for`, brak timeoutów/sanitizerów w CI).
 
 ### Tabela priorytetów (skonsolidowana)
 
@@ -32,7 +33,7 @@ Wszystkie problemy **P0** oraz dwa pierwsze **P1** (skala czasu, `detach()`) są
 | ~~P1~~ | ~~`startTracking` synchronicznie slewtuje i blokuje RPC~~ | ~~timeouty INDI/ASCOM, 3 testy niezaliczone, testy HIL ~83 s~~ | [`mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) | ✅ naprawiony (2026-12-06) |
 | ~~P1~~ | ~~GMST liniowy vs GAST (SOFA), UTC jako UT1~~ | ~~błąd do ~16″ w kącie godzinnym~~ | [`sidereal_time.h`](../include/core/sidereal_time.h), [`astronomical_calculations.cpp:261`](../src/core/astronomical_calculations.cpp:261) | ✅ naprawiony (2026-12-06) |
 | ~~P1~~ | ~~`detach()` przechwytujący `this`~~ | ~~use-after-free przy zamykaniu~~ | [`mount_controller.cpp:9594`](../src/controllers/mount_controller.cpp:9594) (supervisor) | ✅ naprawiony (2026-12-06) |
-| **P1** | PEC: brak guardu na `worm_cycle_seconds == 0`, RMS względem zera | `inf`/`NaN`, błędna statystyka | [`pec_model.cpp:58`](../src/models/pec_model.cpp:58), [`pec_model.cpp:39`](../src/models/pec_model.cpp:39) | ❌ nadal obecne |
+| ~~P1~~ | ~~PEC: brak guardu na `worm_cycle_seconds == 0`, RMS względem zera~~ | ~~`inf`/`NaN`, błędna statystyka~~ | [`pec_model.cpp:29`](../src/models/pec_model.cpp:29), [`pec_model.cpp:96`](../src/models/pec_model.cpp:96), [`pec_model.cpp:109`](../src/models/pec_model.cpp:109) | ✅ naprawiony (2026-12-06) |
 | **P2** | monolity `mount_controller.cpp` (11 647 linii) i `service_impl.cpp` (2 611 linii) | koszt zmian, ryzyko regresji jednostek | patrz §6 | ❌ nadal obecne |
 | **P2** | CANopen oparte na stałych `sleep_for` | kruche na obciążonym systemie | [`canopen_interface.cpp:177`](../src/controllers/canopen_interface.cpp:177) | ❌ nadal obecne |
 | **P2** | testy integracyjne bez timeoutów / sanitizerów | flakiness, długie wiszenie CI | [`CMakeLists.txt:608`](../CMakeLists.txt:608) | ❌ nadal obecne |
@@ -133,11 +134,11 @@ Zweryfikowane: build OK, `AstronomicalCalculationsTest` przechodzi.
 
 [`src/core/astronomical_calculations.cpp:772`](../src/core/astronomical_calculations.cpp:772) — tłumienie ruchu RA dla `|δ| > 85°`.
 
-#### N5. PEC — nieosłonięte dzielenie i RMS względem zera
+#### N5. PEC — nieosłonięte dzielenie i RMS względem zera — ✅ naprawione (2026-12-06)
 
-- [`src/models/pec_model.cpp:58`](../src/models/pec_model.cpp:58) — brak guardu na `worm_cycle_seconds == 0`.
-- [`src/models/pec_model.cpp:39`](../src/models/pec_model.cpp:39) — RMS względem zera, nie względem średniej; `mean` nieużyte.
-- [`src/models/pec_model.cpp:93`](../src/models/pec_model.cpp:93) — martwy kod `dt`.
+**Przyczyna:** `getCorrectionAtTime()` dzieliło przez `worm_cycle_seconds` bez guardu (`inf`/`NaN`), `startTraining()` przyjmowało zero/ujemne/NaN `worm_cycle_s`/`sample_rate`, a RMS liczono jako `sqrt(Σx²/N)` (względem zera) zamiast odchylenia standardowego `sqrt(Σ(x−mean)²/N)`.
+
+**Rozwiązanie:** [`startTraining()`](../src/models/pec_model.cpp:29) i [`setData()`](../src/models/pec_model.cpp:124) sanityzują okres/częstość do skończonych, dodatnich zakresów; [`getCorrectionAtTime()`](../src/models/pec_model.cpp:109) zwraca 0 przy niepoprawnym okresie; `addSample()` ignoruje wartości nie-skończone; RMS i peak liczone są względem średniej; DFT ma guardy na N=0, degeneraty i Nyquist oraz poprawną normalizację częściowego cyklu. Testy: `test_pec_model` (6/6).
 
 #### N6. Planer ekspozycji — niespójny model SNR
 
@@ -315,7 +316,7 @@ Wprowadzić `ServoAngle`, `TelescopeAngle`, `AxisPosition` z jawnymi operatorami
 5. ~~Jedna skala czasu: UT1/DUT1 + GAST; usunąć liniowy GMST z toru sterowania; test zgodności `LST`~~ — ✅ zrobione (2026-12-06): `iauGst06a()` + `DUT1` + testy skal czasu.
 5a. Rozdzielić publiczne API `startTrackingAtCurrentPosition()` od `slewAndTrack()`; dodać konfigurację `slew_before_track` (domyślnie `false` dla INDI/ASCOM) — pełna zgodność z semantyką INDI `TelescopeTrack`.
 6. ~~Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki~~ — ✅ zrobione (2026-12-06): supervisor + generacja komend + join w `shutdown()`.
-7. PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej, faza od enkodera.
+7. ~~PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej~~ — ✅ zrobione (2026-12-06); pozostaje faza od enkodera (wymaga sprzętu).
 8. Testy referencyjne JPL Horizons / IMCCE.
 9. Walidacja `FocusCurve` po dopasowaniu.
 

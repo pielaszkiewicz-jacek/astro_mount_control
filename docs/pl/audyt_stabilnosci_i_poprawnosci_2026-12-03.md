@@ -194,9 +194,11 @@ double ra1 = ra_rad + pm_ra_rad * dt_years / cos_dec;
 
 ---
 
-### N5. PEC — brak guardu na `worm_cycle_seconds == 0`, faza względna
+### N5. PEC — brak guardu na `worm_cycle_seconds == 0`, faza względna — ✅ naprawione 2026-12-06
 
-**Dowody** — [`src/models/pec_model.cpp`](../src/models/pec_model.cpp):
+> **Status:** guardy okresu/częstotliwości i RMS względem średniej są zaimplementowane; pozostaje faza od enkodera (wymaga sprzętu). Poniższy opis dokumentuje stan historyczny.
+
+**Dowody (stan przed poprawką)** — [`src/models/pec_model.cpp`](../src/models/pec_model.cpp):
 
 - [`src/models/pec_model.cpp:58`](../src/models/pec_model.cpp:58): `time_since_ref / data_.worm_cycle_seconds` — brak sprawdzenia zera → `inf`/`NaN`.
 - [`src/models/pec_model.cpp:93`](../src/models/pec_model.cpp:93): `double dt = 1.0 / data_.sample_rate_hz;` — **nieużywane** (martwy kod); brak guardu na `sample_rate_hz == 0`.
@@ -440,7 +442,7 @@ Każdy z własnym `proto`/rejestracją; `MountControllerServiceImpl` staje się 
 6. ~~Jedna skala czasu: UT1/DUT1 + GAST; usunąć liniowy GMST z toru sterowania; test zgodności `LST`~~ — ✅ zrobione (2026-12-06).
 7. `startTracking` asynchroniczny + `startTrackingAtCurrentPosition()`; poprawić INDI/ASCOM.
 8. ~~Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki~~ — ✅ zrobione (2026-12-06).
-9. PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej, faza od enkodera.
+9. ~~PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej~~ — ✅ zrobione (2026-12-06); pozostaje faza od enkodera.
 10. Testy referencyjne względem JPL Horizons (kilka epok, Polaris, nisko nad horyzontem).
 
 ### P2 — 1–2 miesiące
