@@ -658,6 +658,108 @@ TEST_F(MountControllerTest, EquatorialNanGuard) {
 }
 
 // ============================================
+// 4b. DEFERRED AUTO-RESTART SUPERVISOR
+// ============================================
+
+namespace {
+
+// Poll the controller state for up to timeout_ms.
+bool waitForControllerState(MountController& controller,
+                            MountController::MountStatus::State wanted,
+                            std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (controller.getStatus().state == wanted) return true;
+        std::this_thread::sleep_for(50ms);
+    }
+    return false;
+}
+
+// Start tracking at HA=0, then inject NaN to force a recoverable numerical
+// error (which is what tracking_auto_restart retries).
+bool enterRecoverableTrackingError(MountController& controller,
+                                   const MountController::ControllerConfig& cfg) {
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    const double lst = core::AstronomicalCalculations::calculateLST(
+        jd, cfg.mount_config.longitude);
+    if (!controller.startTracking(lst, 45.0, config::TrackingMode::SIDEREAL)) {
+        return false;
+    }
+    if (!waitForControllerState(controller,
+                                MountController::MountStatus::State::TRACKING,
+                                std::chrono::milliseconds(2000))) {
+        return false;
+    }
+    controller.applyGuiderCorrection(
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN());
+    return waitForControllerState(controller,
+                                  MountController::MountStatus::State::ERROR,
+                                  std::chrono::milliseconds(2000));
+}
+
+} // namespace
+
+TEST_F(MountControllerTest, AutoRestartRunsFromSupervisor) {
+    config_.tracking_config.tracking_auto_restart = true;
+    config_.tracking_config.tracking_auto_restart_attempts = 1;
+    config_.safety_config.meridian_flip_enabled = false;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(enterRecoverableTrackingError(*controller_, config_))
+        << "Could not reach the recoverable ERROR state";
+
+    // The supervisor waits 250 ms and then starts tracking again on its own
+    // thread.  It must reach TRACKING without any detached thread being used.
+    EXPECT_TRUE(waitForControllerState(*controller_,
+                                       MountController::MountStatus::State::TRACKING,
+                                       std::chrono::milliseconds(3000)))
+        << "Supervisor did not execute the deferred restart";
+    controller_->stop();
+}
+
+TEST_F(MountControllerTest, AutoRestartIsCancelledByStop) {
+    config_.tracking_config.tracking_auto_restart = true;
+    config_.tracking_config.tracking_auto_restart_attempts = 1;
+    config_.safety_config.meridian_flip_enabled = false;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(enterRecoverableTrackingError(*controller_, config_))
+        << "Could not reach the recoverable ERROR state";
+
+    // Stop immediately after the error — before the supervisor's 250 ms delay
+    // elapses.  Stop must invalidate the pending restart and recover to IDLE.
+    controller_->stop();
+    EXPECT_EQ(controller_->getStatus().state,
+              MountController::MountStatus::State::IDLE);
+
+    // Wait past the supervisor delay: tracking must NOT come back.
+    std::this_thread::sleep_for(600ms);
+    EXPECT_EQ(controller_->getStatus().state,
+              MountController::MountStatus::State::IDLE)
+        << "A deferred restart resurrected tracking after Stop";
+}
+
+TEST_F(MountControllerTest, AutoRestartPendingShutdownIsSafe) {
+    config_.tracking_config.tracking_auto_restart = true;
+    config_.tracking_config.tracking_auto_restart_attempts = 1;
+    config_.safety_config.meridian_flip_enabled = false;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(enterRecoverableTrackingError(*controller_, config_))
+        << "Could not reach the recoverable ERROR state";
+
+    // Tear down while a restart may be pending/in flight.  shutdown() joins the
+    // supervisor, so nothing may touch the destroyed controller afterwards.
+    controller_->shutdown();
+    std::this_thread::sleep_for(600ms);
+
+    EXPECT_EQ(controller_->getStatus().state,
+              MountController::MountStatus::State::UNINITIALIZED)
+        << "Deferred restart changed state after shutdown";
+}
+
+// ============================================
 // 5. STOP
 // ============================================
 

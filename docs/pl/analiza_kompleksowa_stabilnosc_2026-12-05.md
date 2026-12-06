@@ -18,9 +18,9 @@ Względem audytu z 2026-12-03 **pięć problemów zostało naprawionych i zweryf
 - ✅ **Nieskuteczne limity osi HA** — usunięto zwijanie osi1 do `[-180°, 180°]` w [`computeSoftLimits()`](../src/controllers/mount_controller.cpp:356) i wyeliminowano `wrapHaTargetToLimits()`; limity `±270°` działają teraz na **niezawiniętej, home-referenced** współrzędnej HA ([`evaluateSoftLimits()`](../src/controllers/mount_controller.cpp:9377), [`targetExceedsSoftLimits()`](../src/controllers/mount_controller.cpp:9440)). Zweryfikowane 149/149 testów `test_mount_controller`, w tym 4 nowe testy granic `±270°` poza `±180°`.
 - ✅ **Niespójna skala czasu (GMST vs GAST, UTC jako UT1)** — [`core/sidereal_time.h`](../include/core/sidereal_time.h) liczy teraz **GAST IAU 2006/2000A** przez `iauGst06a()`; UTC jest jawnie konwertowane na UT1/TT (`iauUtcut1()`, `iauUtctai()`, `iauTaitt()`) z konfigurowalnym `mount.dut1_seconds`. Te same skale obowiązują w alt/az, nutacji, ERA i efemerydach. Zweryfikowane 27/27 `test_astronomical_calculations` (4 nowe testy skal czasu), 149/149 `test_mount_controller`, 68/68 `test_ephemeris_tracker`, 37/37 `test_hal_integration`.
 
-Wszystkie problemy **P0** są naprawione. Pozostają ryzyka **P1** (`detach()` przy zamykaniu, guardy PEC).
+Wszystkie problemy **P0** oraz dwa pierwsze **P1** (skala czasu, `detach()`) są naprawione. Pozostaje ryzyko **P1** w PEC.
 
-**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: dwa monolity oraz pozostałe P1 (`detach()`, PEC).
+**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: dwa monolity oraz guardy PEC.
 
 ### Tabela priorytetów (skonsolidowana)
 
@@ -31,7 +31,7 @@ Wszystkie problemy **P0** są naprawione. Pozostają ryzyka **P1** (`detach()` p
 | ~~P0~~ | ~~zwijanie osi HA psuje limity `±270°`~~ | ~~brak ochrony przed skręceniem kabli / kolizją~~ | [`mount_controller.cpp:356`](../src/controllers/mount_controller.cpp:356), [`mount_controller.cpp:9440`](../src/controllers/mount_controller.cpp:9440) | ✅ naprawiony (2026-12-06) |
 | ~~P1~~ | ~~`startTracking` synchronicznie slewtuje i blokuje RPC~~ | ~~timeouty INDI/ASCOM, 3 testy niezaliczone, testy HIL ~83 s~~ | [`mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) | ✅ naprawiony (2026-12-06) |
 | ~~P1~~ | ~~GMST liniowy vs GAST (SOFA), UTC jako UT1~~ | ~~błąd do ~16″ w kącie godzinnym~~ | [`sidereal_time.h`](../include/core/sidereal_time.h), [`astronomical_calculations.cpp:261`](../src/core/astronomical_calculations.cpp:261) | ✅ naprawiony (2026-12-06) |
-| **P1** | `detach()` przechwytujący `this` | use-after-free przy zamykaniu | [`mount_controller.cpp:4817`](../src/controllers/mount_controller.cpp:4817) | ❌ nadal obecne |
+| ~~P1~~ | ~~`detach()` przechwytujący `this`~~ | ~~use-after-free przy zamykaniu~~ | [`mount_controller.cpp:9594`](../src/controllers/mount_controller.cpp:9594) (supervisor) | ✅ naprawiony (2026-12-06) |
 | **P1** | PEC: brak guardu na `worm_cycle_seconds == 0`, RMS względem zera | `inf`/`NaN`, błędna statystyka | [`pec_model.cpp:58`](../src/models/pec_model.cpp:58), [`pec_model.cpp:39`](../src/models/pec_model.cpp:39) | ❌ nadal obecne |
 | **P2** | monolity `mount_controller.cpp` (11 647 linii) i `service_impl.cpp` (2 611 linii) | koszt zmian, ryzyko regresji jednostek | patrz §6 | ❌ nadal obecne |
 | **P2** | CANopen oparte na stałych `sleep_for` | kruche na obciążonym systemie | [`canopen_interface.cpp:177`](../src/controllers/canopen_interface.cpp:177) | ❌ nadal obecne |
@@ -203,9 +203,17 @@ Naprawa (2026-12-06):
 
 [`tests/test_grpc_integration.cpp:95`](../tests/test_grpc_integration.cpp:95) — `Shutdown()` przed `stub_.reset()`.
 
-#### R4. `detach()` przechwytujący `this`
+#### R4. `detach()` przechwytujący `this` — ✅ naprawione (2026-12-06)
 
-[`src/controllers/mount_controller.cpp:4817`](../src/controllers/mount_controller.cpp:4817) — `std::thread([this,...]{ sleep_for(250ms); startTracking(...); }).detach();` — use-after-free przy destrukcji w ciągu 250 ms.
+**Przyczyna:** auto-restart po błędzie numerycznym tworzył `std::thread([this,...]{ sleep_for(250ms); startTracking(...); }).detach();`. Wątek nie był joinowany, więc mógł przeżyć `shutdown()`/destruktor i wywołać `startTracking()` na zwolnionym `Impl` (use-after-free), a dodatkowo mógł wznowić tracking po Stop.
+
+**Rozwiązanie (wariant B):** kontroler posiada teraz własny wątek **supervisor** ([`supervisorLoop()`](../src/controllers/mount_controller.cpp:9594)), który:
+- jest tworzony w `initialize()` i **joinowany w `shutdown()`/`~Impl()`**,
+- przechowuje odroczony restart w kolejce i czeka na `condition_variable` (anulowanie natychmiastowe, nie ślepe 250 ms),
+- ma licznik generacji: `stop()`, `slewTo*()`, `park()`, `unpark()`, `home()`, `syncToEquatorial()` i `startTracking()` unieważniają oczekujący restart (i czekają na ewentualną akcję w toku, więc ostatnia komenda wygrywa),
+- przed wznowieniem czyści stan ERROR przez `clearErrors()`.
+
+Testy: `AutoRestartRunsFromSupervisor`, `AutoRestartIsCancelledByStop`, `AutoRestartPendingShutdownIsSafe`; pełny `test_mount_controller` 152/152.
 
 #### R5. CANopen oparte na `sleep_for`
 
@@ -306,7 +314,7 @@ Wprowadzić `ServoAngle`, `TelescopeAngle`, `AxisPosition` z jawnymi operatorami
 
 5. ~~Jedna skala czasu: UT1/DUT1 + GAST; usunąć liniowy GMST z toru sterowania; test zgodności `LST`~~ — ✅ zrobione (2026-12-06): `iauGst06a()` + `DUT1` + testy skal czasu.
 5a. Rozdzielić publiczne API `startTrackingAtCurrentPosition()` od `slewAndTrack()`; dodać konfigurację `slew_before_track` (domyślnie `false` dla INDI/ASCOM) — pełna zgodność z semantyką INDI `TelescopeTrack`.
-6. Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki.
+6. ~~Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki~~ — ✅ zrobione (2026-12-06): supervisor + generacja komend + join w `shutdown()`.
 7. PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej, faza od enkodera.
 8. Testy referencyjne JPL Horizons / IMCCE.
 9. Walidacja `FocusCurve` po dopasowaniu.

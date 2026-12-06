@@ -25,6 +25,8 @@
 #include <filesystem>
 #include <cmath>
 #include <atomic>
+#include <condition_variable>
+#include <cstdint>
 #include <Eigen/Dense>
 #include <shared_mutex>
 #include "hal/gamepad_hal/gamepad_input_evdev.h"
@@ -435,6 +437,16 @@ SoftLimitEvaluation computeSoftLimits(double telescope_axis1,
 
 class MountController::Impl {
 public:
+    /// Command deferred to the controller-owned supervisor thread.
+    struct DeferredRestart {
+        double ra{0.0};
+        double dec{0.0};
+        config::TrackingMode mode{config::TrackingMode::SIDEREAL};
+        double rate_ra{0.0};
+        double rate_dec{0.0};
+        uint64_t generation{0};
+    };
+
     Impl() : state_{MountStatus::State::UNINITIALIZED},
              axis1_position_(0.0),
              axis2_position_(0.0),
@@ -470,6 +482,11 @@ public:
     }
     
     ~Impl() {
+        // Stop the deferred-command supervisor before any member it may touch
+        // (mutexes, HAL, config) is destroyed.  shutdown() already does this in
+        // the normal path; this is the last-resort guard for partially
+        // constructed / test-only lifetimes.
+        stopSupervisor();
         tracking_csv_logger_.stop();
         stopLx200();
         stopGamepad();  // must join gamepad thread before destroying members
@@ -531,6 +548,7 @@ public:
         config_ = config;
         validateTrackingConfig();
         applyTimeScalesConfig();
+        startSupervisor();
         // Initialize the runtime orientation from the configured quaternion so a
         // persisted CASUAL calibration (config mount.orientation_quaternion) is
         // actually applied on startup.  runBootstrapCalibration() and
@@ -880,6 +898,10 @@ public:
             }
         }
         stop();
+        // The supervisor may still be inside startTracking() after stop() only
+        // if it was already in flight; join it before tearing down HAL/mutexes
+        // so it cannot dereference a destroyed Impl.
+        stopSupervisor();
         {
             std::lock_guard<std::shared_mutex> lock(*state_mutex_);
             state_ = MountStatus::State::UNINITIALIZED;
@@ -906,6 +928,9 @@ public:
     }
     
     bool slewToEquatorial(double ra, double dec) {
+        // A new operator command supersedes any pending auto-restart.  Wait for
+        // an in-flight supervisor action so the restart cannot win the race.
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         // Reject non-finite coordinates to prevent infinite loops in HA normalization
         if (!std::isfinite(ra) || !std::isfinite(dec)) {
             return false;
@@ -1213,6 +1238,7 @@ public:
     }
     
     bool slewToHorizontal(double altitude, double azimuth) {
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         // Reject non-finite coordinates
         if (!std::isfinite(altitude) || !std::isfinite(azimuth)) {
             return false;
@@ -1724,6 +1750,12 @@ public:
     bool startTracking(double ra, double dec, config::TrackingMode mode,
                        double customRateRaArcsecPerSec = 0.0,
                        double customRateDecArcsecPerSec = 0.0) {
+        // Cancel any pending deferred restart before taking start_tracking_mutex_
+        // (the supervisor may be inside startTracking() and hold that lock; waiting
+        // for it here, before acquiring the lock, avoids a lock-order inversion).
+        // Self-cancellation from the supervisor thread skips the wait.
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
+
         // Serialize concurrent startTracking invocations. INDI reaches this
         // method from two independent paths at once — the auto-track watcher
         // spawned by scheduleAutoTrackAfterSlew() after a Goto, and
@@ -4787,13 +4819,13 @@ public:
                 MOUNT_LOG_WARN("Tracking auto-restart ({}/{}) after recoverable error",
                                tracking_auto_restart_count_,
                                config_.tracking_config.tracking_auto_restart_attempts);
-                std::thread([this, restart_ra, restart_dec, mode,
-                             customRateRaArcsecPerSec, customRateDecArcsecPerSec]() {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
-                    this->startTracking(restart_ra, restart_dec, mode,
-                                        customRateRaArcsecPerSec,
-                                        customRateDecArcsecPerSec);
-                }).detach();
+                // Hand the restart to the controller-owned supervisor thread.
+                // It is joined in shutdown()/~Impl(), so it can never outlive
+                // the object, and Stop/slew/park bump the generation so a
+                // queued restart is discarded.
+                scheduleAutoRestart(restart_ra, restart_dec, mode,
+                                    customRateRaArcsecPerSec,
+                                    customRateDecArcsecPerSec);
             }
         });
         }  // end thread_mutex_ scope
@@ -4802,6 +4834,11 @@ public:
     }
     
     void stop() {
+        // Invalidate any pending/frozen auto-restart and wait for an in-flight
+        // supervisor startTracking() to finish before stopping the work thread.
+        // This makes Stop authoritative: a deferred restart can never resurrect
+        // tracking after the operator pressed Stop.
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         tracking_active_ = false;
         io_active_ = false;
         
@@ -4888,6 +4925,7 @@ public:
     }
     
     void park() {
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         // Lock thread_mutex_ across join + state-check + create to prevent data race.
         // joinWorkThread() is called WITHOUT holding state_mutex_ to avoid deadlock
         // with a running work thread that may hold state_mutex_.
@@ -5068,6 +5106,7 @@ public:
     }
     
     void unpark() {
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         {
             std::lock_guard<std::shared_mutex> lock(*state_mutex_);
             if (state_ == MountStatus::State::PARKED) {
@@ -8176,6 +8215,7 @@ public:
      * corrected telescope position.
      */
     bool home(const ::astro_mount::MountHomingRequest& request) {
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         std::lock_guard<std::shared_mutex> lock(*state_mutex_);
         
         // Only allow homing from IDLE or ERROR state
@@ -8311,6 +8351,7 @@ public:
     // ============================================
 
     bool syncToEquatorial(double ra_hours, double dec_deg) {
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
         // Reject invalid input early.
         if (!std::isfinite(ra_hours) || !std::isfinite(dec_deg)) return false;
         if (dec_deg < -90.0 || dec_deg > 90.0) return false;
@@ -9476,6 +9517,134 @@ private:
                            config_.mount_config.max_tracking_rate);
     }
 
+    // ── Deferred-command supervisor ─────────────────────────────────────
+    // All auto-restart work runs on this controller-owned thread instead of a
+    // detached `std::thread`.  It is started by initialize() and joined by
+    // shutdown()/~Impl(), so no deferred action can outlive the Impl or touch
+    // a destroyed `this`.
+    //
+    // External commands (stop/slew/park/startTracking/sync/home) increment
+    // `supervisor_generation_` and clear the pending request.  cancelAutoRestart(
+    // true) additionally waits until an in-flight supervisor action finishes,
+    // so the operator command always wins over a queued restart.
+    void startSupervisor() {
+        std::lock_guard<std::mutex> lock(supervisor_mutex_);
+        if (supervisor_thread_.joinable()) {
+            return;
+        }
+        supervisor_stop_ = false;
+        supervisor_busy_ = false;
+        has_pending_restart_ = false;
+        ++supervisor_generation_;
+        supervisor_thread_ = std::thread([this]() { supervisorLoop(); });
+    }
+
+    void stopSupervisor() {
+        {
+            std::lock_guard<std::mutex> lock(supervisor_mutex_);
+            supervisor_stop_ = true;
+            ++supervisor_generation_;
+            has_pending_restart_ = false;
+        }
+        supervisor_cv_.notify_all();
+        if (supervisor_thread_.joinable() &&
+            supervisor_thread_.get_id() != std::this_thread::get_id()) {
+            supervisor_thread_.join();
+        }
+    }
+
+    void scheduleAutoRestart(double ra, double dec, config::TrackingMode mode,
+                             double rate_ra, double rate_dec) {
+        {
+            std::lock_guard<std::mutex> lock(supervisor_mutex_);
+            if (supervisor_stop_ || !supervisor_thread_.joinable()) {
+                MOUNT_LOG_WARN("Auto-restart skipped: supervisor is not running");
+                return;
+            }
+            pending_restart_.ra = ra;
+            pending_restart_.dec = dec;
+            pending_restart_.mode = mode;
+            pending_restart_.rate_ra = rate_ra;
+            pending_restart_.rate_dec = rate_dec;
+            pending_restart_.generation = ++supervisor_generation_;
+            has_pending_restart_ = true;
+        }
+        supervisor_cv_.notify_all();
+    }
+
+    void cancelAutoRestart(bool wait_for_in_flight) {
+        {
+            std::lock_guard<std::mutex> lock(supervisor_mutex_);
+            ++supervisor_generation_;
+            has_pending_restart_ = false;
+        }
+        supervisor_cv_.notify_all();
+
+        if (!wait_for_in_flight) return;
+        if (!supervisor_thread_.joinable()) return;
+        // Never wait on ourselves: startTracking() is called from the
+        // supervisor thread and also invokes this cancellation path.
+        if (supervisor_thread_.get_id() == std::this_thread::get_id()) return;
+
+        std::unique_lock<std::mutex> lock(supervisor_mutex_);
+        supervisor_idle_cv_.wait(lock, [this]() { return !supervisor_busy_; });
+    }
+
+    void supervisorLoop() {
+        std::unique_lock<std::mutex> lock(supervisor_mutex_);
+        while (!supervisor_stop_) {
+            supervisor_cv_.wait(lock, [this]() {
+                return supervisor_stop_ || has_pending_restart_;
+            });
+            if (supervisor_stop_) break;
+
+            DeferredRestart request = pending_restart_;
+            has_pending_restart_ = false;
+            supervisor_busy_ = true;
+            lock.unlock();
+
+            bool run = false;
+            {
+                // Delay without a blind sleep so a Stop/new command wakes the
+                // supervisor immediately and invalidates the request.
+                std::unique_lock<std::mutex> wait_lock(supervisor_mutex_);
+                const bool cancelled = supervisor_cv_.wait_for(
+                    wait_lock, std::chrono::milliseconds(250),
+                    [this, &request]() {
+                        return supervisor_stop_ ||
+                               supervisor_generation_ != request.generation;
+                    });
+                run = !cancelled;
+            }
+
+            if (run) {
+                MOUNT_LOG_INFO("Supervisor: executing deferred tracking restart "
+                               "(RA={:.4f}h Dec={:.4f}°)",
+                               request.ra, request.dec);
+                // The recoverable error left the controller in ERROR; clear it
+                // (and any drive fault) before starting the new session — the
+                // same recovery the operator's Clear Errors action performs.
+                clearErrors();
+                // This runs on the supervisor thread, never on the tracking
+                // work thread that posted the request, so the join performed
+                // inside startTracking() cannot self-join.
+                startTracking(request.ra, request.dec, request.mode,
+                              request.rate_ra, request.rate_dec);
+            } else {
+                MOUNT_LOG_DEBUG("Supervisor: deferred tracking restart cancelled");
+            }
+
+            {
+                std::lock_guard<std::mutex> done_lock(supervisor_mutex_);
+                supervisor_busy_ = false;
+            }
+            supervisor_idle_cv_.notify_all();
+            lock.lock();
+        }
+        supervisor_busy_ = false;
+        supervisor_idle_cv_.notify_all();
+    }
+
     // Apply the DUT1 (UT1 - UTC) correction used by every sidereal-time
     // calculation (HA slew/tracking, alt/az transforms, meridian flip, INDI
     // LST).  DUT1 is process-wide because there is exactly one Earth rotation
@@ -10568,6 +10737,19 @@ private:
     // Background thread handle for async operations (slew, track, park)
     // Joined on shutdown/destroy to prevent use-after-free
     std::thread work_thread_;
+
+    // ── Deferred-command supervisor (auto-restart, Variant B) ───────────
+    // Owns every deferred action so nothing runs on a detached thread with a
+    // raw `this`.  Joined in shutdown()/~Impl().
+    std::thread supervisor_thread_;
+    mutable std::mutex supervisor_mutex_;
+    std::condition_variable supervisor_cv_;
+    std::condition_variable supervisor_idle_cv_;
+    bool supervisor_stop_{false};
+    bool supervisor_busy_{false};
+    DeferredRestart pending_restart_;
+    bool has_pending_restart_{false};
+    uint64_t supervisor_generation_{0};
 
     // ── Split tracking loop: command + telemetry snapshots, io threads ─────
     std::shared_mutex command_mutex_;

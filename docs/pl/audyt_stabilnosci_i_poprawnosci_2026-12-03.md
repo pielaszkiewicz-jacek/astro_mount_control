@@ -29,7 +29,7 @@ Jednocześnie audyt ujawnił **cztery klasy problemów o realnym znaczeniu**:
 | **P0** | kolejność `Shutdown()` → `stub_.reset()` w teardownie | testy integracyjne wiszą | [`tests/test_grpc_integration.cpp:95`](../tests/test_grpc_integration.cpp:95) |
 | ~~P1~~ | ~~GMST vs GAST vs UT1/DUT1~~ — ✅ naprawione (2026-12-06) | ~~błąd do ~16″ w HA~~ | [`include/core/sidereal_time.h`](../include/core/sidereal_time.h), [`src/core/astronomical_calculations.cpp:261`](../src/core/astronomical_calculations.cpp:261) |
 | **P1** | `startTracking` synchronicznie slewtuje i blokuje RPC | timeouty INDI/ASCOM, niezgodność semantyki | [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) |
-| **P1** | wątek `detach()` przechwytujący `this` | use-after-free przy zamykaniu | [`src/controllers/mount_controller.cpp:4817`](../src/controllers/mount_controller.cpp:4817) |
+| ~~P1~~ | ~~wątek `detach()` przechwytujący `this`~~ — ✅ naprawione (2026-12-06) | ~~use-after-free przy zamykaniu~~ | [`src/controllers/mount_controller.cpp:9594`](../src/controllers/mount_controller.cpp:9594) (supervisor) |
 | **P1** | testy „sub-arcsecond” są samo-referencyjne | brak walidacji bezwzględnej | [`tests/test_subarcsecond_accuracy.cpp:37`](../tests/test_subarcsecond_accuracy.cpp:37) |
 | **P2** | monolity kontrolera i API | koszt zmian, ryzyko regresji | patrz §6 |
 | **P2** | sekwencje CANopen oparte na `sleep_for` | kruche na obciążonym systemie | [`src/controllers/canopen_interface.cpp:177`](../src/controllers/canopen_interface.cpp:177) |
@@ -319,7 +319,9 @@ void TearDown() override {
 
 ---
 
-### R4. `std::thread(...).detach()` przechwytujący `this` (P1)
+### R4. `std::thread(...).detach()` przechwytujący `this` (P1) — ✅ naprawione 2026-12-06
+
+> **Status:** naprawione. Auto-restart działa na kontrolerowym wątku supervisor, który jest joinowany w `shutdown()` i unieważniany przez generację komend (Stop/slew/park/startTracking). Poniższy opis dokumentuje stan historyczny.
 
 [`src/controllers/mount_controller.cpp:4817`](../src/controllers/mount_controller.cpp:4817):
 
@@ -437,7 +439,7 @@ Każdy z własnym `proto`/rejestracją; `MountControllerServiceImpl` staje się 
 
 6. ~~Jedna skala czasu: UT1/DUT1 + GAST; usunąć liniowy GMST z toru sterowania; test zgodności `LST`~~ — ✅ zrobione (2026-12-06).
 7. `startTracking` asynchroniczny + `startTrackingAtCurrentPosition()`; poprawić INDI/ASCOM.
-8. Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki.
+8. ~~Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki~~ — ✅ zrobione (2026-12-06).
 9. PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej, faza od enkodera.
 10. Testy referencyjne względem JPL Horizons (kilka epok, Polaris, nisko nad horyzontem).
 
