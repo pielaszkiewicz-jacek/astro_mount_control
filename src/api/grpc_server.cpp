@@ -2,6 +2,7 @@
 #include "api/service_impl.h"
 #include "logging/logger.h"
 #include <grpcpp/grpcpp.h>
+#include <chrono>
 #include <memory>
 #include <thread>
 #include <atomic>
@@ -114,8 +115,19 @@ public:
 
         running_ = false;
 
+        // Signal streaming handlers (e.g. WatchState) to exit before shutting
+        // the server down.  Otherwise the shutdown below would have to wait for
+        // a never-ending client stream and the process would never terminate.
+        if (service_) {
+            service_->notifyShutdown();
+        }
+
         if (server_) {
-            server_->Shutdown();
+            // Bounded shutdown: give active RPCs a short grace period to drain,
+            // then force the server to stop.  The previous Shutdown() without a
+            // deadline could block forever on a still-connected WatchState
+            // stream, preventing the mount controller from ever being stopped.
+            server_->Shutdown(std::chrono::system_clock::now() + std::chrono::seconds(2));
             server_->Wait();
         }
 

@@ -44,6 +44,10 @@ MountControllerServiceImpl::~MountControllerServiceImpl() {
     }
 }
 
+void MountControllerServiceImpl::notifyShutdown() {
+    shutting_down_ = true;
+}
+
 void MountControllerServiceImpl::scheduleAutoTrackAfterSlew(double ra, double dec) {
     std::lock_guard<std::mutex> lock(auto_track_mutex_);
     if (shutting_down_) return;
@@ -289,8 +293,11 @@ grpc::Status MountControllerServiceImpl::WatchState(grpc::ServerContext* context
                                                     const google::protobuf::Empty* request,
                                                     grpc::ServerWriter<astro_mount::ControllerState>* writer) {
     try {
-        // Stream state updates at ~10 Hz until the client disconnects
-        while (!context->IsCancelled()) {
+        // Stream state updates at ~10 Hz until the client disconnects or the
+        // service begins shutting down.  Without the shutting_down_ check this
+        // loop can outlive the gRPC server shutdown and deadlock the process
+        // (Shutdown() without a deadline waits for the stream forever).
+        while (!context->IsCancelled() && !shutting_down_) {
             auto status = controller_.getStatus();
             
             astro_mount::ControllerState state;

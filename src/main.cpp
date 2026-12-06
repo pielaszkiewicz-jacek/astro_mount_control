@@ -818,16 +818,16 @@ int main(int argc, char* argv[]) {
         // Shutdown
         logger->info("Shutting down...");
         
-        // Stop background threads that access CANopen before stopping gRPC.
+        // Stop background threads that access CANopen and halt the drives BEFORE
+        // stopping gRPC.  Even if the gRPC shutdown were to stall, the mount
+        // must already be stopped at this point.
         mount_controller->stopGamepad();
-        logger->info("Gamepad loop stopped, proceeding with gRPC server shutdown");
+        mount_controller->stop();
+        logger->info("Mount drives stopped, proceeding with gRPC server shutdown");
         
-        // Shut down gRPC server
+        // Shut down gRPC server (bounded by a 2 s deadline inside stop()).
         grpc_server_instance->stop();
-        logger->info("gRPC server stopped, waiting for handler drain...");
-        
-        // Safety margin
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        logger->info("gRPC server stopped");
         
         grpc_server_instance.reset();
         

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <grpcpp/grpcpp.h>
 #include <google/protobuf/util/time_util.h>
+#include <chrono>
 #include <thread>
 #include <atomic>
 #include <cmath>
@@ -93,8 +94,14 @@ protected:
     }
 
     void TearDown() override {
-        server_->Shutdown();
+        // Cancel the client first so any active streaming RPC (WatchState)
+        // observes IsCancelled() and exits.  Only then shut the server down
+        // with a bounded deadline — Shutdown() without a deadline would block
+        // forever on a still-connected stream.
         stub_.reset();
+        if (server_) {
+            server_->Shutdown(std::chrono::system_clock::now() + std::chrono::seconds(2));
+        }
         server_.reset();
         service_impl_.reset();
         if (controller_) {

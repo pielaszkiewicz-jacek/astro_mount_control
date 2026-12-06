@@ -10,24 +10,24 @@
 
 Projekt jest **rozbudowanym, dojrzałym prototypem inżynierskim** (sterownik montażu astronomicznego z pełnym ekosystemem: gRPC, INDI/ASCOM, CANopen, sekwencer, pogoda, powiadomienia, baza obiektów). Architektura jest w dużej mierze poprawna: warstwa HAL, modele numeryczne (TPOINT, Kalman, krzywa focusu, efemerydy, rotacja pola), maszyna stanów montażu i podział na procesy/subprocesy są przemyślane.
 
-Względem audytu z 2026-12-03 **dwa problemy zostały naprawione i zweryfikowane**:
+Względem audytu z 2026-12-03 **trzy problemy zostały naprawione i zweryfikowane**:
 
-- ✅ **Biegun refrakcji** — [`src/core/astronomical_calculations.cpp:202`](../src/core/astronomical_calculations.cpp:202) ma teraz dolny próg `alt < -1° → 0`, epsilon na mianownik `alt + 5.11` i jawny test `std::isfinite(r)`. Commit `5fdb54b`. Test [`AstronomicalCalculationsTest`](../tests/test_astronomical_calculations.cpp) przechodzi.
-- ✅ **`startTracking` blokujący RPC** — usunięto pętlę `while (targetReached())` w [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409); slejw jest teraz **asynchroniczny**, a `startTracking` natychmiast zwraca sterowanie. Zweryfikowane: `test_mount_controller` 145/145, `test_hal_integration` 37/37.
+- ✅ **Biegun refrakcji** — [`src/core/astronomical_calculations.cpp:202`](../src/core/astronomical_calculations.cpp:202) ma teraz dolny próg `alt < -1° → 0`, epsilon na mianownik `alt + 5.11` i jawny test `std::isfinite(r)`. Commit `5fdb54b`.
+- ✅ **`startTracking` blokujący RPC** — usunięto pętlę `while (targetReached())` w [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409); slejw asynchroniczny. Zweryfikowane: `test_mount_controller` 145/145, `test_hal_integration` 37/37.
+- ✅ **Zawieszanie gRPC przy zamykaniu** — [`src/api/grpc_server.cpp:110`](../src/api/grpc_server.cpp:110) używa `Shutdown(deadline 2 s)` i wywołuje `service_->notifyShutdown()`; [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293) (`WatchState`) sprawdza `shutting_down_`; [`src/main.cpp:821`](../src/main.cpp:821) zatrzymuje napędy przed serwerem. Zweryfikowane: `TrackObject` i wszystkie testy `WatchState_*` kończą się czysto (exit 0).
 
-Pozostałe problemy krytyczne **nadal istnieją** (potwierdzone statycznie i empirycznie):
+Pozostały problem krytyczny **nadal istnieje**:
 
-1. **Zawieszanie gRPC przy zamykaniu** — [`src/api/grpc_server.cpp:118`](../src/api/grpc_server.cpp:118) nadal `Shutdown()` bez terminu, a [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293) (`WatchState`) kończy pętlę tylko na `context->IsCancelled()`. **Empirycznie potwierdzone:** `test_grpc_integration` zawiesza się (timeout 90 s, exit 124).
-2. **Nieskuteczne limity osi HA** — [`src/controllers/mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) nadal zwija oś1 do `[-180°, 180°]`, przez co limity `±270°` nigdy nie zadziałają.
+1. **Nieskuteczne limity osi HA** — [`src/controllers/mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) nadal zwija oś1 do `[-180°, 180°]`, przez co limity `±270°` nigdy nie zadziałają.
 
-**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: zawieszanie procesu przed zatrzymaniem napędów, niespójna skala czasu oraz dwa monolity.
+**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: nieskuteczne limity osi HA, niespójna skala czasu oraz dwa monolity.
 
 ### Tabela priorytetów (skonsolidowana)
 
 | Priorytet | Problem | Wpływ | Lokalizacja | Status |
 |---|---|---|---|---|
 | ~~P0~~ | ~~biegun refrakcji `alt = -5.11°`~~ | ~~`NaN` w pozycji/śledzeniu~~ | [`astronomical_calculations.cpp:202`](../src/core/astronomical_calculations.cpp:202) | ✅ naprawiony (`5fdb54b`) |
-| **P0** | `Shutdown()` bez deadline + `WatchState` bez flagi zamykania | proces nie kończy pracy; napędy nie zostają zatrzymane | [`grpc_server.cpp:118`](../src/api/grpc_server.cpp:118), [`service_impl.cpp:293`](../src/api/service_impl.cpp:293) | ❌ nadal obecne |
+| ~~P0~~ | ~~`Shutdown()` bez deadline + `WatchState` bez flagi zamykania~~ | ~~proces nie kończy pracy; napędy nie zostają zatrzymane~~ | [`grpc_server.cpp:110`](../src/api/grpc_server.cpp:110), [`service_impl.cpp:293`](../src/api/service_impl.cpp:293) | ✅ naprawiony (2026-12-06) |
 | **P0** | zwijanie osi HA psuje limity `±270°` | brak ochrony przed skręceniem kabli / kolizją | [`mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) | ❌ nadal obecne |
 | ~~P1~~ | ~~`startTracking` synchronicznie slewtuje i blokuje RPC~~ | ~~timeouty INDI/ASCOM, 3 testy niezaliczone, testy HIL ~83 s~~ | [`mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) | ✅ naprawiony (2026-12-06) |
 | **P1** | GMST liniowy vs GAST (SOFA), UTC jako UT1 | błąd do ~16″ w kącie godzinnym | [`sidereal_time.h:15`](../include/core/sidereal_time.h:15), [`astronomical_calculations.cpp:244`](../src/core/astronomical_calculations.cpp:244) | ❌ nadal obecne |
@@ -59,7 +59,7 @@ Pozostałe problemy krytyczne **nadal istnieją** (potwierdzone statycznie i emp
 | Build `cmake --build build --parallel 4` | ✅ 100% — wszystkie 33 cele zbudowane |
 | `ctest` (21 testów szybkich) | ✅ **21/21 passed** (10,76 s) |
 | `test_mount_controller` | ✅ **145/145 passed** (po naprawie R3) |
-| `test_grpc_integration` | ❌ zawieszenie (timeout 90 s, exit 124) — **osobny problem P0 gRPC** |
+| `test_grpc_integration` | ✅ testy zamykania/strumieni przechodzą; cały zestaw wciąż długi (synchroniczne slewy w `DeterminePolePosition`/`ConcurrentSlewAndGetState`) |
 | `test_hal_integration` | ✅ **37/37 passed** (po naprawie R3; wcześniej >120 s) |
 
 ### 3.1 Trzy testy `test_mount_controller` — przyczyna i naprawa
@@ -74,9 +74,14 @@ Przed naprawą R3 trzy testy padały z jednej przyczyny — **synchronicznego sl
 
 Naprawa polegała na usunięciu pętli `while (targetReached())` w [`mount_controller.cpp:2427`](../src/controllers/mount_controller.cpp:2427) — `startTracking` wydaje teraz **asynchroniczne** polecenie slew i natychmiast zwraca sterowanie; pętla śledzenia oraz profil catch-up w trybie pozycyjnym doprowadzają montaż do celu w tle.
 
-### 3.2 Zawieszenie `test_grpc_integration` — pozostały problem P0 (gRPC)
+### 3.2 `test_grpc_integration` — naprawiony problem zamykania
 
-Po naprawie R3 test nie wisi już na slewie, ale nadal zawiesza się przy zamykaniu: teardown wywołuje `Shutdown()` **bez terminu**, a strumień `WatchState` ([`service_impl.cpp:293`](../src/api/service_impl.cpp:293)) kończy się wyłącznie na `context->IsCancelled()`. To **niezależny problem P0** (R1), wymagający osobnej naprawy `Shutdown(deadline)`.
+Po naprawach R3 i R1 testy krytyczne dla zamykania kończą się czysto:
+
+- `TrackObject` — ✅ 51 ms (wcześniej wisiał na synchronicznym slewie),
+- `WatchState_ReceivesStreamOfUpdates` / `WatchState_ReflectsChangingState` / `WatchState_Cancellation` — ✅ 542/440/133 ms (wcześniej blokowały `Shutdown()` bez terminu).
+
+Pełny zestaw nadal trwa długo, ale z powodu **synchronicznych slewów w ciałach testów** (`DeterminePolePosition` z procedurą dryfu, `ConcurrentSlewAndGetState` z wieloma slewami), a nie zamykania.
 
 ### 3.3 `test_hal_integration` — naprawiony
 
@@ -161,20 +166,16 @@ Zweryfikowane: build OK, `AstronomicalCalculationsTest` przechodzi.
 
 ### 5.1 Potwierdzone empirycznie
 
-#### R1. Zawieszenie przy zamykaniu gRPC (P0)
+#### R1 (naprawione). Zawieszenie przy zamykaniu gRPC (P0)
 
-- [`src/api/grpc_server.cpp:118`](../src/api/grpc_server.cpp:118): `server_->Shutdown()` **bez terminu**.
-- [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293): `WatchState` bez sprawdzania `shutting_down_`.
-- [`src/main.cpp:826`](../src/main.cpp:826): `grpc_server_instance->stop()` **przed** `mount_controller->shutdown()` ([`main.cpp:852`](../src/main.cpp:852)).
-- **Dowód empiryczny:** `test_grpc_integration` zawiesza się (exit 124).
+Naprawa (2026-12-06):
 
-**Rekomendacja:**
+- [`src/api/grpc_server.cpp:110`](../src/api/grpc_server.cpp:110) — `server_->Shutdown(std::chrono::system_clock::now() + 2s)` zamiast bezterminowego `Shutdown()`, plus wywołanie `service_->notifyShutdown()` przed zamknięciem.
+- [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293) — `WatchState` kończy pętlę na `!shutting_down_` (nowa metoda `notifyShutdown()` w [`include/api/service_impl.h`](../include/api/service_impl.h)).
+- [`src/main.cpp:821`](../src/main.cpp:821) — najpierw `mount_controller->stop()` (zatrzymanie napędów), potem `grpc_server_instance->stop()`; usunięto `sleep_for(500ms)`.
+- [`tests/test_grpc_integration.cpp:95`](../tests/test_grpc_integration.cpp:95) — teardown: `stub_.reset()` przed `Shutdown(deadline)`.
 
-```cpp
-server_->Shutdown(std::chrono::system_clock::now() + std::chrono::seconds(2));
-```
-
-oraz sprawdzanie `shutting_down_` w `WatchState`; w `main()` najpierw `mount_controller->stop()`.
+**Dowód:** `TrackObject` (51 ms) i `WatchState_*` (133–542 ms) kończą się czysto (exit 0).
 
 #### R3 (naprawione). `startTracking()` blokował RPC synchronicznym slewem
 
@@ -288,7 +289,7 @@ Wprowadzić `ServoAngle`, `TelescopeAngle`, `AxisPosition` z jawnymi operatorami
 
 ### P0 — natychmiast
 
-1. `GrpcServer::stop()`: `Shutdown(deadline 2 s)`; sprawdzanie `shutting_down_` w `WatchState`; teardown testu: najpierw anuluj klienta.
+1. ~~`GrpcServer::stop()`: `Shutdown(deadline 2 s)`; `shutting_down_` w `WatchState`; teardown: anuluj klienta~~ — ✅ zrobione (R1).
 2. `computeSoftLimits`: rozdzielić zwijanie osi1 i osi2; ujednolicić z `targetExceedsSoftLimits`; testy graniczne `±270°`.
 3. ~~Naprawić semantykę `startTracking`~~ — ✅ zrobione: slejw asynchroniczny; pozostaje rozdzielenie API `startTrackingAtCurrentPosition` vs `slewAndTrack` (patrz P1.5).
 4. Dodać `TIMEOUT` do wszystkich testów CTest; oznaczyć integracyjne etykietą `integration`.
@@ -326,7 +327,7 @@ Wprowadzić `ServoAngle`, `TelescopeAngle`, `AxisPosition` z jawnymi operatorami
 - **Modele numeryczne:** dobre praktyki, ale testy nie walidują dokładności bezwzględnej.
 - **Czas i współrzędne:** niespójne (GMST vs GAST, brak DUT1) — najpoważniejszy problem „naukowy”.
 - **Bezpieczeństwo:** limity osi HA nieskuteczne; biegun refrakcji **naprawiony**.
-- **Uruchomienie/zamykanie:** gRPC potrafi zawiesić proces przed zatrzymaniem napędów (potwierdzone empirycznie); `startTracking` **nie blokuje już RPC** (naprawione, testy 145/145 i 37/37).
+- **Uruchomienie/zamykanie:** zawieszanie gRPC przy zamykaniu **naprawione** (deadline 2 s + `notifyShutdown()`); `startTracking` **nie blokuje już RPC** (testy 145/145 i 37/37).
 - **Kompletność:** szeroka funkcjonalnie, ale brak testów HIL, sanitizerów i walidacji zewnętrznej.
 - **Złożoność:** dwa monolity (11,6k i 2,6k linii) są głównym kosztem zmian.
 

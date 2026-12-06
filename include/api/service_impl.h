@@ -30,6 +30,15 @@ public:
     explicit MountControllerServiceImpl(controllers::MountController& controller);
 
     ~MountControllerServiceImpl() override;
+
+    /**
+     * @brief Signal all long-running streaming handlers to finish promptly.
+     *
+     * Sets the shutting_down_ flag that WatchState() (and the auto-track
+     * watcher) observe so that Shutdown(deadline) on the gRPC server can
+     * complete without waiting for a never-ending client stream.
+     */
+    void notifyShutdown();
     
     // Basic mount control
     grpc::Status SlewToCoordinates(grpc::ServerContext* context,
