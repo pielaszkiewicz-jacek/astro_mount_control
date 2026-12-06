@@ -230,6 +230,9 @@ Konwersja: [`canopen_interface.cpp::setVelocityTarget()`](src/controllers/canope
 | `latitude` | float | -90.0 do 90.0 | `52.0` | Szerokość geograficzna obserwatorium (stopnie) |
 | `longitude` | float | -180.0 do 180.0 | `21.0` | Długość geograficzna (stopnie, +E) |
 | `altitude` | float | 0.0 do 10000.0 | `100.0` | Wysokość n.p.m. (metry) |
+| `dut1_seconds` | float | -0.9 do 0.9 | `0.0` | DUT1 = UT1 − UTC (sekundy) z IERS Bulletin A / `finals2000A`; koryguje czas gwiazdowy (1 s ≈ 15,04″) |
+
+> **Skale czasu:** kontroler liczy **GAST IAU 2006/2000A** (`iauGst06a`) z UTC jawnie konwertowanego na UT1/TT (`iauUtcut1`, `iauUtctai`, `iauTaitt`). `dut1_seconds = 0` jest bezpiecznym domyślnym, ale pozostawia do ~13,5″ błędu przy `|DUT1| = 0.9 s`; dla pracy sub-arcsecond należy podawać aktualne DUT1. Wartości spoza `[-0.9, 0.9]` są odrzucane przez walidację konfiguracji. Sterownik INDI (osobny proces) przyjmuje tę samą poprawkę przez zmienną środowiskową `ASTRO_MOUNT_DUT1_SECONDS`.
 | `mount_height` | float | 0.0 do 10.0 | `1.5` | Wysokość osi montażu nad poziomem gruntu (m) |
 | `pier_west` | float | -180.0 do 180.0 | `0.0` | Offset filaru dla zachodniej strony montażu (deg) |
 | `pier_east` | float | -180.0 do 180.0 | `0.0` | Offset filaru dla wschodniej strony montażu (deg) |

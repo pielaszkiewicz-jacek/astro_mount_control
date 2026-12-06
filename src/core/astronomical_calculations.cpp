@@ -130,15 +130,20 @@ std::pair<double, double> AstronomicalCalculations::applyNutation(double ra, dou
     double ra_rad = ra * 15.0 * D2R;
     double dec_rad = dec * D2R;
     
+    // Nutation/precession models require TT, not UTC.  The 69 s offset is
+    // negligible for the slowly varying nutation angles but converting here
+    // keeps the whole pipeline on one explicit time-scale policy.
+    const double jd_tt = astro_mount::core::utcToTtJd(jd);
+
     // Get nutation parameters using IAU 2006 model (iauNut06a).
     // IAU 2000A nutation with adjustments for IAU 2006 precession.
     // Replaces iauNut80() which uses IAU 1980 nutation theory.
     double dpsi, deps;
-    iauNut06a(jd, 0.0, &dpsi, &deps);
+    iauNut06a(jd_tt, 0.0, &dpsi, &deps);
     
     // Get mean obliquity using IAU 2006 precession model.
     // Replaces iauObl80() which uses IAU 1980 obliquity.
-    double epsa = iauObl06(jd, 0.0);
+    double epsa = iauObl06(jd_tt, 0.0);
     
     // Create nutation matrix
     double r[3][3];
@@ -253,13 +258,12 @@ std::pair<double, double> AstronomicalCalculations::equatorialToHorizontal(doubl
         lon = pimpl->longitude;
     }
     
-    // Get Local Apparent Sidereal Time.
-    // iauGst94() returns GAST in RADIANS, so LST = GAST + longitude (radians).
-    // NUMERICAL CORRECTNESS FIX: the previous code computed `lon * D2R / 15.0`,
-    // which applied only 1/15 of the longitude correction (~14° error at λ=15°).
-    // Dividing by 15 is only valid if GST were expressed in hours, not radians.
-    double gast = iauGst94(jd, 0.0);
-    double lst = gast + lon * D2R;
+    // Local Apparent Sidereal Time (GAST + longitude), both in radians.
+    // GAST (not the linear GMST) is required for consistency with the HA
+    // control path; using mean sidereal time or UTC-as-UT1 biases the
+    // transform by up to ~16 arcsec (equation of the equinoxes) / ~13.5 arcsec
+    // (DUT1).  calculateGAST() converts UTC -> UT1/TT with the configured DUT1.
+    double lst = astro_mount::core::calculateGAST(jd) * 15.0 * D2R + lon * D2R;
     
     // Convert to hour angle
     double ha = lst - ra_rad;
@@ -304,12 +308,10 @@ std::pair<double, double> AstronomicalCalculations::horizontalToEquatorial(doubl
     double ha, dec;
     iauAe2hd(az_rad, alt_rad, lat * D2R, &ha, &dec);
     
-    // Get Local Apparent Sidereal Time.
-    // iauGst94() returns GAST in RADIANS; LST = GAST + longitude (radians).
-    // NUMERICAL CORRECTNESS FIX: removed the erroneous /15.0 on the longitude
-    // term (see equatorialToHorizontal()).
-    double gast = iauGst94(jd, 0.0);
-    double lst = gast + lon * D2R;
+    // Local Apparent Sidereal Time (GAST + longitude), both in radians.
+    // Same time-scale policy as equatorialToHorizontal(): UTC -> UT1/TT with
+    // the configured DUT1, and apparent (not mean) sidereal time.
+    double lst = astro_mount::core::calculateGAST(jd) * 15.0 * D2R + lon * D2R;
     
     // Convert hour angle to right ascension
     double ra = lst - ha;
@@ -329,11 +331,15 @@ std::pair<double, double> AstronomicalCalculations::calculateApparentPlace(doubl
     double pos[3];
     iauS2c(ra_rad, dec_rad, pos);
     
+    // Precession/nutation/ephemerides are functions of TT.  Convert the UTC
+    // Julian Date once and use it for every SOFA call below.
+    const double jd_tt = astro_mount::core::utcToTtJd(jd);
+
     // Step 1: Precess from J2000 (JD DJ00 = 2451545.0) to target date
     // Using IAU 2006 precession model (iauPmat06) for consistency with applyPrecession().
     // Previously used iauPmat76 (IAU 1976) — difference of ~0.3 arcsec after 50 years.
     double rprec[3][3];
-    iauPmat06(DJ00, jd - DJ00, rprec);
+    iauPmat06(DJ00, jd_tt - DJ00, rprec);
     
     double pos_prec[3];
     iauRxp(rprec, pos, pos_prec);
@@ -342,9 +348,9 @@ std::pair<double, double> AstronomicalCalculations::calculateApparentPlace(doubl
     // iauNut06a provides IAU 2000A nutation adjusted for IAU 2006 precession,
     // replacing iauNut80 (IAU 1980) which differs by up to ~0.3 arcsec.
     double dpsi, deps;
-    iauNut06a(jd, 0.0, &dpsi, &deps);
+    iauNut06a(jd_tt, 0.0, &dpsi, &deps);
     // Mean obliquity from IAU 2006 model, replacing iauObl80 (IAU 1980).
-    double epsa = iauObl06(jd, 0.0);
+    double epsa = iauObl06(jd_tt, 0.0);
     
     double rnut[3][3];
     iauNumat(epsa, dpsi, deps, rnut);
@@ -354,7 +360,7 @@ std::pair<double, double> AstronomicalCalculations::calculateApparentPlace(doubl
     
     // Step 3: Apply annual aberration
     double pvh[2][3], pvb[2][3];
-    int epv_status = iauEpv00(jd, 0.0, pvh, pvb);
+    int epv_status = iauEpv00(jd_tt, 0.0, pvh, pvb);
     
     // Convert barycentric velocity from AU/day to units of c
     const double C_AUDAY = 173.1446326846693;
@@ -636,17 +642,47 @@ std::pair<double, double> AstronomicalCalculations::equatorialToMountOrientation
 }
 
 double AstronomicalCalculations::calculateEarthRotationAngle(double jd) {
-    return iauEra00(jd, 0.0);
+    // ERA is a function of UT1, not UTC.  Convert with the configured DUT1;
+    // passing UTC directly biases the angle by up to ~13.5 arcsec.
+    return iauEra00(astro_mount::core::utcToUt1Jd(jd), 0.0);
+}
+
+void AstronomicalCalculations::setDut1Seconds(double dut1_seconds) {
+    astro_mount::core::setDut1Seconds(dut1_seconds);
+}
+
+double AstronomicalCalculations::getDut1Seconds() {
+    return astro_mount::core::getDut1Seconds();
+}
+
+bool AstronomicalCalculations::dut1IsValid(double dut1_seconds) {
+    return astro_mount::core::dut1IsValid(dut1_seconds);
+}
+
+double AstronomicalCalculations::calculateGAST(double jd_utc) {
+    return astro_mount::core::calculateGAST(jd_utc);
+}
+
+double AstronomicalCalculations::calculateGAST(double jd_utc, double dut1_seconds) {
+    return astro_mount::core::calculateGAST(jd_utc, dut1_seconds);
 }
 
 double AstronomicalCalculations::calculateGMST(double jd) {
     // Delegated to the shared header so the controller and the INDI driver use
-    // the SAME sidereal-time source (see core/sidereal_time.h).  UTC Julian Date
-    // is used directly as the UT1 approximation; the residual is ≤ ~0.9 s.
+    // the SAME sidereal-time source (see core/sidereal_time.h).  The input is
+    // UTC; the header converts it to UT1/TT using the configured DUT1 and the
+    // SOFA leap-second table.
     return astro_mount::core::calculateGMST(jd);
 }
 
+double AstronomicalCalculations::calculateGMST(double jd, double dut1_seconds) {
+    return astro_mount::core::calculateGMST(jd, dut1_seconds);
+}
+
 double AstronomicalCalculations::calculateLST(double jd, double longitude) {
+    // Local Apparent Sidereal Time: GAST + longitude.  Mean sidereal time is
+    // intentionally NOT used here: the equation of the equinoxes is up to
+    // ~16 arcsec, which would bias every HA/slew/flip computed from this value.
     return astro_mount::core::calculateLST(jd, longitude);
 }
 
@@ -706,9 +742,13 @@ double AstronomicalCalculations::calculateAirmass(double altitude) {
 }
 
 double AstronomicalCalculations::calculateBarycentricCorrection(double ra, double dec, double jd) {
+    // Ephemerides use TT; Earth rotation uses UT1.
+    const double jd_tt = astro_mount::core::utcToTtJd(jd);
+    const double jd_ut1 = astro_mount::core::utcToUt1Jd(jd);
+
     // Step 1: Get Earth's position and velocity in the Solar System Barycenter frame
     double pvh[2][3], pvb[2][3];
-    int epv_status = iauEpv00(jd, 0.0, pvh, pvb);
+    int epv_status = iauEpv00(jd_tt, 0.0, pvh, pvb);
     
     if (epv_status != 0) {
         // Ephemeris calculation failed; return zero correction
@@ -725,7 +765,7 @@ double AstronomicalCalculations::calculateBarycentricCorrection(double ra, doubl
     }
     
     // Step 3: Compute Earth Rotation Angle for observer velocity
-    double era = iauEra00(jd, 0.0);
+    double era = iauEra00(jd_ut1, 0.0);
     
     // Step 4: Compute observer's geocentric position and velocity (AU, AU/day)
     // using SOFA's iauPvtob function.

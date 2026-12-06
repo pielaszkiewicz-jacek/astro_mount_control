@@ -124,6 +124,12 @@ struct MountConfig {
     double latitude{0.0};
     double longitude{0.0};
     double altitude{0.0};
+
+    // Time-scale correction: DUT1 = UT1 - UTC [s], |DUT1| <= 0.9 s.
+    // IERS publishes it daily (Bulletin A / finals2000A); using 0.0 leaves up
+    // to ~13.5 arcsec of sidereal-time error near a leap second.  The controller
+    // converts UTC -> UT1/TT with this value before computing GAST.
+    double dut1_seconds{0.0};
     
     // Mount physical parameters (TPOINT model — R5). mount_height is the pier /
     // tripod height above ground [m] (used for refraction scaling); pier_west and

@@ -857,10 +857,9 @@ private:
         double seconds = duration_cast<std::chrono::duration<double>>(duration).count();
         double jd = 2440587.5 + seconds / 86400.0;
         
-        // Use SOFA-based GMST (iauGst94) via AstronomicalCalculations
-        // Returns LST in hours, normalized to [0, 24)
-        // This replaces the previous simplified GMST formula (~0.1s accuracy)
-        // with the IAU 1994 model (~0.1 mas accuracy)
+        // Local Apparent Sidereal Time (GAST IAU 2006/2000A + longitude),
+        // normalized to [0, 24).  The shared time-scale module converts UTC ->
+        // UT1/TT using the configured DUT1.
         return core::AstronomicalCalculations::calculateLST(jd, observer_longitude);
     }
 };

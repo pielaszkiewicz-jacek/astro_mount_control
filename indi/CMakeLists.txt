@@ -223,6 +223,7 @@ target_link_libraries(astro_mount_indi_driver
     ${LIBNOVA_LIBRARIES}
     ${LIBNOVA_LIBRARY}
     ${GRPCXX_PKG_LIBRARIES}
+    sofa_static  # core/sidereal_time.h uses SOFA time-scale functions
     pthread
 )
 
@@ -277,6 +278,7 @@ if(GTest_FOUND)
         ${LIBNOVA_LIBRARIES}
         ${LIBNOVA_LIBRARY}
         ${GRPCXX_PKG_LIBRARIES}
+        sofa_static  # core/sidereal_time.h uses SOFA time-scale functions
         pthread
         GTest::gtest_main
     )

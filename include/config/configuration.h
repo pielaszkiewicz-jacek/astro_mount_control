@@ -81,6 +81,8 @@ public:
         double latitude;
         double longitude;
         double altitude;
+        // DUT1 = UT1 - UTC [s], |DUT1| <= 0.9 s (IERS Bulletin A).
+        double dut1_seconds{0.0};
         double max_slew_rate;
         // Mount physical parameters (TPOINT model — R5)
         double mount_height{0.0};   // Pier/tripod height above ground [m]

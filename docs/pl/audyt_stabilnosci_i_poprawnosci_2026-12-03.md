@@ -12,7 +12,7 @@ Projekt jest **dojrzałym prototypem / konstrukcją hobbystyczno-inżynierską**
 
 Jednocześnie audyt ujawnił **cztery klasy problemów o realnym znaczeniu**:
 
-1. **Niespójna skala czasu** — kontroler/INDI liczą godzinę kątową z liniowego GMST, a konwersje współrzędnych używają GAST z SOFA. Różnica (równanie równonocy) sięga ~16″, a UTC jest używany jako UT1 bez DUT1 (do ~13″). Deklaracja „sub-arcsecond” nie jest w ten sposób obroniona.
+1. ✅ **Niespójna skala czasu — naprawione 2026-12-06.** Kontroler/INDI liczą teraz HA z GAST IAU 2006/2000A (`iauGst06a`), a UTC jest jawnie konwertowane na UT1/TT (`iauUtcut1`/`iauUtctai`/`iauTaitt`) z konfigurowalnym `mount.dut1_seconds`. Wcześniej liniowy GMST na UTC dawał do ~16″ (równanie równonocy) + ~13,5″ (DUT1).
 2. **Błąd bezpieczeństwa w limitach programowych** — dla montażu EQUATORIAL oś HA jest zwijana do `[-180°, 180°]`, podczas gdy domyślne limity to `±270°`; w efekcie limity osi HA **nigdy nie zadziałają** podczas śledzenia.
 3. **Nieosłonięty biegun refrakcji** przy `alt = -5.11°` — dzielenie przez zero daje `NaN`, którego obecny guard `r < 0` nie łapie.
 4. **Zawieszanie się gRPC przy zamykaniu** — `Shutdown()` bez terminu czeka na nieskończony strumień `WatchState`; w audycie test integracyjny wisiał ponad 34 minuty.
@@ -27,7 +27,7 @@ Jednocześnie audyt ujawnił **cztery klasy problemów o realnym znaczeniu**:
 | **P0** | biegun refrakcji `alt = -5.11°` | `NaN` w pozycji/śledzeniu | [`src/core/astronomical_calculations.cpp:213`](../src/core/astronomical_calculations.cpp:213) |
 | ~~P0~~ | ~~zwijanie osi HA psuje limity `±270°`~~ — ✅ naprawione (2026-12-06) | ~~brak ochrony przed przejściem osi~~ | [`src/controllers/mount_controller.cpp:356`](../src/controllers/mount_controller.cpp:356), [`mount_controller.cpp:9440`](../src/controllers/mount_controller.cpp:9440) |
 | **P0** | kolejność `Shutdown()` → `stub_.reset()` w teardownie | testy integracyjne wiszą | [`tests/test_grpc_integration.cpp:95`](../tests/test_grpc_integration.cpp:95) |
-| **P1** | GMST vs GAST vs UT1/DUT1 | błąd do ~16″ w HA | [`include/core/sidereal_time.h:15`](../include/core/sidereal_time.h:15), [`src/core/astronomical_calculations.cpp:244`](../src/core/astronomical_calculations.cpp:244) |
+| ~~P1~~ | ~~GMST vs GAST vs UT1/DUT1~~ — ✅ naprawione (2026-12-06) | ~~błąd do ~16″ w HA~~ | [`include/core/sidereal_time.h`](../include/core/sidereal_time.h), [`src/core/astronomical_calculations.cpp:261`](../src/core/astronomical_calculations.cpp:261) |
 | **P1** | `startTracking` synchronicznie slewtuje i blokuje RPC | timeouty INDI/ASCOM, niezgodność semantyki | [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) |
 | **P1** | wątek `detach()` przechwytujący `this` | use-after-free przy zamykaniu | [`src/controllers/mount_controller.cpp:4817`](../src/controllers/mount_controller.cpp:4817) |
 | **P1** | testy „sub-arcsecond” są samo-referencyjne | brak walidacji bezwzględnej | [`tests/test_subarcsecond_accuracy.cpp:37`](../tests/test_subarcsecond_accuracy.cpp:37) |
@@ -86,9 +86,11 @@ Przyczyna: `startTracking(12.0, 0.0)` **najpierw slewuje** do celu (log: `target
 
 ## 4. Poprawność numeryczna
 
-### N1. Niespójna skala czasu: GMST liniowy vs GAST (SOFA), UTC jako UT1
+### N1. Niespójna skala czasu: GMST liniowy vs GAST (SOFA), UTC jako UT1 — ✅ naprawione 2026-12-06
 
-**Dowody**
+> **Status:** naprawione. `core/sidereal_time.h` liczy GAST IAU 2006/2000A z jawną konwersją UTC→UT1/TT i DUT1 z `mount.dut1_seconds`; alt/az, nutacja, ERA i efemerydy używają tych samych skal. Poniższy opis dokumentuje stan historyczny.
+
+**Dowody (stan przed poprawką)**
 
 - [`include/core/sidereal_time.h:15`](../include/core/sidereal_time.h:15) — `calculateGMST()` to liniowy wielomian IAU 1982.
 - [`src/core/astronomical_calculations.cpp:244`](../src/core/astronomical_calculations.cpp:244) — `equatorialToHorizontal()` używa `iauGst94()` (GAST, radiany).
@@ -433,7 +435,7 @@ Każdy z własnym `proto`/rejestracją; `MountControllerServiceImpl` staje się 
 
 ### P1 — 2–4 tygodnie
 
-6. Jedna skala czasu: UT1/DUT1 + GAST; usunąć liniowy GMST z toru sterowania; test zgodności `LST`.
+6. ~~Jedna skala czasu: UT1/DUT1 + GAST; usunąć liniowy GMST z toru sterowania; test zgodności `LST`~~ — ✅ zrobione (2026-12-06).
 7. `startTracking` asynchroniczny + `startTrackingAtCurrentPosition()`; poprawić INDI/ASCOM.
 8. Usunąć `detach()` w auto-restarcie; przechowywać i joinować wątki.
 9. PEC: guardy `worm_cycle_seconds`/`sample_rate_hz`, RMS względem średniej, faza od enkodera.

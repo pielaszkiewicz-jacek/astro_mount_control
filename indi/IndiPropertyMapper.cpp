@@ -1,6 +1,7 @@
 #include "IndiPropertyMapper.h"
 #include "core/sidereal_time.h"
 #include <cmath>
+#include <cstdlib>
 #include <ctime>
 #include <libnova/julian_day.h>
 #include <libnova/precession.h>
@@ -11,6 +12,20 @@ IndiPropertyMapper::IndiPropertyMapper(double latitude, double longitude, double
     , longitude_(longitude)
     , elevation_(elevation)
 {
+    // The INDI driver is a separate process from the mount controller, so it
+    // cannot read mount.dut1_seconds from the controller configuration.  Allow
+    // the deployment to pass the IERS UT1-UTC correction through the
+    // environment; the default remains 0.0 s.
+    if (const char* env = std::getenv("ASTRO_MOUNT_DUT1_SECONDS")) {
+        try {
+            const double dut1 = std::stod(env);
+            if (astro_mount::core::dut1IsValid(dut1)) {
+                astro_mount::core::setDut1Seconds(dut1);
+            }
+        } catch (...) {
+            // Ignore malformed values; 0.0 remains in effect.
+        }
+    }
 }
 
 void IndiPropertyMapper::setLocation(double latitude, double longitude, double elevation)
@@ -25,7 +40,7 @@ astro_mount::Coordinates IndiPropertyMapper::toGrpcCoordinates(
 {
     // INDI hands the driver JNow (apparent) coordinates. The controller's
     // slew/track/status pipeline also works in the apparent frame: it computes
-    // HA = GAST − RA with apparent sidereal time (iauGst94) and applies no
+    // HA = GAST − RA with apparent sidereal time (IAU 2006/2000A) and applies no
     // precession/nutation to the incoming RA/Dec. Pass the JNow coordinates
     // through unchanged — precessing to J2000 here would make the controller
     // point ~0.4° away from the selected object (precession + nutation +

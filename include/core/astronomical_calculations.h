@@ -188,19 +188,60 @@ public:
     static double calculateEarthRotationAngle(double jd);
 
     /**
-     * @brief Calculate Greenwich Mean Sidereal Time
-     * @param jd Julian Date
-     * @return GMST in hours
+     * @brief Set the process-wide DUT1 = UT1 - UTC [seconds].
+     *
+     * UTC differs from UT1 by up to 0.9 s (IERS keeps |DUT1| <= 0.9 s with
+     * leap seconds), i.e. up to ~13.5 arcsec of sidereal angle.  Configure this
+     * from IERS Bulletin A / finals2000A (config: mount.dut1_seconds).
      */
-    static double calculateGMST(double jd);
+    static void setDut1Seconds(double dut1_seconds);
+
+    /// Get the process-wide DUT1 = UT1 - UTC [seconds].
+    static double getDut1Seconds();
+
+    /// True when DUT1 is finite and within the IERS +/-0.9 s bound.
+    static bool dut1IsValid(double dut1_seconds);
 
     /**
-     * @brief Calculate Local Sidereal Time
-     * @param jd Julian Date
-     * @param longitude Longitude in degrees (positive east)
-     * @return LST in hours
+     * @brief Calculate Greenwich Apparent Sidereal Time (IAU 2006/2000A)
+     * @param jd_utc Julian Date in UTC
+     * @return GAST in hours [0, 24)
+     *
+     * This is the sidereal time the control path must use: it differs from
+     * GMST by the equation of the equinoxes (up to ~16 arcsec).
      */
-    static double calculateLST(double jd, double longitude);
+    static double calculateGAST(double jd_utc);
+
+    /**
+     * @brief Calculate Greenwich Apparent Sidereal Time with an explicit DUT1
+     * @param jd_utc Julian Date in UTC
+     * @param dut1_seconds UT1 - UTC [s]
+     * @return GAST in hours [0, 24)
+     */
+    static double calculateGAST(double jd_utc, double dut1_seconds);
+
+    /**
+     * @brief Calculate Greenwich Mean Sidereal Time (IAU 2006)
+     * @param jd_utc Julian Date in UTC
+     * @return GMST in hours [0, 24)
+     */
+    static double calculateGMST(double jd_utc);
+
+    /**
+     * @brief Calculate Greenwich Mean Sidereal Time with an explicit DUT1
+     * @param jd_utc Julian Date in UTC
+     * @param dut1_seconds UT1 - UTC [s]
+     * @return GMST in hours [0, 24)
+     */
+    static double calculateGMST(double jd_utc, double dut1_seconds);
+
+    /**
+     * @brief Calculate Local Apparent Sidereal Time (GAST + longitude)
+     * @param jd_utc Julian Date in UTC
+     * @param longitude Longitude in degrees (positive east)
+     * @return LAST in hours [0, 24)
+     */
+    static double calculateLST(double jd_utc, double longitude);
 
     /**
      * @brief Calculate parallactic angle

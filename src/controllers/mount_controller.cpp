@@ -530,6 +530,7 @@ public:
     bool initialize(const ControllerConfig& config) {
         config_ = config;
         validateTrackingConfig();
+        applyTimeScalesConfig();
         // Initialize the runtime orientation from the configured quaternion so a
         // persisted CASUAL calibration (config mount.orientation_quaternion) is
         // actually applied on startup.  runBootstrapCalibration() and
@@ -2978,8 +2979,9 @@ public:
                         // --- Step 1: Nutation is already folded into the transforms ---
                         // mountOrientationToEquatorial() and
                         // equatorialToMountOrientation() both derive sidereal time from
-                        // iauGst94() (GAST = apparent sidereal time), so the RA/Dec
-                        // produced here is already true-of-date (apparent).  Applying
+                        // core::calculateGAST() (IAU 2006/2000A apparent sidereal
+                        // time), so the RA/Dec produced here is already true-of-date
+                        // (apparent).  Applying
                         // applyNutation() again (which maps mean → apparent) would
                         // double-count nutation (~17") and inject a constant pointing
                         // offset on every iteration.
@@ -7667,6 +7669,7 @@ public:
     bool updateConfiguration(const ControllerConfig& config) {
         std::lock_guard<std::shared_mutex> lock(*state_mutex_);
         config_ = config;
+        applyTimeScalesConfig();
 
         // Apply the tracking CSV logger settings at runtime.
         configureTrackingCsvLogger();
@@ -7797,6 +7800,8 @@ public:
                 m["longitude"] = config_.mount_config.longitude;
             if (config_.mount_config.altitude != 0.0 || !m.contains("altitude"))
                 m["altitude"] = config_.mount_config.altitude;
+            // DUT1 = UT1 - UTC is a meaningful value even when 0.0.
+            m["dut1_seconds"] = config_.mount_config.dut1_seconds;
 
             // Physical / rate params — only update if non-zero
             // R5: mount_height/pier_west/pier_east now live in config_.mount_config
@@ -9469,6 +9474,23 @@ private:
             .trackingRates(mode, axis1_tel, axis2_tel,
                            custom_rate_ra_arcsec_s, custom_rate_dec_arcsec_s,
                            config_.mount_config.max_tracking_rate);
+    }
+
+    // Apply the DUT1 (UT1 - UTC) correction used by every sidereal-time
+    // calculation (HA slew/tracking, alt/az transforms, meridian flip, INDI
+    // LST).  DUT1 is process-wide because there is exactly one Earth rotation
+    // reference; IERS keeps |DUT1| <= 0.9 s.
+    void applyTimeScalesConfig() {
+        const double dut1 = config_.mount_config.dut1_seconds;
+        if (!core::AstronomicalCalculations::dut1IsValid(dut1)) {
+            MOUNT_LOG_WARN("mount.dut1_seconds={:.3f} s is outside the IERS "
+                           "|DUT1| <= 0.9 s range; sidereal time can be off by "
+                           "more than 13.5 arcsec.", dut1);
+        }
+        const double applied = std::isfinite(dut1) ? dut1 : 0.0;
+        core::AstronomicalCalculations::setDut1Seconds(applied);
+        MOUNT_LOG_INFO("Time scales: DUT1={:.3f} s (UTC->UT1), TT from the SOFA "
+                       "leap-second table", applied);
     }
 
     // Startup validation for tracking-critical configuration.  Emits warnings

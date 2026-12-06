@@ -257,6 +257,7 @@ int main(int argc, char* argv[]) {
         mount_cfg.latitude = cfg_mount.latitude;
         mount_cfg.longitude = cfg_mount.longitude;
         mount_cfg.altitude = cfg_mount.altitude;
+        mount_cfg.dut1_seconds = cfg_mount.dut1_seconds;
         mount_cfg.mount_height = cfg_mount.mount_height;
         mount_cfg.pier_west = cfg_mount.pier_west;
         mount_cfg.pier_east = cfg_mount.pier_east;

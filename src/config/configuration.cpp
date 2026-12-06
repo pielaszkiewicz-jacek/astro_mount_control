@@ -114,6 +114,13 @@ public:
         if (tracking_acceleration <= 0.0) {
             errors.push_back("Invalid mount.tracking_acceleration (must be > 0)");
         }
+        // DUT1 = UT1 - UTC: IERS keeps |DUT1| <= 0.9 s.  A larger value is a
+        // configuration error that would bias the sidereal time by >13.5".
+        double dut1_seconds = mount.value("dut1_seconds", 0.0);
+        if (!std::isfinite(dut1_seconds) || std::abs(dut1_seconds) > 0.9) {
+            errors.push_back("Invalid mount.dut1_seconds (must be within [-0.9, 0.9] s)");
+        }
+
         // Mount axis_physical_parameters validation
         auto axis_params = mount.value("axis_physical_parameters", json::object());
         for (const auto& axis_name : {"ha_axis", "dec_axis"}) {
@@ -252,6 +259,7 @@ public:
         config.latitude = mount.value("latitude", 52.0);
         config.longitude = mount.value("longitude", 21.0);
         config.altitude = mount.value("altitude", 100.0);
+        config.dut1_seconds = mount.value("dut1_seconds", 0.0);
         config.mount_height = mount.value("mount_height", 0.0);
         config.pier_west = mount.value("pier_west", 0.0);
         config.pier_east = mount.value("pier_east", 0.0);
@@ -490,6 +498,7 @@ public:
         mount["latitude"] = config.latitude;
         mount["longitude"] = config.longitude;
         mount["altitude"] = config.altitude;
+        mount["dut1_seconds"] = config.dut1_seconds;
         mount["mount_height"] = config.mount_height;
         mount["pier_west"] = config.pier_west;
         mount["pier_east"] = config.pier_east;
@@ -890,6 +899,7 @@ private:
         mount_default.latitude = 52.0;
         mount_default.longitude = 21.0;
         mount_default.altitude = 100.0;
+        mount_default.dut1_seconds = 0.0;
         mount_default.mount_height = 0.0;
         mount_default.pier_west = 0.0;
         mount_default.pier_east = 0.0;

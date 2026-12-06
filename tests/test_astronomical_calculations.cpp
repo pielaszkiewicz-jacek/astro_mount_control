@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "core/astronomical_calculations.h"
+#include "core/sidereal_time.h"
 #include <cmath>
 #include <Eigen/Dense>
 #include <Eigen/SVD>
@@ -15,6 +16,9 @@ protected:
     }
     
     void TearDown() override {
+        // DUT1 is process-wide; a test that changes it must not leak into
+        // the following tests.
+        AstronomicalCalculations::setDut1Seconds(0.0);
         calc.reset();
     }
     
@@ -96,7 +100,9 @@ TEST_F(AstronomicalCalculationsTest, SiderealTime) {
     EXPECT_GE(lst, 0.0);
     EXPECT_LT(lst, 24.0);
     
-    // LST should be GMST + longitude (in hours), normalized to [0, 24)
+    // LST should be GAST + longitude (in hours), normalized to [0, 24).
+    // (The difference between GAST and GMST is the equation of the equinoxes,
+    // <= ~16.5" = 0.0011 h, well inside this tolerance.)
     double expected_lst = gmst + 21.0122 / 15.0;
     if (expected_lst >= 24.0) {
         expected_lst -= 24.0;
@@ -104,6 +110,76 @@ TEST_F(AstronomicalCalculationsTest, SiderealTime) {
         expected_lst += 24.0;
     }
     EXPECT_NEAR(lst, expected_lst, 0.01);
+}
+
+// UTC -> UT1/TT uses DUT1 and SOFA's leap-second table.  At 2000-01-01
+// (JD 2451545.0) TAI-UTC = 32 s, so TT - UTC = 64.184 s.
+TEST_F(AstronomicalCalculationsTest, TimeScalesConvertUtcToUt1AndTt) {
+    constexpr double jd_utc = 2451545.0;
+    constexpr double dut1 = 0.355;
+
+    const TimeScales ts = utcToTimeScales(jd_utc, dut1);
+    ASSERT_TRUE(ts.from_leap_table)
+        << "SOFA leap-second table should cover 2000-01-01";
+    // Double-precision JD at 2.45e6 has ~40 us resolution; 0.1 ms is far
+    // below the ~13.5" DUT1 effect but tolerant of that rounding.
+    EXPECT_NEAR((ts.ut1_jd - jd_utc) * 86400.0, dut1, 1e-4);
+    EXPECT_NEAR((ts.tt_jd - jd_utc) * 86400.0, 64.184, 1e-3);
+}
+
+// GAST must include the equation of the equinoxes; the old linear GMST did not.
+TEST_F(AstronomicalCalculationsTest, GastIncludesEquationOfTheEquinoxes) {
+    constexpr double jd_utc = 2451545.0;
+    const double gmst = AstronomicalCalculations::calculateGMST(jd_utc, 0.0);
+    const double gast = AstronomicalCalculations::calculateGAST(jd_utc, 0.0);
+
+    double diff_hours = gast - gmst;
+    if (diff_hours > 12.0) diff_hours -= 24.0;
+    else if (diff_hours < -12.0) diff_hours += 24.0;
+
+    // The equation of the equinoxes is at most ~16.5 arcsec, and at J2000 it
+    // is of order -13 arcsec.  A regression to mean sidereal time yields 0.
+    const double ee_arcsec = diff_hours * 15.0 * 3600.0;
+    EXPECT_GT(std::fabs(ee_arcsec), 1.0)
+        << "GAST must differ from GMST by the equation of the equinoxes";
+    EXPECT_LT(std::fabs(ee_arcsec), 25.0);
+}
+
+// A DUT1 change must rotate the sidereal time at the sidereal rate
+// (1.0027379 s of sidereal time per 1 s of UT1).
+TEST_F(AstronomicalCalculationsTest, SiderealTimeRespondsToDut1) {
+    constexpr double jd_utc = 2451545.0;
+    const double gast0 = AstronomicalCalculations::calculateGAST(jd_utc, 0.0);
+    const double gast1 = AstronomicalCalculations::calculateGAST(jd_utc, 0.5);
+
+    double delta_s = (gast1 - gast0) * 3600.0;
+    if (delta_s > 43200.0) delta_s -= 86400.0;
+    else if (delta_s < -43200.0) delta_s += 86400.0;
+
+    EXPECT_NEAR(delta_s, 0.5 * 1.00273790935, 1e-4)
+        << "0.5 s of UT1 must advance GAST by ~0.5014 s";
+}
+
+// LAST = GAST + longitude and the alt/az transform must use the same LAST.
+TEST_F(AstronomicalCalculationsTest, LastIsGastPlusLongitudeAndDrivesAltAz) {
+    constexpr double jd_utc = 2451545.0;
+    constexpr double longitude = 21.0122;
+    constexpr double dut1 = 0.2;
+    AstronomicalCalculations::setDut1Seconds(dut1);
+
+    const double lst = AstronomicalCalculations::calculateLST(jd_utc, longitude);
+    const double gast = AstronomicalCalculations::calculateGAST(jd_utc, dut1);
+    double expected = gast + longitude / 15.0;
+    if (expected >= 24.0) expected -= 24.0;
+    else if (expected < 0.0) expected += 24.0;
+    EXPECT_NEAR(lst, expected, 1e-12);
+
+    // A star at HA=0 culminates: alt = 90 - |latitude - dec| (no refraction).
+    auto [alt, az] = calc->equatorialToHorizontal(lst, 45.0, jd_utc, false);
+    const double expected_alt = 90.0 - std::fabs(52.2297 - 45.0);
+    EXPECT_NEAR(alt, expected_alt, 0.01)
+        << "alt/az must use the same LAST (GAST + longitude) as the control path";
+    EXPECT_TRUE(std::isfinite(az));
 }
 
 TEST_F(AstronomicalCalculationsTest, AirmassCalculation) {
