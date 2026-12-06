@@ -265,36 +265,39 @@ struct SoftLimitEvaluation {
 /// Per-mount soft-limit policy (single source of truth for the {slewToEquatorial,
 /// slewToHorizontal, startTracking, tracking-loop} checks).  Canonical axis
 /// convention: axis1 = altitude(-like)/HA/Dec, axis2 = azimuth(-like)/Dec.
-///   - axis1 is always subject to soft limits;
+///   - axis1 is always subject to soft limits and is evaluated on the
+///     UNWRAPPED, home-referenced telescope coordinate
+///     (axis*_position_ / gear_ratio).  The HA axis must NOT be folded to
+///     [-180°, 180°]: a ±270° range spans 540°, so folding would make the
+///     distance to the hard stop jump by whole turns and the warning /
+///     deceleration / hard-limit zones could never fire;
 ///   - axis2 is subject to soft limits only when it is NOT the periodic
 ///     azimuth-like axis (i.e. equatorial/unknown); azimuth wraps freely;
-///   - equatorial axis2 (Dec) is folded to [-90°, 90°] and axis1 (HA) is
-///     multi-turn-wrapped before comparison.
+///   - equatorial axis2 (Dec) is folded to [-90°, 90°] before comparison.
 struct SoftLimitPolicy {
     bool limit_axis2{true};
     bool fold_axis2{true};
-    bool wrap_axis1{true};
 };
 
 inline SoftLimitPolicy softLimitPolicyFor(config::MountType type,
                                           config::AxisConvention axis_convention) {
     switch (type) {
         case config::MountType::ALT_AZ:
-            return {false, false, false};
+            return {false, false};
         case config::MountType::CASUAL:
             // CASUAL in EQUATORIAL_LIKE convention has axis1 = HA-like
-            // (periodic → wrap, not limited) and axis2 = Dec-like
+            // (absolute, home-referenced, limited) and axis2 = Dec-like
             // (folded + limited) — the same policy as EQUATORIAL.  In
             // ALT_AZ_LIKE convention axis1 is altitude-like (limited) and
             // axis2 is the periodic azimuth-like axis.
             if (axis_convention == config::AxisConvention::EQUATORIAL_LIKE) {
-                return {true, true, true};
+                return {true, true};
             }
-            return {false, false, false};
+            return {false, false};
         case config::MountType::EQUATORIAL:
         case config::MountType::UNKNOWN:
         default:
-            return {true, true, true};
+            return {true, true};
     }
 }
 
@@ -346,17 +349,25 @@ inline double wrapShortestPath(double raw, double ref, double full_turn) {
 }
 
 /// Pure soft-limit computation.  Inputs are TELESCOPE (not servo) degrees.
-/// Applies the per-mount policy: folds/wraps and skips the periodic azimuth
-/// axis.  Azimuth-like axis2 reports +inf distance (no limit).
+/// axis1 must be the UNWRAPPED, home-referenced coordinate (HA/altitude):
+/// folding it would hide the approach to a ±270° hard stop.  Only the
+/// Dec-like axis2 is folded.  Azimuth-like axis2 reports +inf distance
+/// (no limit).
 SoftLimitEvaluation computeSoftLimits(double telescope_axis1,
                                       double telescope_axis2,
                                       const SoftLimitPolicy& policy,
                                       const config::SafetyConfig& safety) {
-    if (policy.fold_axis2) {
-        telescope_axis1 = std::fmod(telescope_axis1, 360.0);
-        if (telescope_axis1 < -180.0) telescope_axis1 += 360.0;
-        else if (telescope_axis1 > 180.0) telescope_axis1 -= 360.0;
+    // Non-finite positions must not produce spurious violations: report no
+    // limit zone and let the caller's NaN guard handle the numerical error.
+    if (!std::isfinite(telescope_axis1) || !std::isfinite(telescope_axis2)) {
+        SoftLimitEvaluation result;
+        result.distance_axis1 = std::numeric_limits<double>::infinity();
+        result.distance_axis2 = std::numeric_limits<double>::infinity();
+        result.rate_factor = 1.0;
+        return result;
+    }
 
+    if (policy.fold_axis2) {
         telescope_axis2 = foldDecLike(telescope_axis2);
     }
 
@@ -1115,25 +1126,15 @@ public:
                     // compares against the actual telescope coordinate.
                     double telescope_axis1 = (axis1_target_ + home_offset_axis1_) / ha_gear_lim;
                     double telescope_axis2 = (axis2_target_ + home_offset_axis2_) / dec_gear_lim;
-                // Fold the raw multi-turn Dec to [-90°, 90°] for the soft-limit
-                // comparison (consistent with evaluateSoftLimits).  The raw
-                // target keeps the multi-turn window; only the check is folded.
-                telescope_axis2 = std::fmod(telescope_axis2, 360.0);
-                if (telescope_axis2 > 180.0) telescope_axis2 -= 360.0;
-                else if (telescope_axis2 < -180.0) telescope_axis2 += 360.0;
-                if (telescope_axis2 > 90.0) telescope_axis2 = 180.0 - telescope_axis2;
-                else if (telescope_axis2 < -90.0) telescope_axis2 = -180.0 - telescope_axis2;
-                    // Unified soft-limit policy: the shortest-path HA selection may
-                    // push the equatorial target outside the legal range, so wrap it
-                    // back (multi-turn-safe) before the check.  For altitude/azimuth
-                    // mounts there is no HA wrap and the periodic azimuth axis2 is
-                    // never limited.
-                    const SoftLimitPolicy policy =
-                        softLimitPolicyFor(config_.mount_config.mount_type,
-                                           config_.mount_config.axis_convention);
-                    if (policy.wrap_axis1) {
-                        telescope_axis1 = wrapHaTargetToLimits(axis1_target_);
-                    }
+                    // Fold the raw multi-turn Dec to [-90°, 90°] for the
+                    // soft-limit comparison (the raw target keeps the multi-turn
+                    // window; only the check is folded).
+                    telescope_axis2 = foldDecLike(telescope_axis2);
+                    // `telescope_axis1` is the unwrapped shortest-path HA target
+                    // anchored to the physical drive position.  If it lies beyond
+                    // the absolute (home-referenced) limit the move is rejected —
+                    // shifting it by a whole turn would silently command a
+                    // multi-revolution move to the other cable-wrap side.
                     const bool limit_violation =
                         targetExceedsSoftLimits(telescope_axis1, telescope_axis2);
                     if (limit_violation) {
@@ -2000,11 +2001,15 @@ public:
                 // compares against the actual telescope coordinate.
                 double telescope_axis1 = (axis1_target_ + home_offset_axis1_) / ha_gear_lim3;
                 double telescope_axis2 = (axis2_target_ + home_offset_axis2_) / dec_gear_lim3;
-                const SoftLimitPolicy policy =
-                    softLimitPolicyFor(config_.mount_config.mount_type,
-                                       config_.mount_config.axis_convention);
-                if (policy.wrap_axis1) {
-                    telescope_axis1 = wrapHaTargetToLimits(axis1_target_);
+                // Diagnostic: the status API reports HA modulo 360°, while the
+                // limits apply to this unwrapped, home-referenced cable angle.
+                if (config_.mount_config.mount_type == config::MountType::EQUATORIAL) {
+                    const double ha_tel_deg = axis1_position_ / ha_gear_lim3;
+                    MOUNT_LOG_INFO("Tracking start: unwrapped HA coordinate={:.2f}° "
+                                   "(limits {:.1f}°..{:.1f}°; status displays mod 360°)",
+                                   ha_tel_deg,
+                                   config_.safety_config.soft_limit_axis1_min,
+                                   config_.safety_config.soft_limit_axis1_max);
                 }
                 const bool limit_violation =
                     targetExceedsSoftLimits(telescope_axis1, telescope_axis2);
@@ -7236,6 +7241,24 @@ public:
                 homed_ = state.value("homed", false);
                 axis1_target_ = state.value("axis1_target", 0.0);
                 axis2_target_ = state.value("axis2_target", 0.0);
+
+                // A persisted absolute HA coordinate outside the configured
+                // limits usually means the state was written by a version that
+                // folded the HA axis (or the mount was moved by hand).  Never
+                // silently re-wrap a cable-limiting coordinate — surface it so
+                // the operator can Home/Sync before tracking.
+                if (homed_ && config_.mount_config.mount_type == config::MountType::EQUATORIAL) {
+                    const double ha_tel_deg = axis1_position_ / haGear();
+                    if (ha_tel_deg < config_.safety_config.soft_limit_axis1_min ||
+                        ha_tel_deg > config_.safety_config.soft_limit_axis1_max) {
+                        MOUNT_LOG_WARN("Restored HA coordinate {:.2f}° is outside the soft "
+                                       "limits ({:.1f}°..{:.1f}°); Home/Sync is required "
+                                       "before tracking.",
+                                       ha_tel_deg,
+                                       config_.safety_config.soft_limit_axis1_min,
+                                       config_.safety_config.soft_limit_axis1_max);
+                    }
+                }
                 
                 int state_int = state.value("state", 0);
                 if (state_int >= 0 && state_int <= 7) {
@@ -9406,33 +9429,14 @@ private:
         return g > 0.0 ? g : 360.0;
     }
 
-    // Wrap a raw multi-turn telescope HA target into the configured HA soft
-    // limits WITHOUT destroying the accumulated multi-turn window.  Returns the
-    // folded HA (for the caller's limit-violation check).  The previous
-    // `while (... > max) ... -= 360` loops iterated once per accumulated
-    // revolution and rewrote the target to a folded value, commanding the drive
-    // to unwind dozens of revolutions (the RA axis spinning several full turns
-    // after repeated slews).
-    double wrapHaTargetToLimits(double& axis1_target) const {
-        const double ha_gear = haGear();
-        double folded = std::fmod((axis1_target + home_offset_axis1_) / ha_gear, 360.0);
-        if (folded > 180.0) folded -= 360.0;
-        else if (folded < -180.0) folded += 360.0;
-
-        if (folded > config_.safety_config.soft_limit_axis1_max) {
-            axis1_target -= 360.0 * ha_gear;
-            folded -= 360.0;
-        } else if (folded < config_.safety_config.soft_limit_axis1_min) {
-            axis1_target += 360.0 * ha_gear;
-            folded += 360.0;
-        }
-        return folded;
-    }
-
     // Unified soft-limit check for the target-validation paths
     // {slewToEquatorial, slewToHorizontal, startTracking}.  Inputs are TELESCOPE
-    // degrees.  Uses the single per-mount policy (softLimitPolicyFor): axis1 is
-    // always limited; axis2 only when it is not the periodic azimuth-like axis.
+    // degrees.  axis1 must be the UNWRAPPED, home-referenced target (the actual
+    // shortest-path servo target converted with (target + home_offset)/gear):
+    // a ±270° HA range spans 540°, so folding or re-wrapping it by whole turns
+    // would either hide a violation or silently command a multi-revolution move.
+    // axis2 is folded (Dec-like) and limited only when it is not the periodic
+    // azimuth-like axis.
     bool targetExceedsSoftLimits(double telescope_axis1, double telescope_axis2) const {
         const SoftLimitPolicy policy = softLimitPolicyFor(config_.mount_config.mount_type,
                                                           config_.mount_config.axis_convention);

@@ -25,7 +25,7 @@ Jednocześnie audyt ujawnił **cztery klasy problemów o realnym znaczeniu**:
 |---|---|---|---|
 | **P0** | `Shutdown()` bez deadline + `WatchState` | proces nie kończy pracy, nie dochodzi do zatrzymania napędów | [`src/api/grpc_server.cpp:118`](../src/api/grpc_server.cpp:118), [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293) |
 | **P0** | biegun refrakcji `alt = -5.11°` | `NaN` w pozycji/śledzeniu | [`src/core/astronomical_calculations.cpp:213`](../src/core/astronomical_calculations.cpp:213) |
-| **P0** | zwijanie osi HA psuje limity `±270°` | brak ochrony przed przejściem osi | [`src/controllers/mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) |
+| ~~P0~~ | ~~zwijanie osi HA psuje limity `±270°`~~ — ✅ naprawione (2026-12-06) | ~~brak ochrony przed przejściem osi~~ | [`src/controllers/mount_controller.cpp:356`](../src/controllers/mount_controller.cpp:356), [`mount_controller.cpp:9440`](../src/controllers/mount_controller.cpp:9440) |
 | **P0** | kolejność `Shutdown()` → `stub_.reset()` w teardownie | testy integracyjne wiszą | [`tests/test_grpc_integration.cpp:95`](../tests/test_grpc_integration.cpp:95) |
 | **P1** | GMST vs GAST vs UT1/DUT1 | błąd do ~16″ w HA | [`include/core/sidereal_time.h:15`](../include/core/sidereal_time.h:15), [`src/core/astronomical_calculations.cpp:244`](../src/core/astronomical_calculations.cpp:244) |
 | **P1** | `startTracking` synchronicznie slewtuje i blokuje RPC | timeouty INDI/ASCOM, niezgodność semantyki | [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) |
@@ -139,9 +139,11 @@ Długoterminowo: `iauRefco()` + `iauAtioq()` zamiast własnej formuły.
 
 ---
 
-### N3. Limity programowe osi HA są nieskuteczne (EQUATORIAL)
+### N3. Limity programowe osi HA są nieskuteczne (EQUATORIAL) — ✅ naprawione 2026-12-06
 
-**Dowód**
+> **Status:** naprawione. Oś1 nie jest już zwijana do `[-180°, 180°]`; limity `±270°` działają na niezawiniętej, home-referenced współrzędnej HA. Poniższy opis i kod dokumentują stan historyczny (przed poprawką). Szczegóły i testy: [`analiza_kompleksowa_stabilnosc_2026-12-05.md`](analiza_kompleksowa_stabilnosc_2026-12-05.md) §N3, [`konfiguracja_sterownika.md`](konfiguracja_sterownika.md) §6.4.
+
+**Dowód (stan przed poprawką)**
 
 - [`src/controllers/mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355): gdy `policy.fold_axis2 == true`, **oś1 też jest zwijana**:
 

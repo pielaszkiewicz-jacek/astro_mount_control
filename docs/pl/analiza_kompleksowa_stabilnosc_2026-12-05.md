@@ -10,17 +10,16 @@
 
 Projekt jest **rozbudowanym, dojrzałym prototypem inżynierskim** (sterownik montażu astronomicznego z pełnym ekosystemem: gRPC, INDI/ASCOM, CANopen, sekwencer, pogoda, powiadomienia, baza obiektów). Architektura jest w dużej mierze poprawna: warstwa HAL, modele numeryczne (TPOINT, Kalman, krzywa focusu, efemerydy, rotacja pola), maszyna stanów montażu i podział na procesy/subprocesy są przemyślane.
 
-Względem audytu z 2026-12-03 **trzy problemy zostały naprawione i zweryfikowane**:
+Względem audytu z 2026-12-03 **cztery problemy zostały naprawione i zweryfikowane**:
 
 - ✅ **Biegun refrakcji** — [`src/core/astronomical_calculations.cpp:202`](../src/core/astronomical_calculations.cpp:202) ma teraz dolny próg `alt < -1° → 0`, epsilon na mianownik `alt + 5.11` i jawny test `std::isfinite(r)`. Commit `5fdb54b`.
 - ✅ **`startTracking` blokujący RPC** — usunięto pętlę `while (targetReached())` w [`src/controllers/mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409); slejw asynchroniczny. Zweryfikowane: `test_mount_controller` 145/145, `test_hal_integration` 37/37.
 - ✅ **Zawieszanie gRPC przy zamykaniu** — [`src/api/grpc_server.cpp:110`](../src/api/grpc_server.cpp:110) używa `Shutdown(deadline 2 s)` i wywołuje `service_->notifyShutdown()`; [`src/api/service_impl.cpp:293`](../src/api/service_impl.cpp:293) (`WatchState`) sprawdza `shutting_down_`; [`src/main.cpp:821`](../src/main.cpp:821) zatrzymuje napędy przed serwerem. Zweryfikowane: `TrackObject` i wszystkie testy `WatchState_*` kończą się czysto (exit 0).
+- ✅ **Nieskuteczne limity osi HA** — usunięto zwijanie osi1 do `[-180°, 180°]` w [`computeSoftLimits()`](../src/controllers/mount_controller.cpp:356) i wyeliminowano `wrapHaTargetToLimits()`; limity `±270°` działają teraz na **niezawiniętej, home-referenced** współrzędnej HA ([`evaluateSoftLimits()`](../src/controllers/mount_controller.cpp:9377), [`targetExceedsSoftLimits()`](../src/controllers/mount_controller.cpp:9440)). Zweryfikowane 149/149 testów `test_mount_controller`, w tym 4 nowe testy granic `±270°` poza `±180°`.
 
-Pozostały problem krytyczny **nadal istnieje**:
+Wszystkie problemy **P0** są naprawione. Pozostają ryzyka **P1** (spójność skali czasu UT1/GAST, `detach()` przy zamykaniu, guardy PEC).
 
-1. **Nieskuteczne limity osi HA** — [`src/controllers/mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) nadal zwija oś1 do `[-180°, 180°]`, przez co limity `±270°` nigdy nie zadziałają.
-
-**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: nieskuteczne limity osi HA, niespójna skala czasu oraz dwa monolity.
+**Ocena ogólna:** kod jest **utrzymywalny w stopniu umiarkowanym** i **numerycznie zdyscyplinowany**, ale **nie gotowy do pracy bez nadzoru**. Główne ryzyka: niespójna skala czasu oraz dwa monolity.
 
 ### Tabela priorytetów (skonsolidowana)
 
@@ -28,7 +27,7 @@ Pozostały problem krytyczny **nadal istnieje**:
 |---|---|---|---|---|
 | ~~P0~~ | ~~biegun refrakcji `alt = -5.11°`~~ | ~~`NaN` w pozycji/śledzeniu~~ | [`astronomical_calculations.cpp:202`](../src/core/astronomical_calculations.cpp:202) | ✅ naprawiony (`5fdb54b`) |
 | ~~P0~~ | ~~`Shutdown()` bez deadline + `WatchState` bez flagi zamykania~~ | ~~proces nie kończy pracy; napędy nie zostają zatrzymane~~ | [`grpc_server.cpp:110`](../src/api/grpc_server.cpp:110), [`service_impl.cpp:293`](../src/api/service_impl.cpp:293) | ✅ naprawiony (2026-12-06) |
-| **P0** | zwijanie osi HA psuje limity `±270°` | brak ochrony przed skręceniem kabli / kolizją | [`mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) | ❌ nadal obecne |
+| ~~P0~~ | ~~zwijanie osi HA psuje limity `±270°`~~ | ~~brak ochrony przed skręceniem kabli / kolizją~~ | [`mount_controller.cpp:356`](../src/controllers/mount_controller.cpp:356), [`mount_controller.cpp:9440`](../src/controllers/mount_controller.cpp:9440) | ✅ naprawiony (2026-12-06) |
 | ~~P1~~ | ~~`startTracking` synchronicznie slewtuje i blokuje RPC~~ | ~~timeouty INDI/ASCOM, 3 testy niezaliczone, testy HIL ~83 s~~ | [`mount_controller.cpp:2409`](../src/controllers/mount_controller.cpp:2409) | ✅ naprawiony (2026-12-06) |
 | **P1** | GMST liniowy vs GAST (SOFA), UTC jako UT1 | błąd do ~16″ w kącie godzinnym | [`sidereal_time.h:15`](../include/core/sidereal_time.h:15), [`astronomical_calculations.cpp:244`](../src/core/astronomical_calculations.cpp:244) | ❌ nadal obecne |
 | **P1** | `detach()` przechwytujący `this` | use-after-free przy zamykaniu | [`mount_controller.cpp:4817`](../src/controllers/mount_controller.cpp:4817) | ❌ nadal obecne |
@@ -117,9 +116,11 @@ Zweryfikowane: build OK, `AstronomicalCalculationsTest` przechodzi.
 
 **Wpływ:** GAST − GMST do ~16,5″, UTC ≈ UT1 z błędem do ~13,5″.
 
-#### N3. Limity osi HA nieskuteczne (EQUATORIAL)
+#### N3. Limity osi HA — naprawione (EQUATORIAL)
 
-[`src/controllers/mount_controller.cpp:355`](../src/controllers/mount_controller.cpp:355) — oś1 zwijana do `[-180°, 180°]` mimo limitów `±270°`; odległość do limitu ≥ 90° zawsze, więc warning/decel/hard-limit nigdy nie zadziałają. `targetExceedsSoftLimits` ([`mount_controller.cpp:9470`](../src/controllers/mount_controller.cpp:9470)) nie zwija osi1 — stąd niespójność obu torów.
+**Przyczyna:** [`computeSoftLimits()`](../src/controllers/mount_controller.cpp:356) zwijał oś1 do `[-180°, 180°]` mimo limitów `±270°`; odległość do limitu była ≥ 90° zawsze, więc warning/decel/hard-limit nigdy nie zadziałały. Dodatkowo `wrapHaTargetToLimits()` zwijał cel do `[-180°, 180°]` i korygował o ±360° tylko poza `±270°` (czyli nigdy), a `targetExceedsSoftLimits()` porównywał wartość niezawiniętą — oba tory używały różnych układów współrzędnych.
+
+**Rozwiązanie:** limity osi1 są **absolutne i home-referenced** na niezawiniętej współrzędnej multi-turn (`axis*_position_ / gear_ratio`). `computeSoftLimits()` składa wyłącznie oś2 (Dec-like), a walidacja celu ([`targetExceedsSoftLimits()`](../src/controllers/mount_controller.cpp:9440)) odrzuca cel poza limitem zamiast przewijać go o pełny obrót (co wcześniej mogło po cichu kazać napędowi przejść na drugą stronę ogranicznika kabli). Przy starcie śledzenia logowany jest niezawinięty kąt HA, a stan poza limitem wymaga Home/Sync. Testy: `SoftLimitHaBeyond180WarningAndDeceleration`, `SoftLimitHaNegativeSideWarning`, `SoftLimitHaHardLimitBeyond180`, `SlewTargetRejectedBeyondUnwrappedHaLimit`.
 
 #### N4. Proper motion: clamp `cos δ` do 0.087
 
@@ -290,7 +291,7 @@ Wprowadzić `ServoAngle`, `TelescopeAngle`, `AxisPosition` z jawnymi operatorami
 ### P0 — natychmiast
 
 1. ~~`GrpcServer::stop()`: `Shutdown(deadline 2 s)`; `shutting_down_` w `WatchState`; teardown: anuluj klienta~~ — ✅ zrobione (R1).
-2. `computeSoftLimits`: rozdzielić zwijanie osi1 i osi2; ujednolicić z `targetExceedsSoftLimits`; testy graniczne `±270°`.
+2. ~~`computeSoftLimits`: rozdzielić zwijanie osi1 i osi2; ujednolicić z `targetExceedsSoftLimits`; testy graniczne `±270°`~~ — ✅ zrobione (2026-12-06): oś1 na współrzędnej niezawiniętej, usunięty `wrapHaTargetToLimits()`, 4 nowe testy granic poza `±180°`.
 3. ~~Naprawić semantykę `startTracking`~~ — ✅ zrobione: slejw asynchroniczny; pozostaje rozdzielenie API `startTrackingAtCurrentPosition` vs `slewAndTrack` (patrz P1.5).
 4. Dodać `TIMEOUT` do wszystkich testów CTest; oznaczyć integracyjne etykietą `integration`.
 

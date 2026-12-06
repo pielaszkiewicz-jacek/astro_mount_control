@@ -265,13 +265,15 @@ Konwersja: [`canopen_interface.cpp::setVelocityTarget()`](src/controllers/canope
 | Parametr | Typ | Zakres / Dozwolone wartości | Wartość domyślna | Opis |
 |---|---|---|---|---|
 | `soft_limits_enabled` | boolean | `true`, `false` | `true` | Czy włączyć miękkie limity pozycji |
-| `soft_limit_axis1_min` | float | -360.0 do 360.0 | `-270.0` | Minimalna pozycja osi 1 (HA/Azm, deg) |
-| `soft_limit_axis1_max` | float | -360.0 do 360.0 | `270.0` | Maksymalna pozycja osi 1 (HA/Azm, deg) |
-| `soft_limit_axis2_min` | float | -360.0 do 360.0 | `-5.0` | Minimalna pozycja osi 2 (Dec/Alt, deg) |
-| `soft_limit_axis2_max` | float | -360.0 do 360.0 | `185.0` | Maksymalna pozycja osi 2 (Dec/Alt, deg) |
+| `soft_limit_axis1_min` | float | -360.0 do 360.0 | `-270.0` | Minimalna pozycja osi 1 (HA/Alt, deg) — **absolutna, home-referenced**, nie modulo 360° |
+| `soft_limit_axis1_max` | float | -360.0 do 360.0 | `270.0` | Maksymalna pozycja osi 1 (HA/Alt, deg) — **absolutna, home-referenced**, nie modulo 360° |
+| `soft_limit_axis2_min` | float | -360.0 do 360.0 | `-5.0` | Minimalna pozycja osi 2 (Dec/Azm, deg) |
+| `soft_limit_axis2_max` | float | -360.0 do 360.0 | `185.0` | Maksymalna pozycja osi 2 (Dec/Azm, deg) |
 | `soft_limit_warning_degrees` | float | 0.0 do 90.0 | `10.0` | Strefa ostrzeżenia przed limitem (deg) |
 | `soft_limit_deceleration_degrees` | float | 0.0 do 90.0 | `5.0` | Strefa hamowania przed limitem (deg) |
 | `soft_limit_tracking_rate_factor` | float | 0.0 do 1.0 | `0.1` | Współczynnik redukcji prędkości w strefie ostrzeżenia |
+
+> **Oś HA (EQUATORIAL / CASUAL `EQUATORIAL_LIKE`):** limity osi1 są **absolutne i home-referenced** — porównywane z niezawiniętą współrzędną multi-turn (`axis1_position_ / gear_ratio`), a nie z HA modulo 360°. Domyślny zakres `±270°` obejmuje 540° ruchu kabli; `max − min` musi odpowiadać realnemu zakresowi mechanicznemu montażu. Strefy ostrzeżenia i hamowania liczone są od tego samego limitu (np. przy `HA = 266°` odległość do `+270°` wynosi 4°). Cel poza limitem jest odrzucany — kontroler nie przewija go o 360°, bo to kazałoby napędowi przejść na drugą stronę ogranicznika kabli. Po odtworzeniu zapisanego stanu poza limitem wymagany jest Home/Sync.
 
 ### 6.5 Pozycja parkowania
 

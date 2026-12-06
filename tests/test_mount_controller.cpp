@@ -2264,6 +2264,191 @@ TEST_F(MountControllerTest, SoftLimitRejectsOutOfRangeTarget) {
 }
 
 // ============================================
+// HA SOFT LIMITS BEYOND ±180° (unwrapped coordinate)
+// ============================================
+//
+// The HA soft limits are absolute and home-referenced.  A ±270° range spans
+// 540°, so the HA axis must NOT be folded to [-180°, 180°]: folding made the
+// distance to the limit jump by whole turns, so warning / deceleration /
+// hard-limit never fired past ±180°.  These tests drive the accumulated
+// multi-turn coordinate with a few slews whose shortest-path delta stays
+// below 180° per step, then verify the limit zones.
+
+static double foldHaTo180(double ha_deg) {
+    ha_deg = std::fmod(ha_deg, 360.0);
+    if (ha_deg > 180.0) ha_deg -= 360.0;
+    else if (ha_deg <= -180.0) ha_deg += 360.0;
+    return ha_deg;
+}
+
+// RA (hours) that the controller maps to the requested astronomical HA.
+static double raForHaDegrees(const MountController::ControllerConfig& cfg,
+                             double ha_deg) {
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    const double lst = core::AstronomicalCalculations::calculateLST(
+        jd, cfg.mount_config.longitude);
+    double ra = std::fmod(lst - foldHaTo180(ha_deg) / 15.0, 24.0);
+    if (ra < 0.0) ra += 24.0;
+    return ra;
+}
+
+// Slew to an astronomical HA and wait for IDLE.
+static bool slewToHaDegrees(MountController& controller,
+                            const MountController::ControllerConfig& cfg,
+                            double ha_deg,
+                            std::chrono::milliseconds timeout = 8000ms) {
+    if (!controller.slewToEquatorial(raForHaDegrees(cfg, ha_deg), 0.0)) {
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(50ms);
+        if (controller.getStatus().state ==
+            MountController::MountStatus::State::IDLE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Accumulate the unwrapped HA coordinate to 'target_ha_deg' in <180° steps.
+// Each slew is anchored to the previous physical position, so the controller
+// keeps a multi-turn coordinate instead of collapsing to the folded sky HA.
+static bool setHaCoordinateBySlews(MountController& controller,
+                                   const MountController::ControllerConfig& cfg,
+                                   double target_ha_deg) {
+    const double sign = (target_ha_deg < 0.0) ? -1.0 : 1.0;
+    const double path[] = {sign * 85.0, sign * 170.0, target_ha_deg};
+    for (double ha : path) {
+        if (!slewToHaDegrees(controller, cfg, ha)) return false;
+    }
+    return true;
+}
+
+TEST_F(MountControllerTest, SoftLimitHaBeyond180WarningAndDeceleration) {
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.soft_limit_warning_degrees = 10.0;
+    config_.safety_config.soft_limit_deceleration_degrees = 6.0;
+    config_.safety_config.soft_limit_tracking_rate_factor = 0.1;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 266.0))
+        << "Could not accumulate the HA coordinate beyond +180°";
+    auto pos = controller_->getStatus();
+    EXPECT_NEAR(pos.axis1_position, 266.0, 2.0)
+        << "HA coordinate was folded instead of accumulated";
+
+    // Keep tracking at the same (astronomical) HA ≡ -94° so the position
+    // stays ~4° from the +270° hard stop.
+    ASSERT_TRUE(controller_->startTracking(raForHaDegrees(config_, -94.0), 0.0,
+                                           config::TrackingMode::SIDEREAL))
+        << "startTracking at HA=266° should be accepted";
+    std::this_thread::sleep_for(300ms);
+
+    auto status = controller_->getStatus();
+    EXPECT_LT(status.soft_limit_distance_axis1, 10.0)
+        << "Distance to the +270° limit must not jump by a whole turn; "
+        << "axis1=" << status.axis1_position
+        << " dist1=" << status.soft_limit_distance_axis1;
+    EXPECT_TRUE(status.soft_limit_warning_active)
+        << "Warning should be active " << status.soft_limit_distance_axis1
+        << "° from the limit";
+    EXPECT_TRUE(status.soft_limit_deceleration_active)
+        << "Deceleration should be active " << status.soft_limit_distance_axis1
+        << "° from the limit";
+    EXPECT_EQ(status.state, MountController::MountStatus::State::TRACKING);
+}
+
+TEST_F(MountControllerTest, SoftLimitHaNegativeSideWarning) {
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.soft_limit_warning_degrees = 10.0;
+    config_.safety_config.soft_limit_deceleration_degrees = 6.0;
+    config_.safety_config.soft_limit_tracking_rate_factor = 0.1;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, -266.0))
+        << "Could not accumulate the HA coordinate below -180°";
+    auto pos = controller_->getStatus();
+    EXPECT_NEAR(pos.axis1_position, -266.0, 2.0)
+        << "HA coordinate was folded instead of accumulated";
+
+    // Target HA ≡ +94° keeps the shortest path at the current -266° position.
+    ASSERT_TRUE(controller_->startTracking(raForHaDegrees(config_, 94.0), 0.0,
+                                           config::TrackingMode::SIDEREAL))
+        << "startTracking at HA=-266° should be accepted";
+    std::this_thread::sleep_for(300ms);
+
+    auto status = controller_->getStatus();
+    EXPECT_LT(status.soft_limit_distance_axis1, 10.0)
+        << "Distance to the -270° limit must not jump by a whole turn; "
+        << "axis1=" << status.axis1_position
+        << " dist1=" << status.soft_limit_distance_axis1;
+    EXPECT_TRUE(status.soft_limit_warning_active);
+    EXPECT_TRUE(status.soft_limit_deceleration_active);
+    EXPECT_EQ(status.state, MountController::MountStatus::State::TRACKING);
+}
+
+TEST_F(MountControllerTest, SoftLimitHaHardLimitBeyond180) {
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.soft_limit_warning_degrees = 10.0;
+    config_.safety_config.soft_limit_deceleration_degrees = 0.0;  // no decel
+    config_.safety_config.soft_limit_tracking_rate_factor = 0.1;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    config_.mount_config.max_tracking_rate = 30.0;
+    config_.mount_config.tracking_mode = "velocity";
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 269.0))
+        << "Could not accumulate the HA coordinate close to +270°";
+
+    ASSERT_TRUE(controller_->startTracking(raForHaDegrees(config_, -91.0), 0.0,
+                                           config::TrackingMode::CUSTOM))
+        << "startTracking at HA=269° should be accepted";
+    std::this_thread::sleep_for(1500ms);
+
+    auto status = controller_->getStatus();
+    EXPECT_EQ(status.state, MountController::MountStatus::State::ERROR)
+        << "State should be ERROR after the HA axis crossed +270°"
+        << " axis1=" << status.axis1_position
+        << " dist1=" << status.soft_limit_distance_axis1;
+    EXPECT_FALSE(status.error_message.empty());
+}
+
+TEST_F(MountControllerTest, SlewTargetRejectedBeyondUnwrappedHaLimit) {
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 250.0));
+    const auto before = controller_->getStatus();
+
+    // Astronomical HA = -84° ≡ +276°: the shortest path from +250° is +276°,
+    // which is beyond the absolute +270° limit and must be rejected instead of
+    // being silently re-wrapped to -84° (a ~300° move).
+    EXPECT_FALSE(controller_->slewToEquatorial(raForHaDegrees(config_, -84.0), 0.0))
+        << "Slew beyond the unwrapped +270° limit should be rejected";
+    auto after = controller_->getStatus();
+    EXPECT_EQ(after.state, MountController::MountStatus::State::IDLE)
+        << "Rejected slew must leave the mount IDLE";
+    EXPECT_NEAR(after.axis1_position, before.axis1_position, 1.0)
+        << "Rejected slew must not command any motion";
+
+    // Astronomical HA = -100° ≡ +260° is inside the limit and must be accepted.
+    EXPECT_TRUE(controller_->slewToEquatorial(raForHaDegrees(config_, -100.0), 0.0))
+        << "Slew to the equivalent +260° position should be accepted";
+}
+
+// ============================================
 // CASUAL MOUNT TESTS
 // ============================================
 
