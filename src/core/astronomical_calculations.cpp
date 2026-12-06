@@ -207,18 +207,35 @@ double AstronomicalCalculations::applyAtmosphericRefraction(double altitude, dou
     // The threshold of 85.0° keeps the tan argument safely below 90° while still
     // capturing meaningful refraction at high altitudes (~5 arcseconds at 85°).
     const double MAX_ALT_FOR_REFRACTION = 85.0;
+
+    // NUMERICAL STABILITY FIX: below the horizon refraction is physically
+    // meaningless (the object is not visible) and the Saemundsson argument
+    // 10.3/(alt + 5.11) has a pole at alt = -5.11° that produces inf → tan(inf)
+    // → NaN. Clamp from below so the pole is never reached.
+    if (altitude < -1.0) {
+        return 0.0;
+    }
+
     double alt_clamped = std::min(altitude, MAX_ALT_FOR_REFRACTION);
-    
+
+    // Guard the pole denominator with an epsilon so a value extremely close to
+    // -5.11° cannot produce a huge (or inf) argument via floating-point round-off.
+    double denom = alt_clamped + 5.11;
+    if (std::abs(denom) < 1e-9) {
+        denom = std::copysign(1e-9, denom);
+    }
+
     // Saemundsson formula (arcminutes at 1010 mbar / 10 °C)
-    double r = 1.02 / tan((alt_clamped + 10.3 / (alt_clamped + 5.11)) * D2R);
-    
+    double r = 1.02 / tan((alt_clamped + 10.3 / denom) * D2R);
+
     // Guard against negative refraction from tan() when argument exceeds 90°
-    // (can still occur with float imprecision near the clamp boundary)
-    if (r < 0.0) r = 0.0;
-    
+    // (can still occur with float imprecision near the clamp boundary) and
+    // against NaN/Inf (e.g. from the pole above).
+    if (!std::isfinite(r) || r < 0.0) r = 0.0;
+
     // Apply pressure/temperature scaling exactly once.
     r *= p_t_corr;
-    
+
     return r / 60.0;  // Convert arcminutes to degrees
 }
 
