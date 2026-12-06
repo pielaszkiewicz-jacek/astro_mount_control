@@ -2409,6 +2409,15 @@ public:
                 if (dist1_tel > slew_threshold_tel || dist2_tel > slew_threshold_tel) {
                     MOUNT_LOG_INFO("startTracking: target is {:.2f}°/{:.2f}° (HA/Dec) away — "
                                    "slewing before tracking", dist1_tel, dist2_tel);
+                    // ASYNCHRONOUS slew: command the drive and return immediately.
+                    // The position-mode catch-up profile issued above already
+                    // drives the mount toward the target in the background; for
+                    // velocity mode this is the initial slew command.  The
+                    // previous implementation waited in a loop for
+                    // targetReached(), which held the calling gRPC/INDI RPC for
+                    // the entire slew duration (tens of seconds) and caused
+                    // INDI/ASCOM timeouts.  The tracking loop reports progress
+                    // via WatchState and handles drive faults itself.
                     try {
                         hal_axis1_motor_->setPosition(axis1_target_,
                             config_.mount_config.max_slew_rate, config_.mount_config.slew_acceleration);
@@ -2416,49 +2425,6 @@ public:
                             config_.mount_config.max_slew_rate, config_.mount_config.slew_acceleration);
                     } catch (const std::exception& e) {
                         MOUNT_LOG_WARN("startTracking: slew command failed: {}", e.what());
-                    }
-
-                    const double slew_rate_tel =
-                        std::max(config_.mount_config.max_slew_rate / ha_gear_st, 1e-3);
-                    const double est_s = std::max(dist1_tel, dist2_tel) / slew_rate_tel;
-                    const double timeout_s = std::max(10.0, est_s * 3.0 + 5.0);
-                    const auto t0 = std::chrono::steady_clock::now();
-                    bool reached = false;
-                    while (true) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(
-                            std::max(1, config_.tracking_config.controller_poll_ms)));
-                        bool r1 = false, r2 = false, f1 = false, f2 = false;
-                        try {
-                            r1 = hal_axis1_motor_->targetReached();
-                            r2 = hal_axis2_motor_->targetReached();
-                            f1 = hal_axis1_motor_->inErrorState();
-                            f2 = hal_axis2_motor_->inErrorState();
-                        } catch (const std::exception&) {}
-                        if (f1 || f2) {
-                            MOUNT_LOG_WARN("startTracking: drive fault during slew — aborting wait");
-                            break;
-                        }
-                        if (r1 && r2) { reached = true; break; }
-                        const double elapsed = std::chrono::duration<double>(
-                            std::chrono::steady_clock::now() - t0).count();
-                        if (elapsed > timeout_s) {
-                            MOUNT_LOG_WARN("startTracking: slew-to-target timed out after {:.1f}s",
-                                           timeout_s);
-                            break;
-                        }
-                    }
-                    if (reached) {
-                        // Re-anchor the internal positions to the settled drive so
-                        // getStatus() reports the post-slew position immediately.
-                        try {
-                            const double p1 = applyAxis1Inversion(hal_axis1_motor_->getActualPosition());
-                            const double p2 = applyAxis2Inversion(hal_axis2_motor_->getActualPosition());
-                            std::lock_guard<std::shared_mutex> lock(*state_mutex_);
-                            axis1_position_ = p1 + home_offset_axis1_;
-                            axis2_position_ = p2 + home_offset_axis2_;
-                            raw_servo_axis1_position_ = axis1_position_;
-                            raw_servo_axis2_position_ = axis2_position_;
-                        } catch (const std::exception&) {}
                     }
                 }
             }
