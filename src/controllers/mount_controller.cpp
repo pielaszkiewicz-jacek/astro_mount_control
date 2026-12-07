@@ -350,6 +350,52 @@ inline double wrapShortestPath(double raw, double ref, double full_turn) {
     return ref + diff;
 }
 
+/// Maximum absolute telescope-degrees a periodic axis may travel when the
+/// nearest equivalent of a target falls just outside the soft limits and a
+/// whole-turn-shifted equivalent lies inside them.  Beyond this the slew keeps
+/// the original rejection policy instead of unwinding almost a full turn
+/// toward the opposite cable-wrap side (see
+/// SlewTargetRejectedBeyondUnwrappedHaLimit).
+constexpr double kMaxPeriodicRetargetTravelDeg = 270.0;
+
+/// Retarget a periodic (HA-like) axis into its absolute soft limits.
+///
+/// 'target' is the shortest-path equivalent anchored to 'ref' (the current
+/// telescope coordinate).  When that equivalent is outside [min_v, max_v] but
+/// another whole-turn equivalent fits inside the limits AND the required travel
+/// |candidate − ref| stays within kMaxPeriodicRetargetTravelDeg, the in-limit
+/// equivalent is returned.  Otherwise 'target' is returned unchanged so the
+/// caller rejects the slew.
+///
+/// Fixes the auto-bootstrap case where the star sequence leaves the HA drive at
+/// +200.79° (≡ −159.21°): slewing to Polaris (HA ≈ +16°) anchors the nearest
+/// equivalent at +376.1°, 16° beyond a ±360° cable-wrap limit, while the
+/// in-limit equivalent +16.1° needs only a 184° move.  Commanding +376.1° would
+/// exceed the limit; retargeting to +16.1° keeps the same sky direction and
+/// stays within the allowed winding range.
+inline double retargetPeriodicAxisWithinLimits(double target, double ref,
+                                               double full_turn,
+                                               double min_v, double max_v) {
+    if (!(full_turn > 0.0)) return target;
+    if (target >= min_v && target <= max_v) return target;
+
+    // Only the two nearest whole-turn equivalents can beat the out-of-limit
+    // candidate; a ±2-turn window also covers limits wider than ±360°.
+    double best = target;
+    bool found = false;
+    for (int k = -2; k <= 2; ++k) {
+        if (k == 0) continue;
+        const double candidate = target + static_cast<double>(k) * full_turn;
+        if (candidate < min_v || candidate > max_v) continue;
+        if (std::abs(candidate - ref) > kMaxPeriodicRetargetTravelDeg) continue;
+        if (!found || std::abs(candidate - ref) < std::abs(best - ref)) {
+            best = candidate;
+            found = true;
+        }
+    }
+    return found ? best : target;
+}
+
 /// Pure soft-limit computation.  Inputs are TELESCOPE (not servo) degrees.
 /// axis1 must be the UNWRAPPED, home-referenced coordinate (HA/altitude):
 /// folding it would hide the approach to a ±270° hard stop.  Only the
@@ -1156,11 +1202,33 @@ public:
                     // soft-limit comparison (the raw target keeps the multi-turn
                     // window; only the check is folded).
                     telescope_axis2 = foldDecLike(telescope_axis2);
-                    // `telescope_axis1` is the unwrapped shortest-path HA target
-                    // anchored to the physical drive position.  If it lies beyond
-                    // the absolute (home-referenced) limit the move is rejected —
-                    // shifting it by a whole turn would silently command a
-                    // multi-revolution move to the other cable-wrap side.
+
+                    // HA-like axis1 (EQUATORIAL, and CASUAL in EQUATORIAL_LIKE
+                    // convention) is periodic.  The shortest-path anchor above
+                    // can land a few degrees beyond the absolute cable-wrap
+                    // limit while the same sky direction is reachable a whole
+                    // turn back, inside the allowed range.  Retarget to that
+                    // in-limit equivalent when the move stays within a quarter
+                    // turn of the current position; otherwise keep the original
+                    // rejection policy so the mount never unwinds almost a full
+                    // turn toward the opposite cable-wrap side.
+                    if (config_.mount_config.mount_type == config::MountType::EQUATORIAL ||
+                        (config_.mount_config.mount_type == config::MountType::CASUAL &&
+                         config_.mount_config.axis_convention == config::AxisConvention::EQUATORIAL_LIKE)) {
+                        const double current_axis1_tel = axis1_position_ / ha_gear_lim;
+                        const double retargeted = retargetPeriodicAxisWithinLimits(
+                            telescope_axis1, current_axis1_tel, 360.0,
+                            config_.safety_config.soft_limit_axis1_min,
+                            config_.safety_config.soft_limit_axis1_max);
+                        if (retargeted != telescope_axis1) {
+                            MOUNT_LOG_INFO("slewToEquatorial: HA target {:.2f}° is outside "
+                                           "the soft limits; using in-limit equivalent {:.2f}°",
+                                           telescope_axis1, retargeted);
+                            telescope_axis1 = retargeted;
+                            axis1_target_ = retargeted * ha_gear_lim - home_offset_axis1_;
+                        }
+                    }
+
                     const bool limit_violation =
                         targetExceedsSoftLimits(telescope_axis1, telescope_axis2);
                     if (limit_violation) {

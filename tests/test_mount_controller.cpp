@@ -2550,6 +2550,55 @@ TEST_F(MountControllerTest, SlewTargetRejectedBeyondUnwrappedHaLimit) {
         << "Slew to the equivalent +260° position should be accepted";
 }
 
+// Regression for the auto-bootstrap sequence Capella→Vega→Altair→Arcturus→
+// Polaris.  Each shortest-path slew anchors to the physical drive, so after
+// Arcturus the HA coordinate is the multi-turn value +200.79° (≡ −159.21°).
+// The next star, Polaris (RA 2.517h), sits at HA ≈ +16°: the nearest anchored
+// equivalent is +376.1° — 16° beyond a ±360° cable-wrap limit — while the
+// in-limit equivalent +16° is only a 184° move away.  The slew must be
+// retargeted to the in-limit equivalent instead of being rejected.
+TEST_F(MountControllerTest, SlewRetargetsHaIntoLimitsAfterAutoBootstrapSequence) {
+    config_.safety_config.soft_limit_axis1_min = -360.0;
+    config_.safety_config.soft_limit_axis1_max = 360.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    // Reproduce the accumulated HA coordinate left by the star sequence.
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 200.79))
+        << "Could not accumulate the HA coordinate to +200.79°";
+    const auto before = controller_->getStatus();
+    ASSERT_NEAR(before.axis1_position, 200.79, 2.0)
+        << "HA coordinate was folded instead of accumulated";
+
+    // Polaris-like target: HA ≡ +16° (RA is derived from the current LST).
+    ASSERT_TRUE(controller_->slewToEquatorial(raForHaDegrees(config_, 16.0), 89.0))
+        << "Slew should be retargeted to the in-limit HA equivalent, not rejected";
+
+    const auto after = controller_->getStatus();
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    const double tel_target = after.axis1_target / gear;
+    EXPECT_GE(tel_target, config_.safety_config.soft_limit_axis1_min);
+    EXPECT_LE(tel_target, config_.safety_config.soft_limit_axis1_max)
+        << "Retargeted HA must stay inside the cable-wrap limits";
+
+    // Retargeting by a whole turn must preserve the sky direction (HA ≡ +16°).
+    double delta = std::fmod(tel_target - 16.0, 360.0);
+    if (delta > 180.0) delta -= 360.0;
+    if (delta < -180.0) delta += 360.0;
+    EXPECT_NEAR(delta, 0.0, 1.0)
+        << "Retarget must map to the same sky direction; target=" << tel_target;
+
+    // Drain the slew so TearDown joins the work thread from IDLE.
+    for (int i = 0; i < 50; ++i) {
+        std::this_thread::sleep_for(100ms);
+        if (controller_->getStatus().state ==
+            MountController::MountStatus::State::IDLE) {
+            break;
+        }
+    }
+}
+
 // ============================================
 // CASUAL MOUNT TESTS
 // ============================================
