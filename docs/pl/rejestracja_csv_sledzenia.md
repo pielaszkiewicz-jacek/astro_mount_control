@@ -1,10 +1,16 @@
 # Rejestracja telemetrii śledzenia do CSV
 
-Funkcja zapisuje telemetrię montażu do plików CSV podczas **śledzenia (tracking)**
-lub **guidowania**. Poza tymi trybami zapis jest wstrzymany.
+Funkcja zapisuje telemetrię montażu do plików CSV podczas **śledzenia (tracking)**,
+**guidowania** oraz **ruchu otwartego (slew / park / meridian flip)**. Poza tymi
+trybami zapis jest wstrzymany.
 
 > Mechanizm jest **domyślnie wyłączony** (`tracking_log_enabled = false`).
 > Wątek zapisujący nie jest uruchamiany, dopóki opcja nie zostanie włączona.
+>
+> W aktywnej konfiguracji sprzętowej
+> [`config/mount/canopen_stm42m.json`](../../config/mount/canopen_stm42m.json)
+> jest włączony (`tracking_log_enabled = true`, katalog `logs/tracking`,
+> interwał 200 ms), aby rejestrować także przebieg slewów.
 
 ## Włączenie
 
@@ -44,7 +50,8 @@ Odpowiednik w pliku konfiguracyjnym (sekcja `mount`):
 | `timestamp` | Data i czas UTC w formacie ISO-8601 |
 | `tracking` | `1` gdy aktywne śledzenie, inaczej `0` |
 | `guiding` | `1` gdy aktywne guidowanie, inaczej `0` |
-| `object` | Nazwa/identyfikator obiektu |
+| `slewing` | `1` gdy trwa slew / park / meridian flip, inaczej `0` |
+| `object` | Nazwa/identyfikator obiektu (`slew` dla ruchu otwartego) |
 | `mount_ra_hours` | Bieżące RA montażu [h] (po korektach) |
 | `mount_dec_deg` | Bieżące Dec montażu [°] |
 | `telescope_axis1_deg`, `telescope_axis2_deg` | Pozycje osi teleskopu [°] |

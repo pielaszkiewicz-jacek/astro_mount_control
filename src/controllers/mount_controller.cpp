@@ -568,6 +568,11 @@ public:
         const MountStatus st = getStatus();
         sample.tracking = st.tracking_active;
         sample.guiding = st.guider_active;
+        // Include open-loop motion (slew / park / meridian flip) so the CSV
+        // contains the actual axis motion when diagnosing slew speed.
+        sample.slewing = (st.state == MountStatus::State::SLEWING ||
+                          st.state == MountStatus::State::MERIDIAN_FLIP ||
+                          st.state == MountStatus::State::PARKING);
         sample.mount_ra_hours = st.current_ra;
         sample.mount_dec_deg = st.current_dec;
         sample.telescope_axis1_deg = st.telescope_axis1_position;

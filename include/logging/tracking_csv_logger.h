@@ -21,6 +21,9 @@ namespace logging {
 struct TrackingCsvSample {
     bool tracking{false};
     bool guiding{false};
+    /// True while the mount is executing a slew / park / meridian flip.  Lets
+    /// the logger capture the actual axis motion outside tracking sessions.
+    bool slewing{false};
 
     double mount_ra_hours{0.0};
     double mount_dec_deg{0.0};

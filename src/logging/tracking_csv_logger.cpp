@@ -15,7 +15,7 @@ namespace logging {
 
 namespace {
 constexpr const char* kCsvHeader =
-    "timestamp,tracking,guiding,object,"
+    "timestamp,tracking,guiding,slewing,object,"
     "mount_ra_hours,mount_dec_deg,"
     "telescope_axis1_deg,telescope_axis2_deg,"
     "servo_axis1_deg,servo_axis2_deg,"
@@ -132,8 +132,10 @@ void TrackingCsvLogger::loop() {
 }
 
 void TrackingCsvLogger::processSample(const TrackingCsvSample& sample) {
-    // Log only during tracking or guiding.
-    if (!sample.tracking && !sample.guiding) {
+    // Log during tracking, guiding, or an active slew/park/flip.  Without the
+    // slewing case a position log captured nothing while the mount was moving
+    // to a target, so slew speed/position could not be diagnosed from CSV.
+    if (!sample.tracking && !sample.guiding && !sample.slewing) {
         std::lock_guard<std::mutex> lock(mutex_);
         closeFileLocked();
         return;
@@ -144,13 +146,18 @@ void TrackingCsvLogger::processSample(const TrackingCsvSample& sample) {
     std::string key = sample.object_key;
     std::string name = sample.object_name;
     if (key.empty()) {
-        std::ostringstream oss;
-        oss << (sample.tracking ? "tracking" : "guiding");
-        oss << "_ra" << std::fixed << std::setprecision(5) << sample.target_ra_hours
-            << "_dec" << std::fixed << std::setprecision(4) << sample.target_dec_deg;
-        key = oss.str();
-        if (name.empty()) {
-            name = key;
+        if (sample.slewing && !sample.tracking && !sample.guiding) {
+            key = "slew";
+            if (name.empty()) name = "slew";
+        } else {
+            std::ostringstream oss;
+            oss << (sample.tracking ? "tracking" : "guiding");
+            oss << "_ra" << std::fixed << std::setprecision(5) << sample.target_ra_hours
+                << "_dec" << std::fixed << std::setprecision(4) << sample.target_dec_deg;
+            key = oss.str();
+            if (name.empty()) {
+                name = key;
+            }
         }
     }
 
@@ -165,6 +172,7 @@ void TrackingCsvLogger::processSample(const TrackingCsvSample& sample) {
     file_ << timestamp << ','
           << (sample.tracking ? 1 : 0) << ','
           << (sample.guiding ? 1 : 0) << ','
+          << (sample.slewing ? 1 : 0) << ','
           << name << ','
           << std::fixed
           << std::setprecision(6) << sample.mount_ra_hours << ','
