@@ -605,6 +605,13 @@ public:
     
     bool initialize(const ControllerConfig& config) {
         config_ = config;
+        // Build/runtime marker: lets an operator confirm from the log that the
+        // binary actually running contains the periodic HA soft-limit retarget
+        // (a stale process/installed copy otherwise silently keeps rejecting
+        // Polaris-style targets after a long auto-bootstrap tracking session).
+        MOUNT_LOG_INFO("MountController: periodic HA soft-limit retarget active "
+                       "(max whole-turn retarget travel {:.0f}°)",
+                       kMaxPeriodicRetargetTravelDeg);
         validateTrackingConfig();
         applyTimeScalesConfig();
         startSupervisor();
