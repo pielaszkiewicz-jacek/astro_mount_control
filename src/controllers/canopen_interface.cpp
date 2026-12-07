@@ -783,11 +783,19 @@ bool CanOpenInterface::setPositionTargetPdo(uint8_t axis_id, int32_t position,
         const bool d_ok = writeSDO4(node, kOdProfileDecel, 0x00, accel);
         if (!(v_ok && a_ok && d_ok)) {
             CANOPEN_LOG_WARN("setPositionTargetPdo: profile SDO update failed on node {} "
-                             "(velocity={} accel={}); target still delivered via PDO",
+                             "(velocity={} accel={}); target still delivered via PDO, "
+                             "profile will be retried on the next command",
                              node, velocity, accel);
         }
-        last_profile_velocity_[node].store(velocity);
-        last_profile_accel_[node].store(accel);
+        // Commit each cache entry only when its write actually succeeded.
+        // Storing the requested value on failure made every later command skip
+        // the rewrite, so the drive silently kept its previous profile (e.g. the
+        // tiny tracking velocity written by the tracking loop).  That produced
+        // the "every slew after a tracking session is much slower" symptom:
+        // the cached value matched the request even though the drive had never
+        // received it, so the slow profile was never corrected.
+        if (v_ok) last_profile_velocity_[node].store(velocity);
+        if (a_ok && d_ok) last_profile_accel_[node].store(accel);
     }
 
     // RPDO2 payload = controlword (6040h) + target position (607Ah). Two frames:
@@ -824,9 +832,12 @@ bool CanOpenInterface::setVelocityTargetPdo(uint8_t axis_id, int32_t velocity,
         const bool d_ok = writeSDO4(node, kOdProfileDecel, 0x00, accel);
         if (!(a_ok && d_ok)) {
             CANOPEN_LOG_WARN("setVelocityTargetPdo: profile SDO update failed on node {} "
-                             "(accel={}); target still delivered via PDO", node, accel);
+                             "(accel={}); target still delivered via PDO, "
+                             "profile will be retried on the next command", node, accel);
         }
-        last_profile_accel_[node].store(accel);
+        // Only commit on success so a failed SDO is retried (see
+        // setPositionTargetPdo).
+        if (a_ok && d_ok) last_profile_accel_[node].store(accel);
     }
 
     // RPDO2 payload = controlword (6040h) + target velocity (60FFh).
