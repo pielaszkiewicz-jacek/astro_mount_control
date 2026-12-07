@@ -360,12 +360,16 @@ constexpr double kMaxPeriodicRetargetTravelDeg = 270.0;
 
 /// Retarget a periodic (HA-like) axis into its absolute soft limits.
 ///
-/// 'target' is the shortest-path equivalent anchored to 'ref' (the current
-/// telescope coordinate).  When that equivalent is outside [min_v, max_v] but
-/// another whole-turn equivalent fits inside the limits AND the required travel
-/// |candidate − ref| stays within kMaxPeriodicRetargetTravelDeg, the in-limit
-/// equivalent is returned.  Otherwise 'target' is returned unchanged so the
-/// caller rejects the slew.
+/// 'target' is the shortest-path equivalent anchored to the current drive
+/// position; 'anchored_delta' is (target − current) in the same units.  When
+/// 'target' lies outside [min_v, max_v] but another whole-turn equivalent fits
+/// inside the limits AND the travel to it (|anchored_delta + k·full_turn|)
+/// stays within kMaxPeriodicRetargetTravelDeg, the in-limit equivalent is
+/// returned.  Otherwise 'target' is returned unchanged so the caller rejects
+/// the slew.
+///
+/// Using the anchor delta instead of re-reading the drive position makes the
+/// decision independent of a possibly stale axis1_position_ snapshot.
 ///
 /// Fixes the auto-bootstrap case where the star sequence leaves the HA drive at
 /// +200.79° (≡ −159.21°): slewing to Polaris (HA ≈ +16°) anchors the nearest
@@ -373,7 +377,8 @@ constexpr double kMaxPeriodicRetargetTravelDeg = 270.0;
 /// in-limit equivalent +16.1° needs only a 184° move.  Commanding +376.1° would
 /// exceed the limit; retargeting to +16.1° keeps the same sky direction and
 /// stays within the allowed winding range.
-inline double retargetPeriodicAxisWithinLimits(double target, double ref,
+inline double retargetPeriodicAxisWithinLimits(double target,
+                                               double anchored_delta,
                                                double full_turn,
                                                double min_v, double max_v) {
     if (!(full_turn > 0.0)) return target;
@@ -382,14 +387,17 @@ inline double retargetPeriodicAxisWithinLimits(double target, double ref,
     // Only the two nearest whole-turn equivalents can beat the out-of-limit
     // candidate; a ±2-turn window also covers limits wider than ±360°.
     double best = target;
+    double best_travel = std::numeric_limits<double>::infinity();
     bool found = false;
     for (int k = -2; k <= 2; ++k) {
         if (k == 0) continue;
         const double candidate = target + static_cast<double>(k) * full_turn;
         if (candidate < min_v || candidate > max_v) continue;
-        if (std::abs(candidate - ref) > kMaxPeriodicRetargetTravelDeg) continue;
-        if (!found || std::abs(candidate - ref) < std::abs(best - ref)) {
+        const double travel = std::abs(anchored_delta + static_cast<double>(k) * full_turn);
+        if (travel > kMaxPeriodicRetargetTravelDeg) continue;
+        if (!found || travel < best_travel) {
             best = candidate;
+            best_travel = travel;
             found = true;
         }
     }
@@ -1068,6 +1076,13 @@ public:
                     state_ = MountStatus::State::IDLE;
                 }
                 
+                // Anchor delta of the HA target relative to the current drive
+                // position (telescope degrees).  The periodic soft-limit retarget
+                // below uses this instead of re-reading axis1_position_ so a
+                // stale position snapshot cannot suppress the whole-turn shift.
+                double axis1_anchor_delta_tel = 0.0;
+                bool axis1_anchor_delta_valid = false;
+
                 // Convert RA/Dec to mount coordinates
                 // For equatorial mounts, axis1 tracks Hour Angle (HA = LST - RA)
                 // For CASUAL mounts, RA/Dec is converted to mount-frame alt/az via orientation quaternion
@@ -1104,6 +1119,8 @@ public:
                     while (ha_delta > 12.0) ha_delta -= 24.0;
                     while (ha_delta < -12.0) ha_delta += 24.0;
                     ha_hours = current_ha_hours + ha_delta;
+                    axis1_anchor_delta_tel = ha_delta * 15.0;
+                    axis1_anchor_delta_valid = true;
                     
                     // Use TPOINT model to correct the mount position for systematic errors.
                     // computeTPointMountTarget() inverts the fitted model with a
@@ -1123,6 +1140,8 @@ public:
                         while (tpoint_delta > 12.0) tpoint_delta -= 24.0;
                         while (tpoint_delta < -12.0) tpoint_delta += 24.0;
                         mount_ha = current_ha_hours + tpoint_delta;
+                        axis1_anchor_delta_tel = tpoint_delta * 15.0;
+                        axis1_anchor_delta_valid = true;
                         axis1_target_ = mount_ha * 15.0 * ha_gear - home_offset_axis1_;  // Convert hours→degrees→servo degrees, adjust for Home offset
                         // TPOINT returns a folded astronomical Dec; resolve it to the
                         // pier-side equivalent nearest the current physical Dec axis
@@ -1220,15 +1239,22 @@ public:
                     if (config_.mount_config.mount_type == config::MountType::EQUATORIAL ||
                         (config_.mount_config.mount_type == config::MountType::CASUAL &&
                          config_.mount_config.axis_convention == config::AxisConvention::EQUATORIAL_LIKE)) {
-                        const double current_axis1_tel = axis1_position_ / ha_gear_lim;
+                        // Prefer the anchored shortest-path delta (computed
+                        // directly from the HA selection); fall back to the
+                        // drive position only for branches that did not record
+                        // an explicit anchor delta.
+                        const double anchor_delta_tel = axis1_anchor_delta_valid
+                            ? axis1_anchor_delta_tel
+                            : (telescope_axis1 - axis1_position_ / ha_gear_lim);
                         const double retargeted = retargetPeriodicAxisWithinLimits(
-                            telescope_axis1, current_axis1_tel, 360.0,
+                            telescope_axis1, anchor_delta_tel, 360.0,
                             config_.safety_config.soft_limit_axis1_min,
                             config_.safety_config.soft_limit_axis1_max);
                         if (retargeted != telescope_axis1) {
                             MOUNT_LOG_INFO("slewToEquatorial: HA target {:.2f}° is outside "
-                                           "the soft limits; using in-limit equivalent {:.2f}°",
-                                           telescope_axis1, retargeted);
+                                           "the soft limits; using in-limit equivalent {:.2f}° "
+                                           "(anchored delta {:.2f}°)",
+                                           telescope_axis1, retargeted, anchor_delta_tel);
                             telescope_axis1 = retargeted;
                             axis1_target_ = retargeted * ha_gear_lim - home_offset_axis1_;
                         }
