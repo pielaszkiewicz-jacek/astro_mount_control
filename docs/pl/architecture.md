@@ -308,7 +308,7 @@ Kopuła, derotator, focuser, kamera, ST4, PEC, pulley, kalibracja PID i powiadom
 - Odbiór pozycji montażu: kontroler montażu przekazuje `setMountPosition()` bezpośrednio w procesie do automatycznej derotacji pola
 
 #### 9.3 Usługa pogody ([`weather/`](weather/), samodzielna)
-- `GetWeatherStatus`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
+- `GetWeatherStatus`, `GetGpsPosition`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
 - Lokalne czujniki (deszcz, wiatr, chmury, GPS) i źródła API (OpenWeatherMap, Weather.gov, IMGW)
 - Poziomy alertów (CLEAR/CAUTION/WARNING/DANGER), `safe_to_observe`, auto-park przy zagrożeniu
 

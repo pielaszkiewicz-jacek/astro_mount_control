@@ -328,6 +328,7 @@ const App = (() => {
       { id: 'focuser-component-mount',  render: FocuserComponent.render },
       { id: 'dome-component-mount',     render: DomeComponent.render },
       { id: 'weather-component-mount',  render: WeatherComponent.render },
+      { id: 'gps-component-mount',      render: GPSComponent.render },
       { id: 'pulley-component-mount',   render: PulleyComponent.render },
       { id: 'pidcal-component-mount',   render: PidCalibrationComponent.render },
       { id: 'lx200-component-mount',    render: Lx200Component.render },
@@ -472,6 +473,10 @@ const App = (() => {
         }
         if (tabName === 'weather') {
           WeatherComponent.refresh();
+          GPSComponent.start();
+        } else {
+          // Stop GPS polling as soon as the Weather tab is left.
+          GPSComponent.stop();
         }
         if (tabName === 'pulley') {
           PulleyComponent.refreshStatus();

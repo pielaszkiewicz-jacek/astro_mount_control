@@ -34,6 +34,10 @@ public:
                                   const google::protobuf::Empty* request,
                                   astro_mount::WeatherStatus* response) override;
 
+    grpc::Status GetGpsPosition(grpc::ServerContext* context,
+                                const google::protobuf::Empty* request,
+                                astro_mount::GpsPosition* response) override;
+
     grpc::Status GetWeatherHistory(grpc::ServerContext* context,
                                    const astro_mount::WeatherHistoryRequest* request,
                                    astro_mount::WeatherHistoryResponse* response) override;

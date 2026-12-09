@@ -66,6 +66,15 @@ public:
     bool getWeatherStatus(astro_mount::WeatherStatus* status);
 
     /**
+     * @brief Get the latest GPS fix from the weather service
+     * @param position Output parameter for the GPS solution. When no receiver
+     *                 is attached, `fix_valid` is false.
+     * @return True if the RPC succeeded (note: a successful RPC may still
+     *         carry an invalid fix — check `position->fix_valid()`).
+     */
+    bool getGpsPosition(astro_mount::GpsPosition* position);
+
+    /**
      * @brief Check if the weather service is currently connected
      */
     bool isConnected() const { return connected_; }

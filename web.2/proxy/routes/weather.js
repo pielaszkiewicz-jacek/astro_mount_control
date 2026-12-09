@@ -20,6 +20,29 @@ const { weatherGrpcCall, getWeatherGrpcClient } = require('../grpc/client');
 const { errorResponse } = require('../grpc/converters');
 
 /**
+ * GET /api/weather/gps
+ * Returns the latest GPS fix from the weather service.
+ * `fix_valid=false` means no receiver is attached or the receiver has no fix
+ * (coordinates are then zero and must not be applied to the mount).
+ */
+router.get('/gps', async (req, res) => {
+  try {
+    const gps = await weatherGrpcCall('GetGpsPosition', {});
+    res.json({
+      latitude: gps.latitude || 0,
+      longitude: gps.longitude || 0,
+      altitude_m: gps.altitude_m || 0,
+      timestamp: gps.timestamp ? (Number(gps.timestamp.seconds) || 0) : 0,
+      satellites_visible: gps.satellites_visible || 0,
+      hdop: gps.hdop || 0,
+      fix_valid: !!gps.fix_valid,
+    });
+  } catch (err) {
+    errorResponse(res, 503, 'Weather service unavailable', err.message);
+  }
+});
+
+/**
  * GET /api/weather/status
  * Returns current weather conditions.
  */

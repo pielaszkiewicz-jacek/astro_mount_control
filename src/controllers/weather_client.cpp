@@ -85,6 +85,26 @@ bool WeatherClient::getWeatherStatus(astro_mount::WeatherStatus* status) {
     return false;
 }
 
+bool WeatherClient::getGpsPosition(astro_mount::GpsPosition* position) {
+    if (!stub_ || !position) return false;
+
+    grpc::ClientContext context;
+    google::protobuf::Empty request;
+
+    std::chrono::system_clock::time_point deadline =
+        std::chrono::system_clock::now() + std::chrono::seconds(5);
+    context.set_deadline(deadline);
+
+    auto rpc_status = stub_->GetGpsPosition(&context, request, position);
+    if (rpc_status.ok()) {
+        connected_ = true;
+        return true;
+    }
+
+    connected_ = false;
+    return false;
+}
+
 void WeatherClient::sendNotification(notifications::Severity severity,
                                      const std::string& title,
                                      const std::string& message) {

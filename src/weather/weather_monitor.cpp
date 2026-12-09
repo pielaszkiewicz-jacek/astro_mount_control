@@ -4,6 +4,7 @@
 #include "weather/sensors/cloud_sensor.h"
 #include "weather/sensors/gps_receiver.h"
 #include "weather/sources/weather_api_source.h"
+#include <google/protobuf/util/time_util.h>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -155,6 +156,12 @@ astro_mount::GpsPosition WeatherMonitor::getGpsPosition() const {
         pos.set_satellites_visible(gps_data.satellites_visible);
         pos.set_hdop(gps_data.hdop);
         pos.set_fix_valid(gps_data.fix_valid);
+        if (gps_data.fix_valid) {
+            auto ts = google::protobuf::util::TimeUtil::SecondsToTimestamp(
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    gps_data.timestamp.time_since_epoch()).count());
+            *pos.mutable_timestamp() = ts;
+        }
     }
     return pos;
 }

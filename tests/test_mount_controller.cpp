@@ -9,6 +9,7 @@
 #include <vector>
 #include <algorithm>
 #include <sstream>
+#include <limits>
 
 namespace astro_mount {
 namespace controllers {
@@ -1610,6 +1611,29 @@ TEST_F(MountControllerTest, UpdateConfiguration) {
     EXPECT_TRUE(controller_->updateConfiguration(config_));
     auto retrieved = controller_->getConfiguration();
     EXPECT_DOUBLE_EQ(retrieved.mount_config.latitude, 50.0);
+}
+
+TEST_F(MountControllerTest, SetSiteLocationUpdatesConfiguration) {
+    controller_->initialize(config_);
+    EXPECT_TRUE(controller_->setSiteLocation(48.1173, 11.5167, 520.0));
+
+    auto retrieved = controller_->getConfiguration();
+    EXPECT_DOUBLE_EQ(retrieved.mount_config.latitude, 48.1173);
+    EXPECT_DOUBLE_EQ(retrieved.mount_config.longitude, 11.5167);
+    EXPECT_DOUBLE_EQ(retrieved.mount_config.altitude, 520.0);
+}
+
+TEST_F(MountControllerTest, SetSiteLocationRejectsInvalidCoordinates) {
+    controller_->initialize(config_);
+    const double original_lat = controller_->getConfiguration().mount_config.latitude;
+
+    EXPECT_FALSE(controller_->setSiteLocation(95.0, 0.0, 100.0));
+    EXPECT_FALSE(controller_->setSiteLocation(0.0, 200.0, 100.0));
+    EXPECT_FALSE(controller_->setSiteLocation(std::numeric_limits<double>::quiet_NaN(),
+                                              0.0, 100.0));
+
+    // Rejected updates must leave the configured site untouched.
+    EXPECT_DOUBLE_EQ(controller_->getConfiguration().mount_config.latitude, original_lat);
 }
 
 // ============================================

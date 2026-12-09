@@ -17,6 +17,10 @@ service WeatherService {
     /** Get current weather conditions and status */
     rpc GetWeatherStatus(google.protobuf.Empty) returns (WeatherStatus);
 
+    /** Get the latest GPS fix (site latitude/longitude/altitude).
+     *  When no receiver is attached, fix_valid is false and coordinates are 0. */
+    rpc GetGpsPosition(google.protobuf.Empty) returns (GpsPosition);
+
     /** Get historical weather data */
     rpc GetWeatherHistory(WeatherHistoryRequest) returns (WeatherHistoryResponse);
 

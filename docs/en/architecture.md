@@ -308,7 +308,7 @@ Dome, derotator, focuser, camera, ST4 guider, PEC, pulley, PID calibration and n
 - Receives mount position updates: the mount controller feeds `setMountPosition()` directly in-process for automatic field derotation
 
 #### 9.3 Weather Service ([`weather/`](weather/), stand-alone)
-- `GetWeatherStatus`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
+- `GetWeatherStatus`, `GetGpsPosition`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
 - Local sensors (rain, wind, cloud, GPS) and API sources (OpenWeatherMap, Weather.gov, IMGW)
 - Alert levels (CLEAR/CAUTION/WARNING/DANGER), `safe_to_observe`, auto-park on danger
 

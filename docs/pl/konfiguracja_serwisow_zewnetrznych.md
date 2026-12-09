@@ -104,7 +104,15 @@ Integrację konfiguruje się w pliku JSON kontrolera montażu pod kluczem `exter
     "wind": { "enabled": false, "gpio_pin": -1, "calibration_factor": 1.0 },
     "cloud": { "enabled": false, "device": "/dev/i2c-1", "address": 90 }
   },
-  "gps": { "enabled": false },
+  "gps": {
+    "enabled": false,
+    "driver": "simulated",
+    "device": "/dev/ttyUSB0",
+    "baud_rate": 9600,
+    "latitude": 52.0,
+    "longitude": 21.0,
+    "altitude_m": 100.0
+  },
   "api_source": {
     "provider": "",
     "api_key": "",
@@ -141,6 +149,29 @@ Integrację konfiguruje się w pliku JSON kontrolera montażu pod kluczem `exter
 | **Deszcz** | `gpio_pin` | Pin GPIO dla czujnika deszczu (np. 17 dla BCM) |
 | **Wiatr** | `gpio_pin`, `calibration_factor` | Pin GPIO + współczynnik kalibracji |
 | **Chmury** | `device`, `address` | Urządzenie I²C (np. `/dev/i2c-1`) i adres czujnika (np. 0x5A) |
+
+### 2.3.1 Odbiornik GPS (opcjonalny)
+
+Sekcja `gps` włącza odbiornik NMEA 0183 (UART/USB) albo symulator. Pozycję
+geograficzną można pobrać przez RPC `WeatherService.GetGpsPosition` (a przez
+web proxy — `GET /api/weather/gps`); gdy odbiornik nie jest podłączony,
+zwracany jest `fix_valid = false` z zerowymi współrzędnymi.
+
+Gdy sterownik montażu jest uruchomiony z włączoną integracją pogodową
+(`weather_enabled`), poprawny fix GPS jest automatycznie stosowany jako
+pozycja obserwatorium: szerokość, długość i wysokość montażu są aktualizowane
+na bieżąco (wraz z konfiguracją zapisywaną na dysk). W web UI zakładka
+**Weather** zawiera dedykowaną kartę **GPS Receiver** z bieżącym fixem.
+
+| Pole | Typ | Domyślnie | Opis |
+|------|------|-----------|-------------|
+| `enabled` | bool | `false` | Włącza odbiornik GPS |
+| `driver` | string | `simulated` | `nmea` (NMEA 0183 po porcie szeregowym) lub `simulated` |
+| `device` | string | `/dev/ttyUSB0` | Urządzenie szeregowe (tylko `nmea`) |
+| `baud_rate` | int | `9600` | Prędkość transmisji (tylko `nmea`) |
+| `latitude` | double | `52.0` | Szerokość geograficzna dla symulatora |
+| `longitude` | double | `21.0` | Długość geograficzna dla symulatora |
+| `altitude_m` | double | `100.0` | Wysokość n.p.m. dla symulatora [m] |
 
 ### 2.4 Źródła API
 

@@ -7592,7 +7592,43 @@ public:
             astro_calc_->setEnvironmentalParams(temperature, pressure, humidity);
         }
     }
-    
+
+    bool setSiteLocation(double latitude, double longitude, double altitude) {
+        if (!std::isfinite(latitude) || !std::isfinite(longitude) || !std::isfinite(altitude) ||
+            latitude < -90.0 || latitude > 90.0 ||
+            longitude < -180.0 || longitude > 180.0 ||
+            altitude < -1000.0 || altitude > 100000.0) {
+            MOUNT_LOG_ERROR("setSiteLocation: invalid coordinates lat={} lon={} alt={}",
+                            latitude, longitude, altitude);
+            return false;
+        }
+
+        {
+            std::lock_guard<std::shared_mutex> lock(*state_mutex_);
+            config_.mount_config.latitude = latitude;
+            config_.mount_config.longitude = longitude;
+            config_.mount_config.altitude = altitude;
+
+            // Persist the receiver-derived location so it survives a restart.
+            if (!config_file_path_.empty()) {
+                saveConfigToFile();
+            }
+        }
+
+        // Coordinate conversions and refraction must use the new site.
+        if (astro_calc_) {
+            astro_calc_->setObserverLocation(latitude, longitude, altitude);
+        }
+        // The ephemeris tracker caches observer coordinates at construction.
+        if (ephemeris_manager_) {
+            ephemeris_manager_->setObserverLocation(latitude, longitude, altitude);
+        }
+
+        MOUNT_LOG_INFO("Site location updated from GPS: lat={:.6f}°, lon={:.6f}°, alt={:.1f} m",
+                       latitude, longitude, altitude);
+        return true;
+    }
+
     ControllerConfig getConfiguration() const {
         return config_;
     }
@@ -11702,6 +11738,10 @@ bool MountController::loadState(const std::string& filename) {
 
 void MountController::setEnvironmentalParams(double temperature, double pressure, double humidity) {
     pimpl->setEnvironmentalParams(temperature, pressure, humidity);
+}
+
+bool MountController::setSiteLocation(double latitude, double longitude, double altitude) {
+    return pimpl->setSiteLocation(latitude, longitude, altitude);
 }
 
 void MountController::setStatusCallback(std::function<void(const MountStatus&)> callback) {

@@ -620,6 +620,22 @@ public:
     void setEnvironmentalParams(double temperature, double pressure, double humidity);
 
     /**
+     * @brief Update the observing-site location at runtime.
+     *
+     * Used by the GPS integration to keep the mount's latitude/longitude/
+     * altitude in sync with the receiver whenever a valid fix is available.
+     * The new location is propagated to AstronomicalCalculations (coordinate
+     * conversions/refraction), the ephemeris tracker, and persisted to the
+     * active config file.
+     *
+     * @param latitude  Geodetic latitude [degrees, -90..90]
+     * @param longitude Longitude [degrees, -180..180]
+     * @param altitude  Altitude above sea level [m]
+     * @return True if the coordinates were valid and applied
+     */
+    bool setSiteLocation(double latitude, double longitude, double altitude);
+
+    /**
      * @brief Set callback for status updates
      * @param callback Callback function
      */

@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <atomic>
 #include <cmath>
+#include <algorithm>
 
 #include "config/configuration.h"
 #include "config/mount_config.h"
@@ -658,6 +659,9 @@ int main(int argc, char* argv[]) {
         auto last_dome_update = std::chrono::steady_clock::now();
         auto last_derotator_update = std::chrono::steady_clock::now();
         auto last_power_update = std::chrono::steady_clock::now();
+        // Poll the GPS fix shortly after startup so the mount site converges to
+        // the receiver position as soon as a valid fix is available.
+        auto last_gps_update = std::chrono::steady_clock::now() - std::chrono::hours(1);
 
         // Local astronomical-calculations instance for the dome/derotator feeds.
         // setObserverLocation() is required before equatorialToHorizontal() can
@@ -699,6 +703,53 @@ int main(int argc, char* argv[]) {
                 error_logged = false;
             }
             
+            // ── GPS-driven site location ────────────────────────────────────
+            // When a GPS receiver is attached to the weather service, keep the
+            // mount's latitude/longitude/altitude in sync with the live fix.
+            // Invalid fixes (no receiver / no satellites) are ignored, so the
+            // configured site coordinates remain the fallback.
+            if (weather_client && ext_config.weather_enabled) {
+                auto gps_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - last_gps_update).count();
+                if (gps_elapsed_ms >= std::max(1000, ext_config.weather_poll_interval_ms)) {
+                    astro_mount::GpsPosition gps;
+                    if (weather_client->getGpsPosition(&gps) && gps.fix_valid()) {
+                        const double lat = gps.latitude();
+                        const double lon = gps.longitude();
+                        const double alt = gps.altitude_m();
+                        const bool valid_fix =
+                            std::isfinite(lat) && std::isfinite(lon) && std::isfinite(alt) &&
+                            lat >= -90.0 && lat <= 90.0 &&
+                            lon >= -180.0 && lon <= 180.0;
+                        if (valid_fix) {
+                            // 1e-4° ≈ 11 m and 5 m of altitude are far below
+                            // the pointing error, but above typical GPS jitter,
+                            // so the config file is not rewritten every fix.
+                            const bool changed =
+                                std::abs(lat - mount_cfg.latitude) > 1e-4 ||
+                                std::abs(lon - mount_cfg.longitude) > 1e-4 ||
+                                std::abs(alt - mount_cfg.altitude) > 5.0;
+                            if (changed &&
+                                mount_controller->setSiteLocation(lat, lon, alt)) {
+                                // Keep the local copy used by the dome/derotator
+                                // feeds and the local astronomical calculations
+                                // consistent with the controller config.
+                                mount_cfg.latitude = lat;
+                                mount_cfg.longitude = lon;
+                                mount_cfg.altitude = alt;
+                                astro_calc.setObserverLocation(lat, lon, alt);
+                                logger->info(
+                                    "GPS site update: lat={:.6f}°, lon={:.6f}°, alt={:.1f} m "
+                                    "(sats={}, hdop={:.2f})",
+                                    lat, lon, alt,
+                                    gps.satellites_visible(), gps.hdop());
+                            }
+                        }
+                    }
+                    last_gps_update = now;
+                }
+            }
+
             // ── In-process subsystem updates (config-gated) ─────────────────
             
             // Dome: feed the TRUE telescope azimuth (no gRPC round-trip).

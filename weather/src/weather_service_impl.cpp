@@ -5,6 +5,7 @@
 #include "weather/sources/openweathermap_source.h"
 #include "weather/sources/weathergov_source.h"
 #include "weather/sources/imgw_source.h"
+#include "weather/sensors/gps_receiver.h"
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -79,6 +80,36 @@ bool WeatherServiceImpl::configureFromJson(const std::string& config_path) {
         if (r.contains("notify_on_alert")) rules.notify_on_alert = r["notify_on_alert"].get<bool>();
         if (r.contains("close_dome_on_danger")) rules.close_dome_on_danger = r["close_dome_on_danger"].get<bool>();
         monitor->setRules(rules);
+    }
+
+    // GPS receiver driver selection. Supported drivers:
+    //   - "nmea"      — NMEA 0183 serial GPS (UART/USB)
+    //   - "simulated" / unspecified — fixed test position
+    // Previously this block lived only in the (unused) weather factory, so the
+    // GPS section of weather_config.json was silently ignored by the running
+    // service. Wiring it here makes the configured receiver reachable through
+    // GetGpsPosition().
+    if (config.contains("gps") && config["gps"].value("enabled", false)) {
+        std::string driver = config["gps"].value("driver", "simulated");
+        std::string device = config["gps"].value("device", "/dev/ttyUSB0");
+        int baud = config["gps"].value("baud_rate", 9600);
+
+        std::unique_ptr<astro_mount::weather::GpsReceiver> gps;
+        if (driver == "nmea") {
+            gps = std::make_unique<astro_mount::weather::NmeaGpsReceiver>(device, baud);
+        } else {
+            double lat = config["gps"].value("latitude", 52.0);
+            double lon = config["gps"].value("longitude", 21.0);
+            double alt = config["gps"].value("altitude_m", 100.0);
+            gps = std::make_unique<astro_mount::weather::SimulatedGpsReceiver>(lat, lon, alt);
+        }
+        if (gps->initialize()) {
+            monitor->setGpsReceiver(std::move(gps));
+        } else {
+            std::cerr << "[WeatherServiceImpl] GPS driver '" << driver
+                      << "' failed to initialise on '" << device
+                      << "' — no GPS receiver attached\n";
+        }
     }
 
     if (config.contains("api_source")) {
@@ -174,6 +205,21 @@ grpc::Status WeatherServiceImpl::GetWeatherStatus(
     std::lock_guard<std::mutex> lock(monitor_mutex_);
     if (monitor_) monitor_->forceRead();
     populateWeatherStatus(response);
+    return grpc::Status::OK;
+}
+
+grpc::Status WeatherServiceImpl::GetGpsPosition(
+    grpc::ServerContext* context,
+    const google::protobuf::Empty* request,
+    astro_mount::GpsPosition* response) {
+    std::lock_guard<std::mutex> lock(monitor_mutex_);
+    if (!initialized_ || !monitor_) {
+        // No receiver attached is not an error: report an invalid fix so the
+        // caller can fall back to the configured site coordinates.
+        response->set_fix_valid(false);
+        return grpc::Status::OK;
+    }
+    *response = monitor_->getGpsPosition();
     return grpc::Status::OK;
 }
 

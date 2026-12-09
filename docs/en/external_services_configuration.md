@@ -90,7 +90,15 @@ Integration is configured in the mount controller's JSON config file under the `
     "wind": { "enabled": false, "gpio_pin": -1, "calibration_factor": 1.0 },
     "cloud": { "enabled": false, "device": "/dev/i2c-1", "address": 90 }
   },
-  "gps": { "enabled": false },
+  "gps": {
+    "enabled": false,
+    "driver": "simulated",
+    "device": "/dev/ttyUSB0",
+    "baud_rate": 9600,
+    "latitude": 52.0,
+    "longitude": 21.0,
+    "altitude_m": 100.0
+  },
   "api_source": {
     "provider": "",
     "api_key": "",
@@ -127,6 +135,29 @@ Integration is configured in the mount controller's JSON config file under the `
 | **Rain** | `gpio_pin` | GPIO pin for rain sensor (e.g. 17 for BCM) |
 | **Wind** | `gpio_pin`, `calibration_factor` | GPIO pin + calibration multiplier |
 | **Cloud** | `device`, `address` | I²C device (e.g. `/dev/i2c-1`) and sensor address (e.g. 0x5A) |
+
+### 2.3.1 GPS Receiver (optional)
+
+The `gps` section enables an NMEA 0183 receiver (UART/USB) or a simulated
+receiver. The fix is available through the `WeatherService.GetGpsPosition`
+RPC (and `GET /api/weather/gps` on the web proxy); when no receiver is attached
+it returns `fix_valid = false` with zero coordinates.
+
+When the mount controller runs with weather integration enabled
+(`weather_enabled`), a valid GPS fix is applied automatically as the observing
+site: the mount's latitude, longitude and altitude are kept up to date (and
+persisted to the active config file). The **Weather** tab in the web UI shows a
+dedicated **GPS Receiver** card with the live fix.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Enable the GPS receiver |
+| `driver` | string | `simulated` | `nmea` (NMEA 0183 over serial) or `simulated` |
+| `device` | string | `/dev/ttyUSB0` | Serial device (NMEA only) |
+| `baud_rate` | int | `9600` | Serial baud rate (NMEA only) |
+| `latitude` | double | `52.0` | Simulated latitude |
+| `longitude` | double | `21.0` | Simulated longitude |
+| `altitude_m` | double | `100.0` | Simulated altitude [m] |
 
 ### 2.4 API Sources
 

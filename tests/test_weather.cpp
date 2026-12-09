@@ -384,6 +384,31 @@ TEST(NmeaGpsTest, NotOperationalWithoutSerialHardware) {
 }
 
 // ============================================================================
+// WeatherMonitor — GPS receiver integration (GetGpsPosition path)
+// ============================================================================
+
+TEST(WeatherMonitorGpsTest, NoReceiverReportsInvalidFix) {
+    WeatherMonitor monitor;
+    auto pos = monitor.getGpsPosition();
+    EXPECT_FALSE(pos.fix_valid());
+}
+
+TEST(WeatherMonitorGpsTest, SimulatedReceiverReportsPositionAndTimestamp) {
+    WeatherMonitor monitor;
+    monitor.setGpsReceiver(
+        std::make_unique<SimulatedGpsReceiver>(48.1173, 11.5167, 520.0));
+
+    auto pos = monitor.getGpsPosition();
+    EXPECT_TRUE(pos.fix_valid());
+    EXPECT_NEAR(pos.latitude(), 48.1173, 1e-9);
+    EXPECT_NEAR(pos.longitude(), 11.5167, 1e-9);
+    EXPECT_NEAR(pos.altitude_m(), 520.0, 1e-9);
+    EXPECT_EQ(pos.satellites_visible(), 8);
+    EXPECT_NEAR(pos.hdop(), 1.2, 1e-9);
+    EXPECT_TRUE(pos.has_timestamp());
+}
+
+// ============================================================================
 // WeatherMonitor — external API source polling (regression: the API source was
 // registered but never polled, so humidity/pressure/temperature stayed at 0)
 // ============================================================================
