@@ -1,7 +1,7 @@
 {
-    "comment": "PEC service configuration. Hosted in-process on the unified gRPC port (50051). Trained PEC data is persisted separately to config/pec_data.json.",
+    "comment": "PEC service configuration. Hosted in-process on the unified gRPC port (50051). Trained PEC data is persisted separately to config/pec_data.json. The mount uses a 1:360 harmonic drive on each axis (no worm), so the cyclic error period is one wave-generator revolution: T = 360 / servo_rate. At the sidereal servo rate (1.5041 deg/s) this is ~239 s. The tracking telemetry showed dominant periodic terms at ~208 s and ~106 s, which suggests an additional ~1.15:1 motor-side reduction (belt/pulley); if that is confirmed, use 208 s instead of 239 s. The old 638 s value had no physical basis for this gearing.",
     "enabled": true,
-    "worm_cycle_seconds": 638,
+    "worm_cycle_seconds": 239.0,
     "num_harmonics": 8,
     "sample_rate_hz": 10
 }

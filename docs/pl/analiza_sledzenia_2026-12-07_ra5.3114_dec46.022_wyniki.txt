@@ -1,0 +1,83 @@
+==============================================================================
+TRACKING CSV ANALYSIS
+==============================================================================
+file: /mnt/f/tracking_target_ra5.3114_dec46.022_20261207_231805Z.csv
+columns: 19
+samples: 122688
+start: 2026-12-07T23:18:05Z
+end:   2026-12-08T06:09:38Z
+span:  24693.000 s = 6.8592 h
+mean sample interval: 0.201268 s (4.9685 Hz)
+timestamp seconds: 24694/24694, missing=0
+tracking: min=1 max=1 mean=1.0000
+guiding: min=0 max=0 mean=0.0000
+slewing: min=0 max=0 mean=0.0000
+logger tracking_error_* nonzero rows: 0 (BUG: columns never populated)
+
+=== startup transient (60 s envelope) ===
+final 60 s envelope median: -7.879"
+settles within +/-10" at t=78.9 s (2026-12-07T23:19:23Z)
+    0 min: envelope= +67.826" raw= +87.254"
+    5 min: envelope= -11.157" raw= -16.198"
+   10 min: envelope=  -6.286" raw= -16.761"
+   15 min: envelope=  -4.119" raw=  +2.850"
+   30 min: envelope=  -2.269" raw=  -2.175"
+
+=== axis-1 stalls (servo position unchanged) ===
+  >= 1.0 s:  757 events,   1158.1 s total,  110.4/h, duty  4.69%
+  >= 2.0 s:  136 events,    361.9 s total,   19.8/h, duty  1.47%
+  >= 3.0 s:   30 events,    116.1 s total,    4.4/h, duty  0.47%
+  >= 5.0 s:    3 events,     19.1 s total,    0.4/h, duty  0.08%
+  top 20:
+    05:43:07 dur=  8.25s RAerr  -11.29" ->  +74.81" dRA= +86.09"
+    02:03:46 dur=  5.43s RAerr  -16.87" ->  +39.90" dRA= +56.77"
+    02:53:14 dur=  5.43s RAerr   -5.21" ->  +51.60" dRA= +56.81"
+    23:34:49 dur=  4.63s RAerr  -11.66" ->  +36.75" dRA= +48.41"
+    01:11:03 dur=  4.23s RAerr  -16.12" ->  +28.05" dRA= +44.17"
+    04:19:51 dur=  4.23s RAerr  +15.49" ->  +59.66" dRA= +44.17"
+    03:09:45 dur=  4.03s RAerr  -16.95" ->  +25.24" dRA= +42.18"
+    06:06:47 dur=  4.03s RAerr  -20.02" ->  +22.05" dRA= +42.07"
+    23:56:13 dur=  3.82s RAerr  -13.80" ->  +26.06" dRA= +39.86"
+    00:10:29 dur=  3.82s RAerr   -6.49" ->  +33.41" dRA= +39.90"
+    01:26:19 dur=  3.82s RAerr   -8.02" ->  +31.98" dRA= +40.01"
+    03:16:47 dur=  3.82s RAerr  -15.49" ->  +24.49" dRA= +39.97"
+    01:11:19 dur=  3.62s RAerr  +17.55" ->  +55.42" dRA= +37.87"
+    03:23:37 dur=  3.62s RAerr   -6.37" ->  +31.50" dRA= +37.87"
+    04:09:08 dur=  3.62s RAerr  -13.20" ->  +24.64" dRA= +37.83"
+    05:15:12 dur=  3.62s RAerr  -18.00" ->  +19.84" dRA= +37.83"
+    06:05:10 dur=  3.62s RAerr  -15.11" ->  +22.80" dRA= +37.91"
+    23:55:32 dur=  3.42s RAerr  -13.24" ->  +22.50" dRA= +35.73"
+    02:15:07 dur=  3.42s RAerr  -16.16" ->  +19.61" dRA= +35.77"
+    02:26:37 dur=  3.42s RAerr   -6.49" ->  +29.21" dRA= +35.70"
+
+=== steady state (first 10 min and stall windows removed) ===
+selected samples: 51128 (41.7%)
+RA error: n=51128 mean=-8.650 arcsec std=7.892 arcsec rms=11.709 arcsec min=-24.298 p5=-16.948 p50=-10.199 p95=+4.462 max=+65.281 arcsec
+Dec error: n=51128 mean=-2.215 arcsec std=0.329 arcsec rms=2.239 arcsec min=-3.640 p5=-2.981 p50=-2.102 p95=-2.102 max=-2.102 arcsec
+robust RA drift:  -0.0472 arcsec/hour
+robust Dec drift: +0.0976 arcsec/hour
+|RAerr-mean| <=  5":  60.6%
+|RAerr-mean| <= 10":  91.1%
+|RAerr-mean| <= 15":  96.0%
+|RAerr-mean| <= 20":  97.6%
+
+=== actual axis-1 rate distribution ===
+  [-10.0, 0.1) dps:   2.0%
+  [ 0.1, 0.5) dps:   2.7%
+  [ 0.5, 1.0) dps:   6.1%
+  [ 1.0, 1.4) dps:   7.3%
+  [ 1.4, 1.6) dps:  46.9%
+  [ 1.6, 1.8) dps:  30.2%
+  [ 1.8, 2.2) dps:   4.7%
+  [ 2.2,10.0) dps:   0.1%
+  commanded axis1: 1.504107 dps
+
+=== periodic error (10 s low-pass, full session, detrended) ===
+  period=  638.00 s  amplitude= 0.1305"
+  period=  566.00 s  amplitude= 1.5552"
+  period=  319.00 s  amplitude= 0.3641"
+  period=  208.00 s  amplitude= 1.7351"
+  period=  159.50 s  amplitude= 0.1596"
+  period=  106.00 s  amplitude= 0.6971"
+
+Done.

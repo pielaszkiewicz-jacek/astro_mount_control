@@ -4077,6 +4077,57 @@ public:
                                 // tracking base instead of stepping.
                                 const double catch_res1 = std::abs(new_axis1_target - ref1);
                                 const double catch_res2 = std::abs(new_axis2_target - ref2);
+
+                                // Position-mode velocity controller.  The
+                                // commanded target intentionally leads the true
+                                // sky position by POS_LEAD_SECONDS; treating that
+                                // lead as an error would realise the full
+                                // systematic pointing offset, so subtract the
+                                // lead angle and regulate only the TRUE tracking
+                                // error (stall recovery, load changes, ...).
+                                const double track_lead_axis1 =
+                                    POS_LEAD_SECONDS * advance_rate_axis1;
+                                double track_lead_axis2 = 0.0;
+                                if (std::abs(axis2_rate_) > 1e-12) {
+                                    const double dec_adv_rate = std::min(
+                                        std::abs(axis2_rate_) * snap_rate_factor,
+                                        tracking_rate_cap_adv);
+                                    track_lead_axis2 =
+                                        std::copysign(dec_adv_rate, axis2_rate_) *
+                                        configured_lead_s;
+                                }
+                                const double track_err_axis1 = std::max(
+                                    0.0, catch_res1 - std::abs(track_lead_axis1));
+                                const double track_err_axis2 = std::max(
+                                    0.0, catch_res2 - std::abs(track_lead_axis2));
+
+                                // Profile velocity = base tracking rate (the
+                                // drive never falls behind and never stops)
+                                // plus a proportional term that closes a real
+                                // residual within kTrackLagTimeConstantS.
+                                // Replaces the fixed tracking_pos_velocity_margin,
+                                // which either stopped the drive (margin > 1) or
+                                // could not recover a stall (margin == 1).
+                                constexpr double kTrackLagTimeConstantS = 3.0;
+                                constexpr double kTrackLagDeadbandServoDeg = 0.10;
+                                if (have_act) {
+                                    const auto profileVelocity =
+                                        [&](double base_rate, double err_servo) {
+                                            double v = base_rate;
+                                            if (err_servo > kTrackLagDeadbandServoDeg) {
+                                                v = std::max(
+                                                    v, err_servo /
+                                                           kTrackLagTimeConstantS);
+                                            }
+                                            return std::clamp(
+                                                v * snap_rate_factor, 0.0,
+                                                tracking_rate_cap);
+                                        };
+                                    pos_vel_axis1 = profileVelocity(
+                                        base_rate_axis1, track_err_axis1);
+                                    pos_vel_axis2 = profileVelocity(
+                                        base_rate_axis2, track_err_axis2);
+                                }
                                 // Pkt 11: a large tracking residual is only a fault when
                                 // it PERSISTS without shrinking.  A one-time initial
                                 // offset (object re-target, auto-track after calibration,
@@ -5409,8 +5460,10 @@ public:
         status.encoders_active = encoders_active_;
         status.guider_active = guider_active_;
         status.tpoint_calibrated = tpoint_calibrated_;
-        status.tracking_error_ra = tracking_error_ra_;
-        status.tracking_error_dec = tracking_error_dec_;
+        // tracking_error_ra/dec are computed below from the corrected on-sky
+        // position once ra_hours/dec_deg are available.  They used to be copied
+        // from members that were never updated, so the CSV log always contained
+        // 0.000.
         status.timestamp = std::chrono::system_clock::now();
         // error_message is populated by setErrorCallback or error handlers
         // It's stored separately and attached to the status here
@@ -5512,6 +5565,20 @@ public:
 
             status.current_ra = ra_hours;
             status.current_dec = dec_deg;
+
+            // Tracking error against the commanded target, in arcseconds.
+            // RA is reported ON SKY (multiplied by cos(Dec)), matching the
+            // methodology used by tools/analysis/analyze_tracking_csv.py.
+            if (state_ == MountStatus::State::TRACKING ||
+                state_ == MountStatus::State::MERIDIAN_FLIP) {
+                double dra_h = std::remainder(ra_hours - tracking_target_ra_hours_,
+                                              24.0);
+                status.tracking_error_ra =
+                    dra_h * 15.0 * 3600.0 *
+                    std::cos(tracking_target_dec_deg_ * M_PI / 180.0);
+                status.tracking_error_dec =
+                    (dec_deg - tracking_target_dec_deg_) * 3600.0;
+            }
         }
 
         return status;
@@ -9816,6 +9883,26 @@ private:
                            "the controller will fall back to 360.0. Check the "
                            "mount configuration.",
                            ha_gear, dec_gear);
+        }
+        // The adaptive lead can only move between the configured lead and its
+        // maximum.  When both are equal the self-tuning is a no-op, which used to
+        // happen silently because tracking_pos_max_lead_seconds was never loaded
+        // from the JSON (it stayed at its 2.0 s default).  Warn so a misconfigured
+        // pair cannot masquerade as "adaptive lead doesn't work".
+        if (config_.mount_config.tracking_pos_max_lead_seconds <
+            config_.mount_config.tracking_pos_lead_seconds) {
+            MOUNT_LOG_WARN("tracking_pos_max_lead_seconds ({} s) < "
+                           "tracking_pos_lead_seconds ({} s): the adaptive lead "
+                           "is clamped to the configured lead; raise the maximum "
+                           "to enable self-tuning.",
+                           config_.mount_config.tracking_pos_max_lead_seconds,
+                           config_.mount_config.tracking_pos_lead_seconds);
+        } else if (config_.mount_config.tracking_pos_max_lead_seconds ==
+                   config_.mount_config.tracking_pos_lead_seconds) {
+            MOUNT_LOG_INFO("tracking_pos_max_lead_seconds == "
+                           "tracking_pos_lead_seconds ({} s): adaptive lead is "
+                           "disabled; the lead stays fixed.",
+                           config_.mount_config.tracking_pos_lead_seconds);
         }
         const double eff_gear = ha_gear > 0.0 ? ha_gear : 360.0;
         const double sidereal_servo = 0.004178074 * eff_gear;

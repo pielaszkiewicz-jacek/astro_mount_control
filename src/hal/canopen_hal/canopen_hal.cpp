@@ -480,17 +480,25 @@ void CanOpenHAL::CanOpenMotor::updateStatus(const CanOpenStatus& st) {
         last_diag_log_ = diag_now;
         auto* iface = parent_ ? parent_->getCanInterface() : nullptr;
         uint32_t profile_vel = 0;
+        // 606Ch (velocity actual value).  The PDO fast path does not carry it,
+        // so st.actual_velocity is always 0 there.  Read it via SDO once per
+        // diagnostics period (5 s) so the log distinguishes a real stall from
+        // the coarse 6064h position quantisation.
+        uint32_t actual_vel = 0;
         uint8_t psize = 0;
         if (iface) {
             iface->readSDO(static_cast<uint8_t>(axis_id_), 0x6081, 0x00,
                            profile_vel, psize);
+            iface->readSDO(static_cast<uint8_t>(axis_id_), 0x606C, 0x00,
+                           actual_vel, psize);
         }
         CANOPEN_LOG_INFO(
-            "axis {} diag: sw=0x{:04X} bit12={} raw_vel={} est_vel={:.3f}°/s "
-            "pos={:.1f}° 6081h={}",
+            "axis {} diag: sw=0x{:04X} bit12={} raw_vel={} (606Ch={}) "
+            "est_vel={:.3f}°/s pos={:.1f}° 6081h={}",
             axis_id_, st.status_word, (st.status_word & 0x1000) ? 1 : 0,
-            st.actual_velocity, actual_velocity_.load(),
-            actual_position_.load(), static_cast<int32_t>(profile_vel));
+            st.actual_velocity, static_cast<int32_t>(actual_vel),
+            actual_velocity_.load(), actual_position_.load(),
+            static_cast<int32_t>(profile_vel));
     }
 
     if (error_state_) {
