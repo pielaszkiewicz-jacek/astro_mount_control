@@ -2494,6 +2494,10 @@ public:
             stall_check_initialized_ = false;
             last_stall_drive1_ = 0.0;
             last_stall_drive2_ = 0.0;
+            last_stall_target1_ = 0.0;
+            last_stall_target2_ = 0.0;
+            last_seen_target1_ = 0.0;
+            last_seen_target2_ = 0.0;
             last_stall_check_ = std::chrono::steady_clock::time_point{};
             // Reset the persistent guider offset and any not-yet-consumed guider
             // delta for the new tracking session (a stale delta would be applied
@@ -4103,11 +4107,15 @@ public:
 
                                 // Profile velocity = base tracking rate (the
                                 // drive never falls behind and never stops)
-                                // plus a proportional term that closes a real
-                                // residual within kTrackLagTimeConstantS.
-                                // Replaces the fixed tracking_pos_velocity_margin,
-                                // which either stopped the drive (margin > 1) or
-                                // could not recover a stall (margin == 1).
+                                // PLUS a proportional term that closes a real
+                                // residual within kTrackLagTimeConstantS.  The
+                                // term is additive, not max(): a 3-4° servo lag
+                                // divided by 3 s is smaller than the base
+                                // tracking rate, so max() would leave the lag
+                                // uncorrected.  Replaces the fixed
+                                // tracking_pos_velocity_margin, which either
+                                // stopped the drive (margin > 1) or could not
+                                // recover a stall (margin == 1).
                                 constexpr double kTrackLagTimeConstantS = 3.0;
                                 constexpr double kTrackLagDeadbandServoDeg = 0.10;
                                 if (have_act) {
@@ -4115,9 +4123,8 @@ public:
                                         [&](double base_rate, double err_servo) {
                                             double v = base_rate;
                                             if (err_servo > kTrackLagDeadbandServoDeg) {
-                                                v = std::max(
-                                                    v, err_servo /
-                                                           kTrackLagTimeConstantS);
+                                                v += err_servo /
+                                                     kTrackLagTimeConstantS;
                                             }
                                             return std::clamp(
                                                 v * snap_rate_factor, 0.0,
@@ -4396,10 +4403,38 @@ public:
                                     // feedback and fail fast instead of drifting silently.
                                     {
                                         const auto now_stall = std::chrono::steady_clock::now();
+                                        // A large target jump between two checks is a
+                                        // COMMANDED step (new object, meridian flip,
+                                        // guider pulse, TPOINT/flexure correction), not
+                                        // evidence of a stalled drive.  Restart the
+                                        // observation window so the drive gets a full
+                                        // settle time.  This is coordinate-system
+                                        // agnostic: an EQUATORIAL mount with imperfect
+                                        // polar alignment, refraction or flexure has a
+                                        // non-zero Dec correction exactly like CUSTOM.
+                                        const double step1 = stall_check_initialized_
+                                            ? std::abs(new_axis1_target - last_seen_target1_) : 0.0;
+                                        const double step2 = stall_check_initialized_
+                                            ? std::abs(new_axis2_target - last_seen_target2_) : 0.0;
+                                        constexpr double kStallStepResetAxis1ServoDeg = 5.0;
+                                        constexpr double kStallStepResetAxis2ServoDeg = 0.2;  // ~2" telescope
+                                        const bool commanded_step =
+                                            (step1 > kStallStepResetAxis1ServoDeg) ||
+                                            (step2 > kStallStepResetAxis2ServoDeg);
+
                                         if (!stall_check_initialized_) {
                                             stall_check_initialized_ = true;
                                             last_stall_drive1_ = drv1;
                                             last_stall_drive2_ = drv2;
+                                            last_stall_target1_ = new_axis1_target;
+                                            last_stall_target2_ = new_axis2_target;
+                                            last_stall_check_ = now_stall;
+                                        } else if (commanded_step) {
+                                            // Restart the window: the target just stepped.
+                                            last_stall_drive1_ = drv1;
+                                            last_stall_drive2_ = drv2;
+                                            last_stall_target1_ = new_axis1_target;
+                                            last_stall_target2_ = new_axis2_target;
                                             last_stall_check_ = now_stall;
                                         } else {
                                             const double elapsed =
@@ -4407,14 +4442,35 @@ public:
                                             if (elapsed >= 10.0) {
                                                 const double moved1 = drv1 - last_stall_drive1_;
                                                 const double moved2 = drv2 - last_stall_drive2_;
-                                                const bool ra_stalled = (pos_vel_axis1 > 0.05) && (std::abs(moved1) < 0.5);
-                                                const bool dec_stalled = (pos_vel_axis2 > 0.05) && (std::abs(moved2) < 0.5);
+                                                // Only arm the detector for an axis whose
+                                                // COMMANDED TARGET actually advanced.  A
+                                                // small Dec correction can command 0.05-
+                                                // 0.07 dps while the 0.1758° feedback
+                                                // quantum leaves the 10 s displacement
+                                                // below 0.5°; that is quantisation, not a
+                                                // frozen drive.  A genuine stall always has
+                                                // a moving target and a stationary drive.
+                                                const double target_moved1 =
+                                                    std::abs(new_axis1_target - last_stall_target1_);
+                                                const double target_moved2 =
+                                                    std::abs(new_axis2_target - last_stall_target2_);
+                                                const bool ra_stalled =
+                                                    (target_moved1 > 0.5) &&
+                                                    (pos_vel_axis1 > 0.05) &&
+                                                    (std::abs(moved1) < 0.5);
+                                                const bool dec_stalled =
+                                                    (target_moved2 > 0.5) &&
+                                                    (pos_vel_axis2 > 0.05) &&
+                                                    (std::abs(moved2) < 0.5);
                                                 if (ra_stalled || dec_stalled) {
                                                     MOUNT_LOG_ERROR("Drive stall during tracking "
                                                                     "(RA moved {:.2f}°, Dec moved {:.2f}° in "
-                                                                    "{:.0f}s while motion commanded) — position "
+                                                                    "{:.0f}s; target moved {:.2f}°/{:.2f}°, "
+                                                                    "vel {:.3f}/{:.3f}°/s) — position "
                                                                     "feedback frozen. Stopping.",
-                                                                    moved1, moved2, elapsed);
+                                                                    moved1, moved2, elapsed,
+                                                                    target_moved1, target_moved2,
+                                                                    pos_vel_axis1, pos_vel_axis2);
                                                     publishStop();
                                                     {
                                                         std::lock_guard<std::shared_mutex> lock(*state_mutex_);
@@ -4429,9 +4485,13 @@ public:
                                                 }
                                                 last_stall_drive1_ = drv1;
                                                 last_stall_drive2_ = drv2;
+                                                last_stall_target1_ = new_axis1_target;
+                                                last_stall_target2_ = new_axis2_target;
                                                 last_stall_check_ = now_stall;
                                             }
                                         }
+                                        last_seen_target1_ = new_axis1_target;
+                                        last_seen_target2_ = new_axis2_target;
                                     }
                                 } else if (!pos_ok) {
                                     MOUNT_LOG_WARN("Tracking position target FAILED: "
@@ -11575,6 +11635,16 @@ private:
     // Drive-stall detection (frozen position feedback while motion is commanded).
     double last_stall_drive1_{0.0};
     double last_stall_drive2_{0.0};
+    // Commanded target at the start of the current stall-check window.  Used to
+    // arm the detector only for axes whose target actually advanced, so a small
+    // Dec correction velocity cannot be mistaken for a frozen drive.
+    double last_stall_target1_{0.0};
+    double last_stall_target2_{0.0};
+    // Commanded target at the previous stall check.  A large jump between two
+    // checks is a commanded step (new target, guider pulse, TPOINT correction),
+    // so the window is restarted instead of being reported as a stall.
+    double last_seen_target1_{0.0};
+    double last_seen_target2_{0.0};
     std::chrono::steady_clock::time_point last_stall_check_{};
     bool stall_check_initialized_{false};
     double last_dec_residual_{std::numeric_limits<double>::quiet_NaN()};  // previous Dec target residual for progress detection

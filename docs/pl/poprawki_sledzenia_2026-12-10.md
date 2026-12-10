@@ -27,6 +27,34 @@ Na życzenie „bez P0-1” wdrożono zmiany kodowe i konfiguracyjne niezależne
 | P2-10 — rozszerzenie CSV | **odłożone** (zmiana łamiąca format; wymaga aktualizacji skryptu analizy) | — |
 | P1-8 — sync/TPoint | **operacyjne** (po wdrożeniu P0-3) | — |
 
+### 0.1 Poprawka po pierwszym teście: fałszywy „Drive stall” na osi Dec
+
+Pierwsza sesja po wdrożeniu zakończyła się błędem **`Drive stall — position feedback frozen`**. Przyczyna nie leżała w napędzie, tylko w detektorze z [`mount_controller.cpp:4410`](../../src/controllers/mount_controller.cpp):
+
+```cpp
+const bool dec_stalled = (pos_vel_axis2 > 0.05) && (std::abs(moved2) < 0.5);
+```
+
+Przed P0-3 prędkość profilu osi Dec w trybie siderealnym wynosiła **0**, więc ta gałąź nigdy się nie uzbrajała. Po P0-3 drobna korekta Dec (offset ~2") daje `pos_vel_axis2` rzędu 0.05–0.07 dps; przy kwantyzacji sprzężenia 0.1758° ruch w oknie 10 s mógł wypaść poniżej 0.5°, co detektor uznawał za zamrożony napęd.
+
+Log z tej sesji potwierdził to wprost:
+
+```
+Tracking target: ... Delta: axis1=6.41° axis2=-0.01° | HA lead=2.0s vel1=1.5041 vel2=0.0539°/s
+Drive stall during tracking (RA moved 14.94°, Dec moved -0.15° in 10s ...)
+```
+
+Czyli RA jechała poprawnie, a `dec_stalled` zadziałał na korekcie Dec o wartości 0.15°.
+
+**Pierwsza próba poprawki była błędna.** Wyłączyłem detekcję Dec na podstawie `axis2_rate_ == 0` / typu EQUATORIAL, ale to nieprawda: EQUATORIAL z niedoskonałą osią polarną, refrakcją, flexure i TPoint ma **niezerowe korekty Dec dokładnie tak samo jak CUSTOM**. Różnica między układami to tylko macierz obrotu i orientacja początkowa — więc nie wolno klasyfikować korekt Dec jako „brak śledzenia”.
+
+Poprawka (właściwa):
+
+1. **Detektor nie rozróżnia układu montażu.** Zamiast tego odróżnia **skok komendy** od **ciągłego śledzenia**: jeżeli target przeskoczy między dwoma checkami o >5° servo (RA) albo >0.2° servo (~2" na Dec), okno obserwacji jest restartowane. To normalne dla nowego obiektu, guider pulse, TPoint/flexure — napęd dostaje pełny czas na dojście. Ciągły ruch celu przez 10 s przy nieruchomym napędzie nadal jest wykrywany jako prawdziwy postój.
+2. **Człon proporcjonalny jest addytywny, nie `max()`.** Log pokazał `Delta axis1=6.41°` przy `vel1=1.5041` — czyli `max(base, err/T)` nic nie dodawało, bo `3.4°/3 s = 1.13` jest mniejsze od bazy `1.504`. Teraz `v = base + err/T`, więc uchyb 3–4° jest realnie domykany (z ograniczeniem `tracking_rate_cap`).
+
+Dodatkowo log błędu zawiera teraz `target moved`, `vel` i `moved` dla obu osi, żeby przyszłe zdarzenia były jednoznaczne.
+
 ---
 
 ## 1. Podsumowanie priorytetów
@@ -300,6 +328,10 @@ CANOPEN_LOG_INFO(
     actual_position_.load(), static_cast<int32_t>(profile_vel),
     static_cast<int32_t>(actual_vel));
 ```
+
+### 5.2.1 Uwaga z pierwszego testu
+
+W logu po wdrożeniu odczyt `606Ch` przez SDO zwrócił **0** na obu osiach (`raw_vel=0 (606Ch=0)`), mimo że RA jechała ~1.5 dps. Oznacza to, że ten konkretny STM42M nie udostępnia `606Ch` w oczekiwanej postaci (albo wymaga innego indeksu/skalowania). Nie wpływa to na detekcję postoju — ta opiera się na pozycji `6064h` — ale do dalszej diagnostyki trzeba sprawdzić `6069h` (velocity sensor actual) lub mapowanie TPDO z `606Ch`.
 
 ### 5.3 Docelowa poprawka telemetrii
 
