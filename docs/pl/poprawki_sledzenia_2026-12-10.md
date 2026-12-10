@@ -53,7 +53,17 @@ Poprawka (właściwa):
 1. **Detektor nie rozróżnia układu montażu.** Zamiast tego odróżnia **skok komendy** od **ciągłego śledzenia**: jeżeli target przeskoczy między dwoma checkami o >5° servo (RA) albo >0.2° servo (~2" na Dec), okno obserwacji jest restartowane. To normalne dla nowego obiektu, guider pulse, TPoint/flexure — napęd dostaje pełny czas na dojście. Ciągły ruch celu przez 10 s przy nieruchomym napędzie nadal jest wykrywany jako prawdziwy postój.
 2. **Człon proporcjonalny jest addytywny, nie `max()`.** Log pokazał `Delta axis1=6.41°` przy `vel1=1.5041` — czyli `max(base, err/T)` nic nie dodawało, bo `3.4°/3 s = 1.13` jest mniejsze od bazy `1.504`. Teraz `v = base + err/T`, więc uchyb 3–4° jest realnie domykany (z ograniczeniem `tracking_rate_cap`).
 
-Dodatkowo log błędu zawiera teraz `target moved`, `vel` i `moved` dla obu osi, żeby przyszłe zdarzenia były jednoznaczne.
+3. **Dodatkowy warunek fizyczny dla Dec:** sesja może się zatrzymać tylko wtedy, gdy końcowy uchyb Dec przekracza **0.5° servo (5")**. Drobna korekta wewnątrz okna pozycjonowania napędu (kilka arcsec) nie jest postojem i nie może kończyć sesji.
+
+Log błędu zawiera teraz `target moved`, `residual`, `vel` i `moved` dla obu osi, żeby przyszłe zdarzenia były jednoznaczne.
+
+**Uwaga o wdrożeniu:** log z 2026-12-10 23:37:53 (`... while motion commanded`) pochodzi ze **starego binarium** — nowy komunikat zawiera pola `target moved`/`residual`/`vel`. Weryfikacja, czy działa nowy build:
+
+```sh
+strings build/bin/astro_mount_controller | grep -F 'target moved'
+```
+
+Brak wyniku oznacza, że na hoście montażu nadal działa stara kopia.
 
 ---
 

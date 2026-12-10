@@ -4454,22 +4454,35 @@ public:
                                                     std::abs(new_axis1_target - last_stall_target1_);
                                                 const double target_moved2 =
                                                     std::abs(new_axis2_target - last_stall_target2_);
+                                                // Final pointing residual in servo degrees.
+                                                // A Dec correction inside the drive's
+                                                // positioning window (a few arcsec) must
+                                                // never stop the session; only a real
+                                                // tracking error does.  0.5° servo = 5".
+                                                const double residual1 =
+                                                    std::abs(new_axis1_target - drv1);
+                                                const double residual2 =
+                                                    std::abs(new_axis2_target - drv2);
+                                                constexpr double kStallMinDecResidualServoDeg = 0.5;
                                                 const bool ra_stalled =
                                                     (target_moved1 > 0.5) &&
                                                     (pos_vel_axis1 > 0.05) &&
                                                     (std::abs(moved1) < 0.5);
                                                 const bool dec_stalled =
                                                     (target_moved2 > 0.5) &&
+                                                    (residual2 > kStallMinDecResidualServoDeg) &&
                                                     (pos_vel_axis2 > 0.05) &&
                                                     (std::abs(moved2) < 0.5);
                                                 if (ra_stalled || dec_stalled) {
                                                     MOUNT_LOG_ERROR("Drive stall during tracking "
                                                                     "(RA moved {:.2f}°, Dec moved {:.2f}° in "
                                                                     "{:.0f}s; target moved {:.2f}°/{:.2f}°, "
+                                                                    "residual {:.2f}°/{:.2f}°, "
                                                                     "vel {:.3f}/{:.3f}°/s) — position "
                                                                     "feedback frozen. Stopping.",
                                                                     moved1, moved2, elapsed,
                                                                     target_moved1, target_moved2,
+                                                                    residual1, residual2,
                                                                     pos_vel_axis1, pos_vel_axis2);
                                                     publishStop();
                                                     {
