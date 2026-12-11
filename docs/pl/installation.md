@@ -239,14 +239,14 @@ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # Zależności proxy
-cd web/proxy
+cd web.2/proxy
 npm install
 ```
 
 Uruchom interfejs WWW:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm start
 ```
 
@@ -285,14 +285,14 @@ sudo apt install -y nodejs
 Uruchamiając Web UI bezpośrednio z katalogu źródłowego:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm install
 ```
 
 Po wdrożeniu przez `make localuser` (katalog `~/astro-mount-controller`) zależności zainstaluj w katalogu wdrożonym — `make localuser` celowo pomija `node_modules` i `.env`:
 
 ```bash
-cd ~/astro-mount-controller/web/proxy
+cd ~/astro-mount-controller/web.2/proxy
 npm install
 cp .env.example .env   # opcjonalnie, np. by zmienić porty
 ```
@@ -320,7 +320,7 @@ Domyślne ustawienia: gRPC `127.0.0.1:50051`, interfejs WWW `0.0.0.0:8080`.
 ### Uruchomienie
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm start
 ```
 
@@ -331,7 +331,7 @@ Otwórz w przeglądarce: http://localhost:8080 (lub `http://ADRES_IP:8080` z inn
 Szybkie uruchomienie w tle:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 nohup npm start > /tmp/astro-web.log 2>&1 &
 ```
 
@@ -343,7 +343,7 @@ Description=Astro Mount Web UI
 After=network.target
 
 [Service]
-WorkingDirectory=/home/astro/astro-mount-controller/web/proxy
+WorkingDirectory=/home/astro/astro-mount-controller/web.2/proxy
 ExecStart=/usr/bin/npm start
 Restart=on-failure
 User=astro
@@ -361,7 +361,7 @@ sudo systemctl status astro-web
 ### Testy (opcjonalnie)
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm test
 ```
 

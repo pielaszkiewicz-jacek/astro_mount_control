@@ -27,7 +27,7 @@ Do przeprowadzenia kalibracji muszą być uruchomione dwa procesy:
 | Usługa | Polecenie | Port | Rola |
 |--------|-----------|------|------|
 | Kontroler montażu (C++) | `./build/bin/astro_mount_controller config/mount/default.json` | gRPC `50051` | Hostuje `PidCalibrationService` in-process oraz wykonuje zapisy do napędu |
-| Web proxy (Node.js) | `cd web/proxy && npm start` | HTTP `8080` | Most HTTP/JSON → gRPC, serwuje interfejs WEB |
+| Web proxy (Node.js) | `cd web.2/proxy && npm start` | HTTP `8080` | Most HTTP/JSON → gRPC, serwuje interfejs WEB |
 
 Usługa bazy obiektów (`astro_object_database_server`) **nie jest wymagana** do
 kalibracji PID.
@@ -54,7 +54,7 @@ sudo ip link set can0 up type can bitrate 1000000
 ### 1.2 Web proxy
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm install        # tylko przy pierwszym uruchomieniu
 npm start
 ```

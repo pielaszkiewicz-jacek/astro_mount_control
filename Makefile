@@ -19,7 +19,8 @@ build:
 
 # Tworzy katalog kontrolera w katalogu domowym użytkownika i kopiuje do niego
 # wszystkie wymagane zasoby: konfigurację, binarki, bazę danych, certyfikaty,
-# skrypty oraz frontend webowy (bez node_modules i .env).
+# skrypty oraz frontend webowy: nowe UI (web.2) i starsze UI (web),
+# bez node_modules i .env.
 localuser:
 	@echo "== Lokalna instalacja kontrolera =="
 	@echo "  Katalog docelowy: $(LOCALUSER_DIR)"
@@ -78,8 +79,14 @@ localuser:
 	    mkdir -p "$(LOCALUSER_DIR)"/derotator/proto; \
 	    cp -v derotator/proto/*.proto "$(LOCALUSER_DIR)"/derotator/proto/ 2>/dev/null || true; \
 	fi
+	@if [ -d web.2 ]; then \
+	    echo "  Kopiuję katalog web.2/ (nowe UI, bez node_modules i .env)..."; \
+	    mkdir -p "$(LOCALUSER_DIR)"/web.2; \
+	    tar --exclude='web.2/proxy/node_modules' --exclude='web.2/proxy/.env' \
+	        -C . -cf - web.2 | tar -C "$(LOCALUSER_DIR)" -xf -; \
+	fi
 	@if [ -d web ]; then \
-	    echo "  Kopiuję katalog web/ (bez node_modules i .env)..."; \
+	    echo "  Kopiuję katalog web/ (starsze UI, bez node_modules i .env)..."; \
 	    mkdir -p "$(LOCALUSER_DIR)"/web; \
 	    tar --exclude='web/proxy/node_modules' --exclude='web/proxy/.env' \
 	        -C . -cf - web | tar -C "$(LOCALUSER_DIR)" -xf -; \

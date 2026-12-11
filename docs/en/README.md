@@ -38,7 +38,7 @@ flowchart TB
     end
     
     subgraph WEB["🌐 Web Interface"]
-        WDASH["🖥️ ../../web/README.md<br/>Web Dashboard Docs"]:::web
+        WDASH["🖥️ ../../web.2/README.md<br/>Web Dashboard Docs"]:::web
     end
 
     subgraph DRIVERS["🚗 Drivers & Integrations"]
@@ -75,7 +75,7 @@ flowchart TB
 7. [HAL Layer](hal_layer.md) - Hardware Abstraction Layer documentation
 8. [Usage Examples](examples.md) - Practical examples in C++ and Python
 9. [Object Database](api.md#object-database-api) - Astronomical object database (SQLite + gRPC)
-10. [Web Dashboard](../../web/README.md) - Browser-based mount control interface (HTTP/JSON proxy + SPA)
+10. [Web Dashboard](../../web.2/README.md) - Browser-based mount control interface (HTTP/JSON proxy + SPA)
 11. [CAN Bus Configuration - openSUSE](can/can_u2c_config_opensuse.md) - CAN bus setup on openSUSE with U2C converter
 12. [CAN Bus Configuration - Ubuntu/Debian](can/can_u2c_config_ubuntu_debian.md) - CAN bus setup on Ubuntu/Debian with U2C converter
 13. [CAN Bus Configuration - Fedora/RHEL](can/can_u2c_config_fedora.md) - CAN bus setup on Fedora/RHEL/CentOS with U2C converter

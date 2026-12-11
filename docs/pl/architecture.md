@@ -88,7 +88,7 @@ flowchart TB
 | `astro_weather_server` | [`weather/`](weather/src/main.cpp) | 50055 | Monitorowanie pogody, alerty, auto-park |
 | `astro_power_server` | [`power/`](power/src/main.cpp) | 50056 | Monitorowanie baterii/zasilania, przełączanie wyjść |
 | `astro_sequencer_server` | [`sequencer/`](sequencer/src/main.cpp) | 50057 | Zarządzanie sekwencjami obserwacji |
-| Proxy webowe | [`web/proxy/`](web/proxy/server.js) | 8080 (HTTP) | Most HTTP/JSON ↔ gRPC + hosting SPA |
+| Proxy webowe | [`web.2/proxy/`](web.2/proxy/server.js) | 8080 (HTTP) | Most HTTP/JSON ↔ gRPC + hosting SPA |
 
 **Zunifikowane API gRPC na jednym porcie (50051).** Usługi kopuły, derotatora, focusera, kamery, ST4, PEC, pulley, kalibracji PID i powiadomień są zarejestrowane na **tym samym serwerze gRPC** co usługa kontrolera montażu, więc wszystkie te API są dostępne **wyłącznie na porcie 50051** przez pojedynczy kanał (np. `DomeService/GetStatus` lub `CameraService/ListCameras` przez 50051). Nie są używane żadne osobne porty — usługi w procesie są serwowane tylko przez wspólny port kontrolera montażu.
 
@@ -356,7 +356,7 @@ Scentralizowane dostarczanie zdarzeń/alertów przez kanały:
 - Kategorie zdarzeń: montaż, pogoda, sekwencer, zasilanie, sesja, system, guider, focuser, kamera, kopuła
 - Filtrowanie według ważności (DEBUG…CRITICAL), subskrypcja zdarzeń w czasie rzeczywistym przez strumieniowanie gRPC
 
-### 11. Proxy webowe (HTTP/JSON → gRPC) ([`web/proxy/`](web/proxy/))
+### 11. Proxy webowe (HTTP/JSON → gRPC) ([`web.2/proxy/`](web.2/proxy/))
 
 Proxy Node.js Express łączące przeglądarki z backendami gRPC:
 
@@ -366,9 +366,9 @@ Przeglądarka (SPA) → HTTP/JSON :8080 → Proxy → gRPC → Kontroler montaż
 
 - Trasy REST: mount, axis, calibration, tracking, config, HAL, state, database, health, logs
 - Trasy rozszerzone (konfigurowalne): PEC, power, guider, derotator, sequencer, camera, focuser, dome, weather, pulley
-- Hosting statycznego SPA, CORS, SSL/TLS, konfigurowalne adresy gRPC (patrz [`web/proxy/config.js`](web/proxy/config.js))
+- Hosting statycznego SPA, CORS, SSL/TLS, konfigurowalne adresy gRPC (patrz [`web.2/proxy/config.js`](web.2/proxy/config.js))
 
-### 12. SPA webowe ([`web/public/`](web/public/))
+### 12. SPA webowe ([`web.2/public/`](web.2/public/))
 
 Aplikacja jednostronicowa (vanilla JS) z komponentami do statusu, sterowania montażem, kalibracji, śledzenia, bazy danych, ustawień oraz (gdy włączone) kopuły, derotatora, pogody, zasilania, sekwencera, focusera, kamery, PEC, guidera, pulley, powiadomień.
 

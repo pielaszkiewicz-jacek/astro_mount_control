@@ -17,7 +17,7 @@ Sekwencjoner działa jako **osobny proces** `astro_sequencer_server`
 Przeglądarka (SPA)
    │  HTTP/JSON
    ▼
-Proxy Node.js (web/proxy)
+Proxy Node.js (web.2/proxy)
    │  gRPC
    ▼
 astro_sequencer_server (SequencerService)
@@ -34,9 +34,9 @@ Najważniejsze pliki:
   implementacja RPC (ładowanie planu, start/stop/pauza, status).
 - [`src/sequencer/observation_sequencer.cpp`](../../src/sequencer/observation_sequencer.cpp:85) —
   pętla sekwencji i maszyna stanów.
-- [`web/proxy/routes/sequencer.js`](../../web/proxy/routes/sequencer.js:20) —
+- [`web.2/proxy/routes/sequencer.js`](../../web.2/proxy/routes/sequencer.js:20) —
   trasy REST proxy.
-- [`web/public/js/components/sequencer.js`](../../web/public/js/components/sequencer.js:6) —
+- [`web.2/public/js/components/sequencer.js`](../../web.2/public/js/components/sequencer.js:6) —
   panel UI.
 
 ---
@@ -83,7 +83,7 @@ w konfiguracji zewnętrznej. W
 Alternatywnie w proxy można wymusić widoczność zmienną środowiskową:
 
 ```bash
-EXT_SERVICE_SEQUENCER=true node web/proxy/server.js
+EXT_SERVICE_SEQUENCER=true node web.2/proxy/server.js
 ```
 
 ---
@@ -189,7 +189,7 @@ Serwis [`SequencerService`](../../proto/sequencer.proto:6):
 ## 7. REST API proxy
 
 Trasy dostępne pod prefixem `/api/sequencer`
-([`web/proxy/routes/sequencer.js`](../../web/proxy/routes/sequencer.js:20)):
+([`web.2/proxy/routes/sequencer.js`](../../web.2/proxy/routes/sequencer.js:20)):
 
 | Metoda | Ścieżka                   | Body                                   | Opis                          |
 |--------|---------------------------|----------------------------------------|-------------------------------|

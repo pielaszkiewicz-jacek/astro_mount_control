@@ -173,6 +173,71 @@ na bieżąco (wraz z konfiguracją zapisywaną na dysk). W web UI zakładka
 | `longitude` | double | `21.0` | Długość geograficzna dla symulatora |
 | `altitude_m` | double | `100.0` | Wysokość n.p.m. dla symulatora [m] |
 
+#### Konfiguracja odbiornika USB widocznego jako `/dev/ttyACM0`
+
+Odbiorniki z natywnym USB (np. moduły **u-blox**) enumerują się jako port
+CDC-ACM `/dev/ttyACM0` (przy kilku takich urządzeniach — `/dev/ttyACM1` itd.).
+Usługa pogody otwiera port bezpośrednio ([`NmeaGpsReceiver`](../../src/weather/sensors/gps_receiver.cpp:92)),
+więc wymagana jest tylko poprawna sekcja `gps`:
+
+```json
+"gps": {
+    "enabled": true,
+    "driver": "nmea",
+    "device": "/dev/ttyACM0",
+    "baud_rate": 9600
+}
+```
+
+Weryfikacja na urządzeniu:
+
+```bash
+# 1. Port istnieje? Kto jest właścicielem?
+ls -l /dev/ttyACM0        # crw-rw---- root dialout
+
+# 2. Surowe zdania NMEA (9600 8N1) — powinny pojawić się $GPGGA/$GNRMC
+sudo stty -F /dev/ttyACM0 9600 raw
+sudo timeout 5 cat /dev/ttyACM0
+```
+
+> Dla odbiorników z natywnym USB (CDC-ACM) `baud_rate` jest parametrem
+> nominalnym — dane płyną z prędkością USB, a 9600 jest bezpiecznym
+> ustawieniem domyślnym. Dla modułów na USB-UART (widocznych jako
+> `/dev/ttyUSB*`) prędkość musi zgadzać się z modułem (4800/9600/115200).
+
+Użytkownik usługi (`User=astro` w [`scripts/astro-weather-server.service`](../../scripts/astro-weather-server.service:8))
+musi należeć do grupy `dialout`:
+
+```bash
+sudo usermod -aG dialout astro
+sudo systemctl restart astro-weather-server
+```
+
+Numer `ttyACM*` może się zmienić po przełożeniu wtyczki. Stabilne rozwiązanie
+to ścieżka `by-id` (`ls -l /dev/serial/by-id/`) albo reguła udev tworząca stałe
+dowiązanie `/dev/gps`:
+
+```bash
+sudo tee /etc/udev/rules.d/99-gps.rules << 'EOF'
+# Odbiornik GPS USB (u-blox, CDC-ACM) — stała nazwa /dev/gps
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", SYMLINK+="gps", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
+EOF
+
+sudo udevadm control --reload-rules && sudo udevadm trigger
+ls -l /dev/gps           # po przełożeniu wtyczki: /dev/gps -> ttyACM0
+```
+
+Po zastosowaniu reguły ustaw `"device": "/dev/gps"`. VID odczytasz przez
+`lsusb` (u-blox to `1546:*`); przy kilku odbiornikach dodaj `ATTRS{idProduct}`.
+
+Uwagi:
+
+- Jeśli działa `gpsd`, zatrzymaj go (`sudo systemctl disable --now gpsd gpsd.socket`) — usługa pogody otwiera port bezpośrednio.
+- `ENV{ID_MM_DEVICE_IGNORE}="1"` w regule udev wyłącza sondowanie portu przez ModemManager (źródło losowych przerw w odczycie NMEA).
+- Po zmianie `/etc/astro-mount/weather_config.json` zrestartuj usługę i sprawdź log: `sudo systemctl restart astro-weather-server && journalctl -u astro-weather-server -n 50`. Brak portu kończy się komunikatem `GPS driver 'nmea' failed to initialise on '/dev/ttyACM0'`.
+- Poprawność fixu sprawdzisz przez gRPC `astro_mount.WeatherService/GetGpsPosition` (`grpcurl -plaintext localhost:50055 astro_mount.WeatherService/GetGpsPosition`) lub `GET /api/weather/gps` na proxy web (domyślnie port 8080).
+- Automatyczne stosowanie pozycji GPS jako współrzędnych obserwatorium wymaga `weather_enabled: true` w konfiguracji sterownika montażu.
+
 ### 2.4 Źródła API
 
 | Dostawca | Pola | Opis |

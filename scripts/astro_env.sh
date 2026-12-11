@@ -14,7 +14,7 @@
 #   sequencer   astro_sequencer_server          (gRPC 50057)
 #   derotator   astro_derotator_server          (gRPC 50054, opcjonalny — domyślnie WYŁĄCZONY,
 #                                                bo derotator działa w procesie sterownika na 50051)
-#   web         proxy WWW (Node.js)             (HTTP 8080)
+#   web         proxy WWW (Node.js)             (HTTP 8080, domyślnie web.2/proxy)
 #
 # Użycie:
 #   ./scripts/astro_env.sh [opcje] <komenda> [komponenty...]
@@ -41,6 +41,10 @@
 #   Środowisko działa domyślnie z katalogu ~/astro-mount-controller
 #   (tworzonego przez 'make localuser'). Inny katalog można wskazać zmienną
 #   środowiskową ASTRO_MOUNT_HOME (export ASTRO_MOUNT_HOME=/ścieżka/katalogu).
+#
+# Panel WWW:
+#   Domyślnie uruchamiany jest nowy interfejs z web.2/proxy (TailAdmin).
+#   Stary UI z web/proxy można wybrać przez ASTRO_WEB_PROXY_DIR.
 #
 # Pliki konfiguracyjne — ścieżki można nadpisać zmiennymi środowiskowymi:
 #   ASTRO_MOUNT_CONFIG      plik konfiguracyjny sterownika montażu
@@ -107,6 +111,18 @@ DEROTATOR_CONFIG="${ASTRO_DEROTATOR_CONFIG:-${CONFIG_DIR}/derotator/derotator_co
 DB_FILE="${ASTRO_DB_FILE:-${DATA_DIR}/astronomy_objects.db}"
 DO_BUILD=false
 
+# Katalog proxy WWW: domyślnie nowe UI (web.2/proxy), fallback do starego web/proxy.
+WEB_PROXY_DIR="${ASTRO_WEB_PROXY_DIR:-}"
+if [ -z "${WEB_PROXY_DIR}" ]; then
+    WEB_PROXY_DIR="$(first_dir "${CONTROLLER_HOME}/web.2/proxy" "${PROJECT_DIR}/web.2/proxy" \
+                                 "${CONTROLLER_HOME}/web/proxy" "${PROJECT_DIR}/web/proxy" \
+                     || echo "${PROJECT_DIR}/web/proxy")"
+fi
+case "${WEB_PROXY_DIR}" in
+    /*) ;;
+    *)  WEB_PROXY_DIR="${PROJECT_DIR}/${WEB_PROXY_DIR}" ;;
+esac
+
 # Kolejność startu.
 COMPONENT_ORDER=(mount db weather power sequencer derotator web)
 
@@ -131,7 +147,7 @@ warn()  { echo -e "${YELLOW}${*}${NC}" >&2; }
 error() { echo -e "${RED}${*}${NC}" >&2; }
 
 usage() {
-    sed -n '2,43p' "$0" | sed 's/^# \?//'
+    sed -n '2,47p' "$0" | sed 's/^# \?//'
     exit 0
 }
 
@@ -291,8 +307,8 @@ start_component() {
                  --config "${DEROTATOR_CONFIG}")
             ;;
         web)
-            cwd="${CONTROLLER_HOME}/web/proxy"
-            [ -d "$cwd" ] || cwd="${PROJECT_DIR}/web/proxy"
+            cwd="${WEB_PROXY_DIR}"
+            [ -d "$cwd" ] || { error "  Katalog proxy WWW nie istnieje: ${cwd}"; return 1; }
             cmd=(node server.js)
             ;;
         *)
@@ -313,7 +329,7 @@ start_component() {
             return 1
         fi
         if [ ! -d "${cwd}/node_modules" ]; then
-            error "  Brak zależności web/proxy (node_modules)."
+            error "  Brak zależności proxy WWW (node_modules) w ${cwd}."
             error "  Uruchom: (cd ${cwd} && npm install)"
             return 1
         fi

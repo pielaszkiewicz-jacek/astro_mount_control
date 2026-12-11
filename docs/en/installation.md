@@ -177,7 +177,7 @@ make -j$(nproc)
 ./build/bin/astro_mount_controller config/mount/default.json
 
 # Start the web proxy (in another terminal)
-cd web/proxy
+cd web.2/proxy
 npm install
 node server.js
 ```
@@ -188,7 +188,7 @@ Then open `http://localhost:8080` in your Windows browser.
 
 > ⚠️ **Not available (2026-08-11):** the Qt GUI sources have been removed from
 > this repository (see [`qt_gui.md`](qt_gui.md)). The web SPA
-> ([`web/public/`](../../web/public/)) provides equivalent browser-based control.
+> ([`web.2/public/`](../../web.2/public/)) provides equivalent browser-based control.
 
 If Qt5 was installed, build and run the native GUI (historical, requires the
 sources restored from git history):
@@ -304,14 +304,14 @@ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # Proxy dependencies
-cd web/proxy
+cd web.2/proxy
 npm install
 ```
 
 Start the web interface:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm start
 ```
 
@@ -350,14 +350,14 @@ sudo apt install -y nodejs
 When running the Web UI directly from the source tree:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm install
 ```
 
 When using the `make localuser` deployment (directory `~/astro-mount-controller`), install the dependencies in the deployed directory — `make localuser` intentionally excludes `node_modules` and `.env`:
 
 ```bash
-cd ~/astro-mount-controller/web/proxy
+cd ~/astro-mount-controller/web.2/proxy
 npm install
 cp .env.example .env   # optional, e.g. to change ports
 ```
@@ -385,7 +385,7 @@ Defaults: gRPC `127.0.0.1:50051`, web interface `0.0.0.0:8080`.
 ### Running
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm start
 ```
 
@@ -396,7 +396,7 @@ Open http://localhost:8080 in a browser (or `http://SERVER_IP:8080` from another
 Quick background start:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 nohup npm start > /tmp/astro-web.log 2>&1 &
 ```
 
@@ -408,7 +408,7 @@ Description=Astro Mount Web UI
 After=network.target
 
 [Service]
-WorkingDirectory=/home/astro/astro-mount-controller/web/proxy
+WorkingDirectory=/home/astro/astro-mount-controller/web.2/proxy
 ExecStart=/usr/bin/npm start
 Restart=on-failure
 User=astro
@@ -426,7 +426,7 @@ sudo systemctl status astro-web
 ### Tests (optional)
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 npm test
 ```
 

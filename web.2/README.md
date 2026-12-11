@@ -7,7 +7,11 @@ nocny czerwony). Wnętrze paneli oraz logika funkcjonalna pochodzą z
 dotychczasowej implementacji, dzięki czemu nowe UI ma **ten sam zakres
 funkcji** co stare.
 
-> `web/` pozostaje **nietknięte**. Wszystkie zmiany znajdują się w `web.2/`.
+> `web.2/` jest **domyślnym** interfejsem webowym — uruchamia go
+> [`../scripts/astro_env.sh`](../scripts/astro_env.sh) (komponent `web`),
+> a `make localuser` kopiuje go do katalogu lokalnego. Katalog `web/`
+> pozostaje **nietknięty** jako starsze UI/fallback (wybór przez
+> `ASTRO_WEB_PROXY_DIR=web/proxy`).
 
 ## Co jest zachowane
 
@@ -27,6 +31,15 @@ funkcji** co stare.
 
 ## Szybki start
 
+Domyślnie (przez `astro_env.sh start`) uruchamiany jest właśnie ten katalog:
+
+```bash
+./scripts/astro_env.sh start web
+# Panel WWW: http://localhost:8080
+```
+
+Ręcznie:
+
 ```bash
 cd web.2/proxy
 npm install          # zależności są już skopiowane w node_modules
@@ -34,7 +47,7 @@ cp .env.example .env # opcjonalnie
 npm start
 ```
 
-Aby uruchomić nowe UI obok starego (oba domyślnie używają portu 8080):
+Aby uruchomić nowe UI równolegle ze starym (oba używają portu 8080):
 
 ```bash
 cd web.2/proxy

@@ -1,7 +1,7 @@
 # Propozycja podziału parametrów Web UI — Podstawowe / Zaawansowane
 
 Dokument opisuje proponowany podział grup i pól konfiguracji kontrolera
-widocznych w zakładce **Settings** ([`settings.js`](../../web/public/js/components/settings.js:18)).
+widocznych w zakładce **Settings** ([`settings.js`](../../web.2/public/js/components/settings.js:18)).
 Celem jest uproszczenie interfejsu: zwykły użytkownik widzi tylko parametry
 niezbędne do uruchomienia i codziennej pracy, a wszystkie ustawienia sprzętowe,
 kalibracyjne i tuningowe trafiają do sekcji zaawansowanej.
@@ -91,7 +91,7 @@ kalibracyjne i tuningowe trafiają do sekcji zaawansowanej.
 | Podstawowe | 12 | 4 (tylko wybrane pola) |
 | Zaawansowane | 16 | 4 (pozostałe pola) |
 
-Łącznie wszystkie obecne grupy z [`CONFIG_GROUPS`](../../web/public/js/components/settings.js:18)
+Łącznie wszystkie obecne grupy z [`CONFIG_GROUPS`](../../web.2/public/js/components/settings.js:18)
 zostają zachowane — zmienia się wyłącznie sposób ich prezentacji.
 
 ---
@@ -100,13 +100,13 @@ zostają zachowane — zmienia się wyłącznie sposób ich prezentacji.
 
 Podział został wdrożony po stronie Web UI:
 
-- [`settings.js`](../../web/public/js/components/settings.js:479) zawiera mapy
+- [`settings.js`](../../web.2/public/js/components/settings.js:479) zawiera mapy
   `GROUP_TIER` i `FIELD_TIER` oraz funkcje `getTierMode()` / `setTierMode()`
   i filtry `isGroupVisibleInTier()` / `isFieldVisibleInTier()`.
-- [`renderConfig()`](../../web/public/js/components/settings.js:1733) i
-  [`createGroupElement()`](../../web/public/js/components/settings.js:1747)
+- [`renderConfig()`](../../web.2/public/js/components/settings.js:1733) i
+  [`createGroupElement()`](../../web.2/public/js/components/settings.js:1747)
   filtrują grupy oraz pola wg wybranego zakresu.
-- W nagłówku karty konfiguracji w [`index.html`](../../web/public/index.html:749)
+- W nagłówku karty konfiguracji w [`index.html`](../../web.2/public/index.html:749)
   dodano listę rozwijaną `#cfg-tier-select` (Podstawowe / Zaawansowane).
 - Wybór jest zapisywany w `localStorage` pod kluczem `astroMountConfigTier`
   (preferencja przeglądarki, nie element konfiguracji kontrolera).

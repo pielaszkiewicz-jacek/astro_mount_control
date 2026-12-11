@@ -32,7 +32,7 @@ flowchart TB
     end
     
     subgraph WEB["🌐 Interfejs Web"]
-        WDASH["🖥️ ../../web/README.md<br/>Dokumentacja Web UI"]:::web
+        WDASH["🖥️ ../../web.2/README.md<br/>Dokumentacja Web UI"]:::web
     end
 
     subgraph DRIVERS["🚗 Sterowniki i integracje"]
@@ -76,7 +76,7 @@ flowchart TB
 7. [Warstwa HAL](hal_layer.md) - Dokumentacja warstwy abstrakcji sprzętowej
 8. [Przykłady użycia](examples.md) - Praktyczne przykłady w C++ i Python
 9. [Baza obiektów astronomicznych](api.md#object-database-api) - Astronomiczna baza obiektów (SQLite + gRPC)
-10. [Interfejs Web](../../web/README.md) - Przeglądarkowy interfejs sterowania (HTTP/JSON proxy + SPA)
+10. [Interfejs Web](../../web.2/README.md) - Przeglądarkowy interfejs sterowania (HTTP/JSON proxy + SPA)
 11. [Konfiguracja CAN U2C - openSUSE](konfiguracja_can/konfiguracja_can_u2c_opensuse.md)
 12. [Konfiguracja CAN U2C - Ubuntu/Debian](konfiguracja_can/konfiguracja_can_u2c_ubuntu_debian.md)
 13. [Konfiguracja CAN U2C - Fedora/RHEL](konfiguracja_can/konfiguracja_can_u2c_fedora.md)

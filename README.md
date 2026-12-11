@@ -166,7 +166,7 @@ print(f"Status: {state.status}, Position: axis1={state.current_position.axis1:.4
 | [`docs/pl/analiza_typow_montazu.md`](docs/pl/analiza_typow_montazu.md) | Mount types (EQUATORIAL/ALT_AZ/CASUAL) and unification analysis |
 | [`docs/pl/wyznaczanie_predkosci_sledzenia.md`](docs/pl/wyznaczanie_predkosci_sledzenia.md) | Tracking-rate derivation and unified kinematics |
 | [`docs/pl/propozycja_podzialu_watku_sledzenia.md`](docs/pl/propozycja_podzialu_watku_sledzenia.md) | Split tracking loop (calc + I/O threads) design |
-| [`web/README.md`](web/README.md) | Web dashboard documentation (HTTP/JSON proxy + SPA) |
+| [`web.2/README.md`](web.2/README.md) | Web dashboard documentation (HTTP/JSON proxy + SPA) |
 | [`docs/pl/`](docs/pl/) | Polish language documentation |
 
 ---
@@ -365,7 +365,10 @@ flowchart TB
 ├── weather/           # Stand-alone weather monitoring gRPC service (port 50055)
 │   ├── include/
 │   └── src/
-└── web/               # Web dashboard (Express proxy + SPA)
+├── web.2/             # Web UI 2.0 (TailAdmin shell + SPA) — default web dashboard
+│   ├── proxy/
+│   └── public/
+└── web/               # Legacy web UI (Express proxy + SPA) — fallback
     ├── proxy/
     └── public/
 ```

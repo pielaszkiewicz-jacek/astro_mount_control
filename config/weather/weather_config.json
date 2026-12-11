@@ -38,9 +38,9 @@
         }
     },
     "gps": {
-        "enabled": false,
-        "driver": "simulated",
-        "device": "/dev/ttyUSB0",
+        "enabled": true,
+        "driver": "nmea",
+        "device": "/dev/ttyACM0",
         "baud_rate": 9600,
         "latitude": 52.0,
         "longitude": 21.0,

@@ -7,7 +7,7 @@
 > were deleted in a later commit). The documentation below is kept for
 > reference only — **it cannot be built from the current tree**.
 >
-> Use the [Web Interface (SPA)](../web/README.md) instead, which provides
+> Use the [Web Interface (SPA)](../web.2/README.md) instead, which provides
 > equivalent control over the mount from a browser. If a native desktop GUI
 > is required, the sources are recoverable from git history
 > (commit `603efbc` “Natywne API QT”).

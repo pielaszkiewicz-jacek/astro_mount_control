@@ -1,5 +1,10 @@
 # Astronomical Mount Controller — Web Interface
 
+> **Note:** this is the legacy UI. The default interface is [`web.2/`](../web.2/)
+> (TailAdmin shell), launched by [`scripts/astro_env.sh`](../scripts/astro_env.sh)
+> as the `web` component and deployed by `make localuser`. This directory is
+> kept as a fallback — select it with `ASTRO_WEB_PROXY_DIR=web/proxy`.
+
 ## Overview
 
 The Web Interface provides browser-based remote control of the astronomical mount controller via an HTTP/JSON proxy that bridges to the gRPC backend services. It is a single-page application (SPA) composed of vanilla JavaScript modules with no framework dependencies.

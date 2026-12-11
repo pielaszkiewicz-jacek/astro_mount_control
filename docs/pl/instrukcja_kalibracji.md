@@ -229,7 +229,7 @@ Gdy masz ≥3 pomiary, kliknij przycisk **Run Initial Calibration**.
 ### 3.3 Tryb automatyczny (AUTO-BOOTSTRAP)
 
 Automatyczny bootstrap jest **orkiestrowany przez serwer proxy** (moduł
-[`web/proxy/auto-bootstrap.js`](../../web/proxy/auto-bootstrap.js)): proxy
+[`web.2/proxy/auto-bootstrap.js`](../../web.2/proxy/auto-bootstrap.js)): proxy
 wykonuje slew do każdej wskazanej gwiazdy, czeka na zakończenie slewa, a
 następnie — w zależności od trybu — czeka na potwierdzenie operatora albo
 samodzielnie rozwiązuje pole przez plate solver. Po zebraniu pomiarów proxy
@@ -312,7 +312,7 @@ rozwiązanych współrzędnych — operator nie musi nic potwierdzać.
 
 - **Działa w pełni lokalnie (offline)** — brak zależności od internetu, w przeciwieństwie do chmurowego astrometry.net.
 - **Szybki blind solve** — rozwiązuje pole w kilka–kilkanaście sekund przy poprawnym `-fov`; z podpowiedzią pozycji (`-ra`/`-spd`) jeszcze szybciej.
-- **Lekka integracja** — pojedyncza binarka `astap_cli` wywoływana przez [`web/proxy/plate-solver.js`](../../web/proxy/plate-solver.js) przez `execFile`; wynik to standardowy plik `.wcs` z `CRVAL1`/`CRVAL2`.
+- **Lekka integracja** — pojedyncza binarka `astap_cli` wywoływana przez [`web.2/proxy/plate-solver.js`](../../web.2/proxy/plate-solver.js) przez `execFile`; wynik to standardowy plik `.wcs` z `CRVAL1`/`CRVAL2`.
 - **Bezpieczna degradacja** — gdy ASTAP jest niedostępny, proxy odczytuje `CRVAL1`/`CRVAL2` bezpośrednio z nagłówka FITS (fallback; działa dla kamery symulowanej).
 **Alternatywy wobec ASTAP:**
 
@@ -412,7 +412,7 @@ sudo unzip -o /tmp/d50.zip -d /opt/astap/star_database
 - przy ręcznym teście podaj ścieżkę katalogu: `astap_cli -d /opt/astap/star_database ...`
 - albo wybierz bazę skrótem: `astap_cli -D d50 ...`
 
-> **💡 Wskazówka — proxy:** moduł [`web/proxy/plate-solver.js`](../../web/proxy/plate-solver.js)
+> **💡 Wskazówka — proxy:** moduł [`web.2/proxy/plate-solver.js`](../../web.2/proxy/plate-solver.js)
 > nie przekazuje flag `-d`/`-D`, więc przy pracy automatycznej baza musi być
 > znaleziona przez ustawienia ASTAP. Po instalacji pakietu `.deb` baza zwykle
 > jest widoczna od razu; w razie potrzeby ustaw ścieżkę w GUI `astap`
@@ -486,7 +486,7 @@ cat zdjecie.wcs | grep -E "CRVAL1|CRVAL2|SOLUTION"
 
 ##### 3.3.3.5 Jak proxy wywołuje ASTAP
 
-Moduł [`web/proxy/plate-solver.js`](../../web/proxy/plate-solver.js) wykonuje
+Moduł [`web.2/proxy/plate-solver.js`](../../web.2/proxy/plate-solver.js) wykonuje
 następujące kroki dla każdej gwiazdy:
 
 1. Wywołuje strumieniowe `StartExposure` z `save_to_disk: true` i czeka na
@@ -523,7 +523,7 @@ ASTAP**.
 Przykład uruchomienia proxy z pełną konfiguracją:
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 ASTAP_BIN=/usr/local/bin/astap_cli \
 ASTAP_FOV_DEG=1.2 \
 ASTAP_EXPOSURE_S=5 \
@@ -545,7 +545,7 @@ node server.js
 | "Camera exposure completed without a saved image path" | Kamera nie zapisała FITS | Użyj symulowanej kamery albo prawdziwej z zapisem na dysk |
 
 > **💡 Wskazówka — debugowanie:** uruchom proxy z widocznym logiem
-> (`node server.js` w katalogu `web/proxy`) i obserwuj komunikaty przy stanie
+> (`node server.js` w katalogu `web.2/proxy`) i obserwuj komunikaty przy stanie
 > **Plate solving**. W razie błędu wywołaj `astap_cli` ręcznie na tym samym
 > pliku FITS — zobaczysz pełny komunikat ASTAP.
 

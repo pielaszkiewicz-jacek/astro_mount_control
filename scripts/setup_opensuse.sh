@@ -126,7 +126,8 @@ echo "  ./scripts/run.sh           # uruchomienie kontrolera (symulowany HAL)"
 echo "  ./scripts/astro_env.sh start   # pełne środowisko (po 'make localuser')"
 echo ""
 if [ "$WITH_WEB" = true ]; then
-    echo "Panel WWW (opcjonalnie):"
-    echo "  cd web/proxy && npm install && npm start"
+    echo "Panel WWW (opcjonalnie, nowe UI):"
+    echo "  cd web.2/proxy && npm install && npm start"
+    echo "  # starsze UI: cd web/proxy && npm install && npm start"
     echo ""
 fi

@@ -56,8 +56,8 @@ flowchart TB
     classDef driver fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
 
     subgraph WEBUI["🌐 Interfejs Web"]
-        SPA["SPA w przeglądarce<br/>web/public/index.html<br/>Vanilla JS · 6 zakładek"]
-        PROXY["Serwer proxy Node.js Express<br/>web/proxy/server.js<br/>HTTP/JSON → gRPC · port 8080"]
+        SPA["SPA w przeglądarce<br/>web.2/public/index.html<br/>Vanilla JS · 6 zakładek"]
+        PROXY["Serwer proxy Node.js Express<br/>web.2/proxy/server.js<br/>HTTP/JSON → gRPC · port 8080"]
     end
 
     subgraph CLIENTS["🧑‍💻 Inni klienci"]
@@ -199,13 +199,13 @@ Kontroler montażu hostuje **w procesie** większość podsystemów i serwuje je
 - **Sekwencer** ([`sequencer/`](sequencer/)) :50057 — plany obserwacji (samodzielna)
 - **Baza obiektów** ([`db/`](db/)) :50052 — katalog SQLite (samodzielna)
 
-#### 9. **Web Proxy (HTTP/JSON → gRPC)** ([`web/proxy/`](web/proxy/))
+#### 9. **Web Proxy (HTTP/JSON → gRPC)** ([`web.2/proxy/`](web.2/proxy/))
 Serwer proxy Node.js Express łączący przeglądarkę z backendami gRPC:
 - REST API HTTP/JSON do montażu, osi, kalibracji, śledzenia, konfiguracji, HAL, stanu, bazy danych, zdrowia, logów
 - Trasy rozszerzone (konfigurowalne): PEC, power, guider, derotator, sequencer, camera, focuser, dome, weather, pulley
 - Serwowanie plików statycznych dla SPA, obsługa CORS, SSL/TLS, konfigurowalne adresy gRPC
 
-#### 10. **Web Interface (SPA w przeglądarce)** ([`web/public/`](web/public/))
+#### 10. **Web Interface (SPA w przeglądarce)** ([`web.2/public/`](web.2/public/))
 Aplikacja jednostronicowa (vanilla JS) z zakładkami:
 - **Status** — stan montażu w czasie rzeczywistym, pozycja, środowisko, śledzony obiekt
 - **Sterowanie** — slew do współrzędnych, panel osi (tryb prędkości/krokowy), zapis/odczyt stanu
@@ -220,7 +220,7 @@ Natywna aplikacja desktopowa Qt (`astro_mount_gui`) używająca gRPC:
 - Panele: montaż, status, kreator kalibracji, sekwencer, kopuła, focuser, kamera, pogoda, derotator, PEC, zasilanie, powiadomienia, ustawienia
 - Widżety: mapa nieba, wykres gwiazd, wykres ostrości, wykres pogody
 
-> ⚠️ **Uwaga:** źródła GUI Qt zostały **usunięte z repozytorium** — katalog `gui/` zawiera tylko artefakty build. Dokumentacja tej sekcji jest historyczna. Zalecane jest korzystanie z interfejsu **Web SPA** ([`web/public/`](web/public/)), który zapewnia równoważne sterowanie montażem z przeglądarki.
+> ⚠️ **Uwaga:** źródła GUI Qt zostały **usunięte z repozytorium** — katalog `gui/` zawiera tylko artefakty build. Dokumentacja tej sekcji jest historyczna. Zalecane jest korzystanie z interfejsu **Web SPA** ([`web.2/public/`](web.2/public/)), który zapewnia równoważne sterowanie montażem z przeglądarki.
 
 #### 12. **Object Database Service** ([`db/`](db/))
 Katalog obiektów astronomicznych oparty na SQLite:
@@ -863,12 +863,12 @@ Wszystkie sterowniki używają warstwy klienta gRPC do komunikacji z usługami k
 
 ## Interfejs Web
 
-Patrz sekcje [**6. Web Proxy**](#6-web-proxy-httpjson--grpc) i [**7. Web Interface**](#7-web-interface-browser-spa) powyżej. Pełna dokumentacja Web UI znajduje się w [`web/README.md`](../web/README.md).
+Patrz sekcje [**6. Web Proxy**](#6-web-proxy-httpjson--grpc) i [**7. Web Interface**](#7-web-interface-browser-spa) powyżej. Pełna dokumentacja Web UI znajduje się w [`web.2/README.md`](../web.2/README.md).
 
 ### Szybki start
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 cp .env.example .env        # Edytuj gRPC/DB host/port jeśli potrzebne
 npm install
 npm start                   # Uruchamia na http://localhost:8080

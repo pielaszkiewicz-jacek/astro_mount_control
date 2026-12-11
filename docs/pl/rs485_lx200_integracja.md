@@ -268,7 +268,7 @@ optional LX200Config lx200_config = 87;
 
 ### 5.3 Web UI
 
-Nowa grupa w [`settings.js`](web/public/js/components/settings.js) — "LX200 (RS-485)" z polami:
+Nowa grupa w [`settings.js`](web.2/public/js/components/settings.js) — "LX200 (RS-485)" z polami:
 - Checkbox: Enable LX200
 - Text: Serial Port
 - Select: Baud Rate (115200, 230400, 460800, 921600)

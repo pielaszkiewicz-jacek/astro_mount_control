@@ -54,8 +54,8 @@ flowchart TB
     classDef driver fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
 
     subgraph WEBUI["🌐 Web Interface"]
-        SPA["Browser SPA<br/>web/public/index.html<br/>Vanilla JS · 6 tabs"]
-        PROXY["Node.js Express Proxy<br/>web/proxy/server.js<br/>HTTP/JSON → gRPC · port 8080"]
+        SPA["Browser SPA<br/>web.2/public/index.html<br/>Vanilla JS · 6 tabs"]
+        PROXY["Node.js Express Proxy<br/>web.2/proxy/server.js<br/>HTTP/JSON → gRPC · port 8080"]
     end
 
     subgraph CLIENTS["🧑‍💻 Other Clients"]
@@ -197,13 +197,13 @@ The mount controller hosts most subsystems **in-process** on the unified gRPC po
 - **Sequencer** ([`sequencer/`](sequencer/)) :50057 — observation plans (stand-alone)
 - **Object Database** ([`db/`](db/)) :50052 — SQLite catalog (stand-alone)
 
-#### 9. **Web Proxy (HTTP/JSON → gRPC)** ([`web/proxy/`](web/proxy/))
+#### 9. **Web Proxy (HTTP/JSON → gRPC)** ([`web.2/proxy/`](web.2/proxy/))
 Node.js Express proxy server bridging browser to gRPC backends:
 - HTTP/JSON REST API for mount, axis, calibration, tracking, config, HAL, state, database, health, logs
 - Extended routes (config-gated): PEC, power, guider, derotator, sequencer, camera, focuser, dome, weather, pulley
 - Static file serving for the SPA, CORS support, SSL/TLS, configurable gRPC addresses
 
-#### 10. **Web Interface (Browser SPA)** ([`web/public/`](web/public/))
+#### 10. **Web Interface (Browser SPA)** ([`web.2/public/`](web.2/public/))
 Single-page application (vanilla JS) with tabs:
 - **Status** — real-time mount state, position, environment, tracked object
 - **Control** — slew to coordinates, axis control pad (velocity/step mode), state save/load
@@ -220,7 +220,7 @@ Native Qt desktop application (`astro_mount_gui`) using gRPC:
 
 > ⚠️ **Note:** The Qt GUI sources have been **removed from this repository** —
 > the `gui/` directory contains only build artifacts. This section is kept for
-> historical reference. Use the **Web SPA** ([`web/public/`](web/public/))
+> historical reference. Use the **Web SPA** ([`web.2/public/`](web.2/public/))
 > instead for equivalent browser-based control.
 
 #### 12. **Object Database Service** ([`db/`](db/))
@@ -921,12 +921,12 @@ See [`docs/en/drivers.md`](drivers.md) for complete driver documentation includi
 
 ## Web Interface
 
-See sections [**6. Web Proxy**](#6-web-proxy-httpjson--grpc) and [**7. Web Interface**](#7-web-interface-browser-spa) above for component descriptions. The complete WEB UI documentation is in [`web/README.md`](../web/README.md).
+See sections [**6. Web Proxy**](#6-web-proxy-httpjson--grpc) and [**7. Web Interface**](#7-web-interface-browser-spa) above for component descriptions. The complete WEB UI documentation is in [`web.2/README.md`](../web.2/README.md).
 
 ### Quick Start
 
 ```bash
-cd web/proxy
+cd web.2/proxy
 cp .env.example .env        # Edit gRPC/DB host/port if needed
 npm install
 npm start                   # Starts on http://localhost:8080

@@ -241,7 +241,7 @@ python3 examples/python/example_usage.py
 Once the controller is running, start the web proxy:
 
 ```bash
-cd /mnt/c/Users/jacek/OneDrive/Documents/astro_mount_control/web/proxy
+cd /mnt/c/Users/jacek/OneDrive/Documents/astro_mount_control/web.2/proxy
 npm install
 node server.js
 ```
@@ -281,7 +281,7 @@ Key test files:
 
 > ⚠️ **Not available (2026-08-11):** the Qt GUI sources have been removed from
 > this repository (see [`qt_gui.md`](qt_gui.md)). Use the web SPA
-> ([`../web/README.md`](../web/README.md)) instead.
+> ([`../web.2/README.md`](../web.2/README.md)) instead.
 
 > **Note:** Qt GUI requires Qt5 installed (see Step 3). The steps below are
 > historical and require the sources to be restored from git history.

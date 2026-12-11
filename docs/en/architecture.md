@@ -88,7 +88,7 @@ flowchart TB
 | `astro_weather_server` | [`weather/`](weather/src/main.cpp) | 50055 | Weather monitoring, alerts, auto-park |
 | `astro_power_server` | [`power/`](power/src/main.cpp) | 50056 | Battery/power monitoring, output switching |
 | `astro_sequencer_server` | [`sequencer/`](sequencer/src/main.cpp) | 50057 | Observation sequence management |
-| Web proxy | [`web/proxy/`](web/proxy/server.js) | 8080 (HTTP) | HTTP/JSON ↔ gRPC bridge + SPA hosting |
+| Web proxy | [`web.2/proxy/`](web.2/proxy/server.js) | 8080 (HTTP) | HTTP/JSON ↔ gRPC bridge + SPA hosting |
 
 **Unified gRPC API on a single port (50051).** The dome, derotator, focuser, camera, ST4, PEC, pulley, PID-calibration and notification services are registered on the **same gRPC server** as the mount controller service, so all APIs are reachable **exclusively on port 50051** from a single channel (e.g. `DomeService/GetStatus` or `CameraService/ListCameras` via 50051). No separate legacy ports are used — the in-process services are served only through the unified mount controller port.
 
@@ -355,7 +355,7 @@ Centralized event/alert delivery with channels:
 - Event categories: mount, weather, sequencer, power, session, system, guider, focuser, camera, dome
 - Severity filtering (DEBUG…CRITICAL), real-time event subscription via gRPC streaming
 
-### 11. Web Proxy (HTTP/JSON → gRPC) ([`web/proxy/`](web/proxy/))
+### 11. Web Proxy (HTTP/JSON → gRPC) ([`web.2/proxy/`](web.2/proxy/))
 
 Node.js Express proxy bridging browsers to the gRPC backends:
 
@@ -365,9 +365,9 @@ Browser (SPA) → HTTP/JSON :8080 → Proxy Server → gRPC → Mount Controller
 
 - REST routes: mount, axis, calibration, tracking, config, HAL, state, database, health, logs
 - Extended routes (config-gated): PEC, power, guider, derotator, sequencer, camera, focuser, dome, weather, pulley
-- Static SPA hosting, CORS, SSL/TLS, configurable gRPC addresses (see [`web/proxy/config.js`](web/proxy/config.js))
+- Static SPA hosting, CORS, SSL/TLS, configurable gRPC addresses (see [`web.2/proxy/config.js`](web.2/proxy/config.js))
 
-### 12. Web SPA ([`web/public/`](web/public/))
+### 12. Web SPA ([`web.2/public/`](web.2/public/))
 
 Single-page application (vanilla JS) with components for status, mount control, calibration, tracking, database, settings, and (when enabled) dome, derotator, weather, power, sequencer, focuser, camera, PEC, guider, pulley, notifications.
 

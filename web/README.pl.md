@@ -1,5 +1,10 @@
 # Astronomical Mount Controller — Interfejs Webowy
 
+> **Uwaga:** to starsze UI. Domyślnym interfejsem jest [`web.2/`](../web.2/)
+> (TailAdmin shell), uruchamiany przez [`scripts/astro_env.sh`](../scripts/astro_env.sh)
+> jako komponent `web` i kopiowany przez `make localuser`. Ten katalog
+> pozostaje jako fallback — wybór przez `ASTRO_WEB_PROXY_DIR=web/proxy`.
+
 ## Przegląd
 
 Interfejs webowy zapewnia zdalne sterowanie kontrolerem montażu astronomicznego za pośrednictwem przeglądarki, używając proxy HTTP/JSON komunikującego się z backendem gRPC. Jest to aplikacja jednostronicowa (SPA) zbudowana z modułów czystego JavaScript, bez zależności frameworkowych.

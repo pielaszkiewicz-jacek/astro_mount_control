@@ -869,7 +869,7 @@ journalctl -u astro-mount-controller -f
 
 ### Overview
 
-The web UI supports multiple languages through a lightweight i18n system implemented in [`web/public/js/i18n.js`](web/public/js/i18n.js). Currently supported languages:
+The web UI supports multiple languages through a lightweight i18n system implemented in [`web.2/public/js/i18n.js`](web.2/public/js/i18n.js). Currently supported languages:
 
 | Code | Language | Status |
 |------|----------|--------|
@@ -903,7 +903,7 @@ i18n.js
 <span class="tab-label" data-i18n="tab.status">Status</span>
 ```
 
-2. Add the key to both dictionaries in [`i18n.js`](web/public/js/i18n.js):
+2. Add the key to both dictionaries in [`i18n.js`](web.2/public/js/i18n.js):
 
 ```javascript
 // dict.en
@@ -943,7 +943,7 @@ Follow these steps to add a third language (e.g., German, French, Spanish):
 
 #### Step 1: Add the language code
 
-In [`i18n.js`](web/public/js/i18n.js), add the new code to the `SUPPORTED` array (line ~16):
+In [`i18n.js`](web.2/public/js/i18n.js), add the new code to the `SUPPORTED` array (line ~16):
 
 ```javascript
 const SUPPORTED = ['en', 'pl', 'de'];  // Added 'de'

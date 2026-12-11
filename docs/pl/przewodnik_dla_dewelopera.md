@@ -818,7 +818,7 @@ tail -f /var/log/astro_mount_controller.log
 
 ### Przegląd
 
-Interfejs webowy obsługuje wiele języków poprzez lekki system i18n zaimplementowany w [`web/public/js/i18n.js`](../../web/public/js/i18n.js). Obecnie obsługiwane języki:
+Interfejs webowy obsługuje wiele języków poprzez lekki system i18n zaimplementowany w [`web.2/public/js/i18n.js`](../../web.2/public/js/i18n.js). Obecnie obsługiwane języki:
 
 | Kod | Język | Status |
 |-----|-------|--------|
@@ -852,7 +852,7 @@ i18n.js
 <span class="tab-label" data-i18n="tab.status">Status</span>
 ```
 
-2. Dodaj klucz do obu słowników w [`i18n.js`](../../web/public/js/i18n.js):
+2. Dodaj klucz do obu słowników w [`i18n.js`](../../web.2/public/js/i18n.js):
 
 ```javascript
 // dict.en
@@ -892,7 +892,7 @@ Wykonaj poniższe kroki aby dodać trzeci język (np. niemiecki, francuski, hisz
 
 #### Krok 1: Dodaj kod języka
 
-W [`i18n.js`](../../web/public/js/i18n.js) dodaj nowy kod do tablicy `SUPPORTED` (linia ~16):
+W [`i18n.js`](../../web.2/public/js/i18n.js) dodaj nowy kod do tablicy `SUPPORTED` (linia ~16):
 
 ```javascript
 const SUPPORTED = ['en', 'pl', 'de'];  // Dodano 'de'

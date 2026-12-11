@@ -328,7 +328,7 @@ Górnym ograniczeniem jest `tpoint_enabled_terms` z konfiguracji — kontroler n
 
 Zakładka **Database** w UI dostarcza wyszukiwarkę obiektów astronomicznych dla pomiarów kalibracyjnych.
 
-- **API**: [`/api/db/search`](web/proxy/server.js) → gRPC `SearchObjects`
+- **API**: [`/api/db/search`](web.2/proxy/server.js) → gRPC `SearchObjects`
 - **Kryteria wyszukiwania**: nazwa, katalog (NGC, IC, Messier), współrzędne, typ obiektu
 - **Wyniki**: RA [h], Dec [°], magnituda V, typ obiektu, ID katalogowe
 
@@ -343,11 +343,11 @@ Przepływ użycia:
 
 ## 7. Zakładka Tests — mechanizmy testowania
 
-Zakładka **Tests** ([`debugTest.js`](web/public/js/components/debugTest.js)) zapewnia zestaw narzędzi do symulacji, testowania i debugowania procesu kalibracji bez konieczności fizycznego montażu.
+Zakładka **Tests** ([`debugTest.js`](web.2/public/js/components/debugTest.js)) zapewnia zestaw narzędzi do symulacji, testowania i debugowania procesu kalibracji bez konieczności fizycznego montażu.
 
 ### 7.1 Wybór typu montażu
 
-Selektor [`#debug-mount-type`](web/public/index.html) umożliwia przełączanie między:
+Selektor [`#debug-mount-type`](web.2/public/index.html) umożliwia przełączanie między:
 
 | Typ | Wartość | Etykiety osi |
 |---|---|---|
@@ -362,7 +362,7 @@ Zmiana typu automatycznie:
 
 ### 7.2 Orientacja CASUAL (kąty osi → kwaternion)
 
-Sekcja [`#debug-casual-orient`](web/public/index.html) pozwala zdefiniować orientację montażu CASUAL poprzez:
+Sekcja [`#debug-casual-orient`](web.2/public/index.html) pozwala zdefiniować orientację montażu CASUAL poprzez:
 
 1. **Altitude axis1** — wysokość osi 1 w stopniach (0° = horyzont, 90° = zenit)
 2. **Azimuth axis1** — azymut osi 1 w stopniach (0° = północ, 90° = wschód)
@@ -412,7 +412,7 @@ Przyciski:
 
 ### 7.5 Fizyczny slew serwomechanizmów
 
-Funkcja [`slewToTelescopeFrame()`](web/public/js/components/debugTest.js:739):
+Funkcja [`slewToTelescopeFrame()`](web.2/public/js/components/debugTest.js:739):
 
 1. Pobiera aktualną pozycję z live statusu (`App.getLastState()`)
 2. Oblicza offset: `target - current`
@@ -471,7 +471,7 @@ Przyciski: **Compute**, **Enable/Disable**, **Refresh Derotator Status**.
 
 ### 7.10 Konsola wyjściowa
 
-Wszystkie operacje logują szczegółowe informacje do konsoli [`#debug-output`](web/public/index.html):
+Wszystkie operacje logują szczegółowe informacje do konsoli [`#debug-output`](web.2/public/index.html):
 - Timestamp w formacie ISO 8601
 - Prefix `[ERROR]` dla błędów
 - Auto-scroll do najnowszego wpisu
@@ -550,7 +550,7 @@ Wszystkie pola kątowe w interfejsie (RA, Dec, pozycje osi, kąty Eulera, wspó�
 | Dec (stopnie) | `+41° 16' 12.3"` | `+41°16'12.3"`, `41:16:12.3`, `41 16 12.3`, `41.27` |
 | Kąt (stopnie) | `152° 33' 00.0"` | `152°33'0"`, `152:33:0`, `152 33 0`, `152.55` |
 
-Format DMS/HMS jest używany zarówno przy wyświetlaniu jak i przy edycji — nie ma przełączania na format dziesiętny podczas focusu. Implementacja w [`utils.js`](web/public/js/utils.js) (funkcje `parseDMS`, `parseHMS`, `formatAngleDeg`, `formatRA`, `formatDec`, `enhanceAngleInput`).
+Format DMS/HMS jest używany zarówno przy wyświetlaniu jak i przy edycji — nie ma przełączania na format dziesiętny podczas focusu. Implementacja w [`utils.js`](web.2/public/js/utils.js) (funkcje `parseDMS`, `parseHMS`, `formatAngleDeg`, `formatRA`, `formatDec`, `enhanceAngleInput`).
 
 ---
 
@@ -564,7 +564,7 @@ Format DMS/HMS jest używany zarówno przy wyświetlaniu jak i przy edycji — n
 | [`include/models/tpoint_model.h`](include/models/tpoint_model.h) | Interfejs `TPointModel` |
 | [`src/models/tpoint_model.cpp`](src/models/tpoint_model.cpp) | Implementacja dopasowania QR, termy błędów, `applyCorrections()` |
 | [`include/core/astronomical_calculations.h`](include/core/astronomical_calculations.h) | Transformacje współrzędnych, refrakcja, nutacja |
-| [`web/public/js/components/calibration.js`](web/public/js/components/calibration.js) | UI zakładki Calibration |
-| [`web/public/js/components/debugTest.js`](web/public/js/components/debugTest.js) | UI zakładki Tests — symulacja i testowanie |
-| [`web/public/js/components/database.js`](web/public/js/components/database.js) | UI zakładki Database — wyszukiwanie obiektów |
+| [`web.2/public/js/components/calibration.js`](web.2/public/js/components/calibration.js) | UI zakładki Calibration |
+| [`web.2/public/js/components/debugTest.js`](web.2/public/js/components/debugTest.js) | UI zakładki Tests — symulacja i testowanie |
+| [`web.2/public/js/components/database.js`](web.2/public/js/components/database.js) | UI zakładki Database — wyszukiwanie obiektów |
 | [`proto/mount_controller.proto`](proto/mount_controller.proto) | Definicje komunikatów protobuf |
