@@ -164,6 +164,9 @@ public:
         double tracking_pos_lead_seconds{0.5};
         double tracking_pos_max_lead_seconds{2.0};
         double tracking_pos_velocity_margin{1.0};
+        // Corrective catch-up profile bounds (see mount_config.h).
+        double tracking_catchup_velocity_factor{20.0};
+        double tracking_catchup_acceleration{500.0};
         // Position-mode target update cadence [Hz] (EQUATORIAL position mode).
         int tracking_pos_update_hz{10};
         int tracking_error_retries{3};

@@ -200,6 +200,13 @@ struct MountConfig {
     double tracking_pos_lead_seconds{0.5};
     double tracking_pos_max_lead_seconds{2.0};  // upper bound for the adaptive lead
     double tracking_pos_velocity_margin{1.0};
+    // Bounds for the corrective ("catch-up") profile used when tracking starts
+    // far from the target or a large residual accumulates.  The previous
+    // 200x max_tracking_rate / tracking_acceleration combination commanded
+    // 340 dps at 10000 deg/s^2 and tripped the drive's current-control fault
+    // (EMCY 0x2300) when a new object was tracked without a prior slew.
+    double tracking_catchup_velocity_factor{20.0};   // x max_tracking_rate
+    double tracking_catchup_acceleration{500.0};     // servo deg/s^2
 
     // Per-axis rotation direction inversion.
     // When true, the motor target position/velocity for this axis is negated,

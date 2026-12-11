@@ -2360,23 +2360,49 @@ public:
                     // targets.  The previous far case always used slew_acceleration,
                     // which snapped a just-past-threshold residual and overshot the
                     // settled axis (usually RA).
+                    // A tracking start far from the target must not use the full
+                    // slew profile: commanding ~2400 dps at 10000 deg/s^2 for a
+                    // 2.5 deg error tripped the drive's current-control fault
+                    // (EMCY 0x2300).  Bound the corrective profile independently
+                    // so a new object tracked without a prior slew is approached
+                    // gently instead of faulting the axis.
+                    const double catchup_factor =
+                        config_.mount_config.tracking_catchup_velocity_factor > 0.0
+                            ? config_.mount_config.tracking_catchup_velocity_factor : 1.0;
+                    const double catchup_acc_cap =
+                        config_.mount_config.tracking_catchup_acceleration > 0.0
+                            ? config_.mount_config.tracking_catchup_acceleration
+                            : config_.mount_config.tracking_acceleration;
+                    const double catchup_vel_cap = std::min(
+                        config_.mount_config.max_slew_rate,
+                        std::max(config_.mount_config.max_tracking_rate,
+                                 std::abs(axis1_tracking_rate)) * catchup_factor);
                     const double catchup_acc1 = std::min(
-                        config_.mount_config.slew_acceleration,
-                        config_.mount_config.tracking_acceleration +
-                            std::max(0.0, std::abs(initial_d1) - close1) * 2.0);
+                        {config_.mount_config.slew_acceleration, catchup_acc_cap,
+                         config_.mount_config.tracking_acceleration +
+                             std::max(0.0, std::abs(initial_d1) - close1) * 2.0});
                     const double catchup_acc2 = std::min(
-                        config_.mount_config.slew_acceleration,
-                        config_.mount_config.tracking_acceleration +
-                            std::max(0.0, std::abs(initial_d2) - close2) * 2.0);
+                        {config_.mount_config.slew_acceleration, catchup_acc_cap,
+                         config_.mount_config.tracking_acceleration +
+                             std::max(0.0, std::abs(initial_d2) - close2) * 2.0});
+                    if ((far1 || far2) &&
+                        std::max(std::abs(initial_d1) / std::max(haGear(), 1.0),
+                                 std::abs(initial_d2) / std::max(decGear(), 1.0)) > 1.0) {
+                        MOUNT_LOG_WARN("startTracking: large residual "
+                                       "(axis1={:.2f}°, axis2={:.2f}° telescope); "
+                                       "catch-up limited to {:.1f}°/s at {:.1f}°/s² "
+                                       "(raise tracking_catchup_* or slew first)",
+                                       initial_d1 / std::max(haGear(), 1.0),
+                                       initial_d2 / std::max(decGear(), 1.0),
+                                       catchup_vel_cap, catchup_acc_cap);
+                    }
                     // Exact-stop catch-up velocity: bounded by sqrt(accel * residual)
-                    // so the drive can decelerate to a full stop within the residual.
-                    // residual*2 overshot the settled axis and pumped a growing
-                    // oscillation.  Far targets still reach max_slew_rate as the
-                    // scaled acceleration ramps up.
+                    // so the drive can decelerate to a full stop within the residual,
+                    // and by the tracking catch-up cap above.
                     const double catchup1 = std::max(track_vel1,
-                        exactStopVelocity(std::abs(initial_d1), catchup_acc1, TRACK_POS_VEL));
+                        exactStopVelocity(std::abs(initial_d1), catchup_acc1, catchup_vel_cap));
                     const double catchup2 = std::max(track_vel2,
-                        exactStopVelocity(std::abs(initial_d2), catchup_acc2, TRACK_POS_VEL));
+                        exactStopVelocity(std::abs(initial_d2), catchup_acc2, catchup_vel_cap));
                     const double vel1 = far1 ? catchup1 : track_vel1;
                     const double vel2 = far2 ? catchup2 : track_vel2;
                     const double acc1 = far1 ? catchup_acc1 : config_.mount_config.tracking_acceleration;
@@ -4202,11 +4228,22 @@ public:
                                 // fixed, gentle acceleration with a bounded
                                 // velocity cap (below) gives a clean triangular/
                                 // trapezoidal profile.
-                                const double catch_acc1 = config_.mount_config.tracking_acceleration;
-                                const double catch_acc2 = config_.mount_config.tracking_acceleration;
+                                const double catchup_acc_cap =
+                                    config_.mount_config.tracking_catchup_acceleration > 0.0
+                                        ? config_.mount_config.tracking_catchup_acceleration
+                                        : config_.mount_config.tracking_acceleration;
+                                const double catch_acc1 =
+                                    std::min(config_.mount_config.tracking_acceleration,
+                                             catchup_acc_cap);
+                                const double catch_acc2 = catch_acc1;
+                                const double catchup_factor =
+                                    config_.mount_config.tracking_catchup_velocity_factor > 0.0
+                                        ? config_.mount_config.tracking_catchup_velocity_factor
+                                        : 1.0;
                                 const double catchup_vel_cap = std::min(
                                     config_.mount_config.max_slew_rate,
-                                    config_.mount_config.max_tracking_rate * kCatchupVelocityFactor);
+                                    std::max(1.0, config_.mount_config.max_tracking_rate) *
+                                        catchup_factor);
                                 if (catchup_active_axis1_) {
                                     pos_vel_axis1 = std::max(pos_vel_axis1,
                                         exactStopVelocity(catch_res1, catch_acc1, catchup_vel_cap));
@@ -4657,11 +4694,22 @@ public:
                                 // Constant catch-up acceleration (see EQUATORIAL
                                 // branch above): clean triangular/trapezoidal
                                 // profile, no distance-scaled jerk.
-                                const double catch_acc1 = config_.mount_config.tracking_acceleration;
-                                const double catch_acc2 = config_.mount_config.tracking_acceleration;
+                                const double catchup_acc_cap =
+                                    config_.mount_config.tracking_catchup_acceleration > 0.0
+                                        ? config_.mount_config.tracking_catchup_acceleration
+                                        : config_.mount_config.tracking_acceleration;
+                                const double catch_acc1 =
+                                    std::min(config_.mount_config.tracking_acceleration,
+                                             catchup_acc_cap);
+                                const double catch_acc2 = catch_acc1;
+                                const double catchup_factor =
+                                    config_.mount_config.tracking_catchup_velocity_factor > 0.0
+                                        ? config_.mount_config.tracking_catchup_velocity_factor
+                                        : 1.0;
                                 const double catchup_vel_cap = std::min(
                                     config_.mount_config.max_slew_rate,
-                                    config_.mount_config.max_tracking_rate * kCatchupVelocityFactor);
+                                    std::max(1.0, config_.mount_config.max_tracking_rate) *
+                                        catchup_factor);
                                 if (catchup_active_axis1_) {
                                     pos_vel_axis1 = std::max(pos_vel_axis1,
                                         exactStopVelocity(catch_res1, catch_acc1, catchup_vel_cap));

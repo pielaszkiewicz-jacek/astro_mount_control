@@ -65,6 +65,35 @@ strings build/bin/astro_mount_controller | grep -F 'target moved'
 
 Brak wyniku oznacza, że na hoście montażu nadal działa stara kopia.
 
+### 0.2 Kolejny test: fault napędu przy starcie trackingu z dużym uchybem
+
+Log z 2026-12-10 23:54:31:
+
+```
+Tracking target: ... Delta: axis1=-925.08° axis2=468.81° | HA lead=2.0s vel1=340.0000 vel2=340.0000°/s
+HAL safety monitor triggered: axis1: drive fault (status word 0x1228 [FAULT|quick-stop|remote|bit12], emcy=0x2300)
+```
+
+To **nie był** detektor stall. Kontroler rozpoczął śledzenie nowego obiektu (RA 5.5334 h / Dec −0.299°) około **2.5° od aktualnej pozycji** i próbował domknąć uchyb profilem catch-up:
+
+- `startTracking()` dla dużego uchybu używał `TRACK_POS_VEL = max_slew_rate = 4000 dps` i `slew_acceleration = 10000°/s²`; `exactStopVelocity()` dawało ~2400 dps,
+- pętla śledzenia ograniczała catch-up do `max_tracking_rate × 200 = 340 dps`, wciąż z przyspieszeniem `10000°/s²`,
+- napęd odciął się na kontroli prądu: `EMCY 0x2300`, status `0x1228 FAULT|quick-stop`.
+
+Poprawka — niezależne, konfigurowalne ograniczenia catch-upu:
+
+```json
+"tracking_catchup_velocity_factor": 20.0,
+"tracking_catchup_acceleration": 500.0
+```
+
+- `tracking_catchup_velocity_factor` — mnożnik `max_tracking_rate` (20 × 1.7 = **34 dps** zamiast 340/2400),
+- `tracking_catchup_acceleration` — limit przyspieszenia profilem korekcyjnym (**500°/s²** zamiast 10000),
+- stosowane zarówno w `startTracking()` dla dalekiego celu, jak i w obu pętlach catch-up (EQUATORIAL i ALT_AZ/CASUAL),
+- przy uchybie > 1° kontroler loguje WARN z faktycznie używaną prędkością/przyspieszeniem.
+
+Skutek operacyjny: śledzenie obiektu oddalonego o ~2.5° dochodzi teraz łagodnie w ~25 s zamiast strzelać pełnym profilem slew i wywalać fault. Dla szybkiego przemieszczenia należy użyć normalnego goto/slew, a potem trackingu. Wartości 20/500 można podnieść w JSON po potwierdzeniu limitów prądowych napędu.
+
 ---
 
 ## 1. Podsumowanie priorytetów

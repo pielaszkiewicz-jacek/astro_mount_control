@@ -270,6 +270,8 @@ int main(int argc, char* argv[]) {
         mount_cfg.tracking_pos_lead_seconds = cfg_mount.tracking_pos_lead_seconds;
         mount_cfg.tracking_pos_max_lead_seconds = cfg_mount.tracking_pos_max_lead_seconds;
         mount_cfg.tracking_pos_velocity_margin = cfg_mount.tracking_pos_velocity_margin;
+        mount_cfg.tracking_catchup_velocity_factor = cfg_mount.tracking_catchup_velocity_factor;
+        mount_cfg.tracking_catchup_acceleration = cfg_mount.tracking_catchup_acceleration;
         mount_cfg.tracking_mode = cfg_mount.tracking_mode;
         mount_cfg.auto_track_after_goto = cfg_mount.auto_track_after_goto;
         controller_config.tracking_log_enabled = cfg_mount.tracking_log_enabled;

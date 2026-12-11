@@ -283,6 +283,10 @@ public:
         config.tracking_pos_lead_seconds = mount.value("tracking_pos_lead_seconds", 0.5);
         config.tracking_pos_max_lead_seconds = mount.value("tracking_pos_max_lead_seconds", 2.0);
         config.tracking_pos_velocity_margin = mount.value("tracking_pos_velocity_margin", 1.0);
+        config.tracking_catchup_velocity_factor =
+            mount.value("tracking_catchup_velocity_factor", 20.0);
+        config.tracking_catchup_acceleration =
+            mount.value("tracking_catchup_acceleration", 500.0);
         config.tracking_pos_update_hz = mount.value("tracking_pos_update_hz", 10);
         config.tracking_error_retries = mount.value("tracking_error_retries", 3);
         config.tracking_mode = mount.value("tracking_mode", "auto");
@@ -565,6 +569,8 @@ public:
         mount["tracking_pos_lead_seconds"] = config.tracking_pos_lead_seconds;
         mount["tracking_pos_max_lead_seconds"] = config.tracking_pos_max_lead_seconds;
         mount["tracking_pos_velocity_margin"] = config.tracking_pos_velocity_margin;
+        mount["tracking_catchup_velocity_factor"] = config.tracking_catchup_velocity_factor;
+        mount["tracking_catchup_acceleration"] = config.tracking_catchup_acceleration;
         mount["tracking_pos_update_hz"] = config.tracking_pos_update_hz;
         mount["tracking_error_retries"] = config.tracking_error_retries;
         mount["tracking_mode"] = config.tracking_mode;
@@ -965,6 +971,8 @@ private:
         mount_default.tracking_pos_lead_seconds = 0.5;
         mount_default.tracking_pos_max_lead_seconds = 2.0;
         mount_default.tracking_pos_velocity_margin = 1.0;
+        mount_default.tracking_catchup_velocity_factor = 20.0;
+        mount_default.tracking_catchup_acceleration = 500.0;
         mount_default.tracking_pos_update_hz = 10;
         mount_default.tracking_error_retries = 3;
         mount_default.tracking_mode = "auto";
