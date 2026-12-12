@@ -244,6 +244,84 @@ async function plateSolveField(s) {
   return solveField(hint);
 }
 
+/**
+ * Ensure the controller has a valid Home reference frame before the first
+ * slew.  CANopen drives with incremental counters reject absolute moves until
+ * Home() establishes the frame, and the `homed` flag is intentionally not
+ * persisted across restarts (the drive counter is the physical reference).
+ * The bootstrap fit derives the sky orientation from the measurements, so
+ * zeroing the current physical position (axis1=axis2=0) is a valid arbitrary
+ * anchor and does not move the mount.
+ */
+async function ensureHomeReference(s) {
+  let st = await readMountState();
+
+  // Home() is only accepted from IDLE/ERROR.  Stop any leftover motion
+  // (tracking/slew from before the restart) before establishing the frame.
+  const initialStatus = String(st.status || '');
+  if (initialStatus === 'SLEWING' || initialStatus === 'TRACKING') {
+    s.stateMessage = 'Zatrzymywanie ruchu przed kalibracją...';
+    try {
+      await grpcCall('Stop', {}, ORCHESTRATION_GRPC_TIMEOUT_S);
+    } catch (err) {
+      throw new Error(`Nie udało się zatrzymać montażu przed kalibracją: ${err.message}`);
+    }
+    for (let i = 0; i < 40; i += 1) {
+      st = await readMountState();
+      const status = String(st.status || '');
+      if (status !== 'SLEWING' && status !== 'TRACKING') break;
+      await sleep(250);
+    }
+  }
+
+  // A parked mount must be unparked first, otherwise Home() is rejected.
+  if (String(st.status || '') === 'PARKED') {
+    s.stateMessage = 'Unpark przed kalibracją...';
+    try {
+      await grpcCall('Unpark', {}, ORCHESTRATION_GRPC_TIMEOUT_S);
+    } catch (err) {
+      throw new Error(`Nie udało się odparkować montażu przed kalibracją: ${err.message}`);
+    }
+    for (let i = 0; i < 40; i += 1) {
+      st = await readMountState();
+      if (String(st.status || '') !== 'PARKED') break;
+      await sleep(250);
+    }
+  }
+
+  if (st.homed) return;
+
+  // home_required is computed by the controller: true only for a CANopen drive
+  // with incremental counters and no absolute encoder reference.  Absolute
+  // encoders or non-CANopen HALs do not need (and must not get) an auto-Home.
+  if (!st.home_required) return;
+
+  s.stateMessage = 'Ustawianie referencji Home (montaż nie był zhomesowany)...';
+  let lastError = null;
+  // The drive PDO cache can still read 0 right after startup, which Home()
+  // rejects as stale; retry briefly until the position feedback refreshes.
+  for (let attempt = 1; attempt <= 20; attempt += 1) {
+    if (s.cancelled) throw new Error('Cancelled');
+    try {
+      await grpcCall('Home', { axis1: 0, axis2: 0 }, ORCHESTRATION_GRPC_TIMEOUT_S);
+      const after = await readMountState();
+      if (after.homed) {
+        s.stateMessage = 'Referencja Home ustawiona — kontynuacja kalibracji';
+        return;
+      }
+      lastError = new Error('kontroler nadal raportuje homed=false');
+    } catch (err) {
+      lastError = err;
+    }
+    await sleep(500);
+  }
+  throw new Error(
+    'Montaż nie ma ustawionej referencji Home, a automatyczne ustawienie nie powiodło się' +
+    (lastError ? `: ${lastError.message}` : '') +
+    '. Użyj przycisku Home i uruchom kalibrację ponownie.'
+  );
+}
+
 async function runSlewMeasureLoop(s) {
   for (let i = 0; i < s.stars.length; i += 1) {
     if (s.cancelled) return;
@@ -252,7 +330,20 @@ async function runSlewMeasureLoop(s) {
 
     const phaseLabel = s.phase === 'BOOTSTRAP' ? 'Bootstrap' : 'TPOINT';
     setState(s, STATE.SLEWING, `${phaseLabel}: slew do ${s.currentTarget.name}`);
-    await grpcCall('SlewToCoordinates', { ra: s.currentTarget.ra, dec: s.currentTarget.dec }, ORCHESTRATION_GRPC_TIMEOUT_S);
+    try {
+      await grpcCall('SlewToCoordinates', { ra: s.currentTarget.ra, dec: s.currentTarget.dec }, ORCHESTRATION_GRPC_TIMEOUT_S);
+    } catch (err) {
+      let hint = '';
+      try {
+        const st2 = await readMountState();
+        if (!st2.homed) {
+          hint = ' (brak referencji Home — ustaw Home i spróbuj ponownie)';
+        }
+      } catch (_) { /* keep the original error message */ }
+      throw new Error(
+        `${phaseLabel}: nie udało się rozpocząć slewu do ${s.currentTarget.name}: ${err.message}${hint}`
+      );
+    }
     await waitForSlewComplete(s);
 
     if (s.autoTrackAfterSlew) {
@@ -278,6 +369,10 @@ async function runSlewMeasureLoop(s) {
 
 async function runLoop(s) {
   try {
+    // A CANopen mount must have a Home frame before any absolute slew.  The
+    // reference is not persisted across restarts, so establish it here instead
+    // of failing the first SlewToCoordinates with "Failed to start slew".
+    await ensureHomeReference(s);
     await ensureMode(s);
 
     // Start from a clean measurement set.  Stale measurements left behind by a

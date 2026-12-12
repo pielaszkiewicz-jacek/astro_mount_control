@@ -164,6 +164,8 @@ W zakładce **Control** znajduje się wydzielona sekcja **Home**, zawierająca:
 5. **Zweryfikuj** — sprawdź zakładkę **Status**: pozycje teleskopu (`Telescope axis1/axis2`) powinny odpowiadać zadanym wartościom
 
 > **⚠️ Ograniczenie napędów CANopen:** Dla napędów CANopen z **enkoderami inkrementalnymi** slew pozycyjny (`SlewToCoordinates` / `SlewToHorizontal`) oraz śledzenie są **odrzucane przed wykonaniem Home** — kontroler loguje `mount not homed`. Licznik napędu nie jest wtedy wyzerowany, więc komenda absolutna mogłaby wysłać oś tysiące obrotów od pozycji fizycznej. Wykonaj najpierw **Home** (zeruje liczniki i ustala `home_offset`), a dopiero potem slewy. Po kalibracji bootstrap slewy dodatkowo korzystają z macierzy obrotu.
+>
+> **Auto-Bootstrap:** sesja automatycznej kalibracji wykrywa brak referencji Home (pole `home_required` w statusie) i ustawia ją automatycznie na początku — `Home(0, 0)` nie rusza montażu, a orientacja nieba jest i tak wyznaczana z pomiarów. Dzięki temu kalibrację można uruchomić zaraz po restarcie; komunikat błędu pojawi się tylko wtedy, gdy automatyczne Home nie powiedzie się (np. nieświeży odczyt pozycji napędu).
 
 > **💡 Wskazówka:** Home najlepiej wykonać od razu po fizycznym ustawieniu montażu na biegun niebieski. Dla montażu equatorialnego: skieruj teleskop na Polaris, oblicz HA (zazwyczaj bliskie 0°), Dec ≈ +89.3°, wprowadź `Oś 1 = 0`, `Oś 2 = 89.3` i kliknij Home.
 

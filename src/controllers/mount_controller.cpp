@@ -5747,6 +5747,7 @@ public:
         // state to INDI so KStars can show "not homed" instead of a stale sky
         // position after a restart with incremental encoders.
         status.homed = homed_;
+        status.home_required = motionRequiresHome();
         status.home_offset_axis1 = home_offset_axis1_;
         status.home_offset_axis2 = home_offset_axis2_;
         status.rewind_last_axis1 = last_rewind_axis1_;
@@ -9008,16 +9009,18 @@ public:
             MOUNT_LOG_INFO("setHALConfig: no HAL interface, updating config in memory only");
             const auto& req_config = request.config();
             
-            // Update gamepad config in place
+            // Update gamepad config in place. The value fields are optional in
+            // the proto, so an explicit 0 / empty string is applied while a
+            // field that was not supplied keeps its current value.
             if (req_config.has_gamepad()) {
                 const auto& gp = req_config.gamepad();
-                if (!gp.device_path().empty())
+                if (gp.has_device_path())
                     hal_config_.gamepad.device_path = gp.device_path();
-                if (gp.dead_zone() != 0.0)
+                if (gp.has_dead_zone())
                     hal_config_.gamepad.deadzone = gp.dead_zone();
-                if (gp.sensitivity() != 0.0)
+                if (gp.has_sensitivity())
                     hal_config_.gamepad.sensitivity = gp.sensitivity();
-                if (gp.read_frequency() != 0.0)
+                if (gp.has_read_frequency() && gp.read_frequency() > 0.0)
                     hal_config_.gamepad.update_rate_hz = gp.read_frequency();
                 hal_config_.gamepad.autostart = gp.autostart();
                 hal_config_.gamepad.gamepad_mode = static_cast<int>(gp.gamepad_mode());
@@ -9164,16 +9167,17 @@ public:
             new_config.ethernet.retry_count = req_config.ethernet().retry_count();
         }
         
-        // Gamepad config
+        // Gamepad config. Optional proto fields let us apply an explicit
+        // 0 / empty value without clobbering fields that were not supplied.
         if (req_config.has_gamepad()) {
             const auto& gp = req_config.gamepad();
-            if (!gp.device_path().empty())
+            if (gp.has_device_path())
                 new_config.gamepad.device_path = gp.device_path();
-            if (gp.dead_zone() != 0.0)
+            if (gp.has_dead_zone())
                 new_config.gamepad.deadzone = gp.dead_zone();
-            if (gp.sensitivity() != 0.0)
+            if (gp.has_sensitivity())
                 new_config.gamepad.sensitivity = gp.sensitivity();
-            if (gp.read_frequency() != 0.0)
+            if (gp.has_read_frequency() && gp.read_frequency() > 0.0)
                 new_config.gamepad.update_rate_hz = gp.read_frequency();
             // autostart is a boolean – proto3 default is false, so we always apply it
             new_config.gamepad.autostart = gp.autostart();

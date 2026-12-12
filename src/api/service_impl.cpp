@@ -119,9 +119,26 @@ grpc::Status MountControllerServiceImpl::SlewToCoordinates(grpc::ServerContext* 
                 scheduleAutoTrackAfterSlew(request->ra(), request->dec());
             }
             return grpc::Status::OK;
-        } else {
-            return grpc::Status(grpc::StatusCode::INTERNAL, "Failed to start slew");
         }
+        // The controller only returns false; surface the actionable reason
+        // instead of the generic "Failed to start slew".
+        auto status = controller_.getStatus();
+        if (!status.homed) {
+            API_LOG_WARN("SlewToCoordinates rejected: mount not homed "
+                         "(RA={:.6f}h Dec={:.4f}°)", request->ra(), request->dec());
+            return grpc::Status(grpc::StatusCode::FAILED_PRECONDITION,
+                                "Mount is not homed: set the Home reference before slewing");
+        }
+        if (status.state == controllers::MountController::MountStatus::State::ERROR ||
+            status.state == controllers::MountController::MountStatus::State::UNINITIALIZED) {
+            return grpc::Status(
+                grpc::StatusCode::FAILED_PRECONDITION,
+                status.error_message.empty()
+                    ? "Mount is not ready to slew (state=" +
+                          std::to_string(static_cast<int>(status.state)) + ")"
+                    : status.error_message);
+        }
+        return grpc::Status(grpc::StatusCode::INTERNAL, "Failed to start slew");
     } catch (const std::exception& e) {
         return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
     }
@@ -234,6 +251,7 @@ grpc::Status MountControllerServiceImpl::GetState(grpc::ServerContext* context,
 
         // Home / frame telemetry (P0.1 / P2.8)
         response->set_homed(status.homed);
+        response->set_home_required(status.home_required);
         response->set_home_offset_axis1(status.home_offset_axis1);
         response->set_home_offset_axis2(status.home_offset_axis2);
         response->set_rewind_last_axis1(status.rewind_last_axis1);
@@ -346,6 +364,7 @@ grpc::Status MountControllerServiceImpl::WatchState(grpc::ServerContext* context
 
             // Home / frame telemetry (P0.1 / P2.8)
             state.set_homed(status.homed);
+            state.set_home_required(status.home_required);
             state.set_home_offset_axis1(status.home_offset_axis1);
             state.set_home_offset_axis2(status.home_offset_axis2);
             state.set_rewind_last_axis1(status.rewind_last_axis1);
@@ -1492,9 +1511,25 @@ grpc::Status MountControllerServiceImpl::SlewToHorizontal(grpc::ServerContext* c
     try {
         if (controller_.slewToHorizontal(request->altitude(), request->azimuth())) {
             return grpc::Status::OK;
-        } else {
-            return grpc::Status(grpc::StatusCode::INTERNAL, "Failed to start slew to horizontal coordinates");
         }
+        auto status = controller_.getStatus();
+        if (!status.homed) {
+            API_LOG_WARN("SlewToHorizontal rejected: mount not homed "
+                         "(alt={:.4f}° az={:.4f}°)", request->altitude(), request->azimuth());
+            return grpc::Status(grpc::StatusCode::FAILED_PRECONDITION,
+                                "Mount is not homed: set the Home reference before slewing");
+        }
+        if (status.state == controllers::MountController::MountStatus::State::ERROR ||
+            status.state == controllers::MountController::MountStatus::State::UNINITIALIZED) {
+            return grpc::Status(
+                grpc::StatusCode::FAILED_PRECONDITION,
+                status.error_message.empty()
+                    ? "Mount is not ready to slew (state=" +
+                          std::to_string(static_cast<int>(status.state)) + ")"
+                    : status.error_message);
+        }
+        return grpc::Status(grpc::StatusCode::INTERNAL,
+                            "Failed to start slew to horizontal coordinates");
     } catch (const std::exception& e) {
         return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
     }

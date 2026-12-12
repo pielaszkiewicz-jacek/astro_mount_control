@@ -195,6 +195,7 @@ public:
 
         // === Home / frame telemetry (P0.1 / P2.8) ===
         bool homed{false};              ///< Drive counter zeroed by Home (frame established)
+        bool home_required{false};      ///< Absolute moves are rejected until Home is set
         double home_offset_axis1{0.0};  ///< Home offset axis1 [servo deg]
         double home_offset_axis2{0.0};  ///< Home offset axis2 [servo deg]
         double rewind_last_axis1{0.0};  ///< Counter value shifted at last axis1 rewind [servo deg]

@@ -285,6 +285,12 @@ message ControllerState {
     // centered measurement itself, and a mid-session calibration changes the
     // orientation between stars (observed as "calibration failed").
     bool auto_bootstrap_active = 44;
+
+    // True when an absolute move requires a Home reference: a CANopen drive
+    // with incremental counters (no absolute encoders) that has not been homed
+    // since startup.  Slew/track are rejected in this state; the Web UI uses
+    // this flag to establish the reference automatically before auto-bootstrap.
+    bool home_required = 45;
 }
 
 // Pole position
@@ -1297,12 +1303,14 @@ message HALConfig {
 
 // Gamepad / joystick configuration for manual mount control
 message GamepadConfig {
-    string device_path = 1;          // e.g. "/dev/input/js0"
-    double dead_zone = 2;            // Dead zone [0..1], default 0.15
-    double sensitivity = 3;          // Sensitivity curve, default 1.0
-    double read_frequency = 4;       // Poll frequency in Hz, default 50
-    bool autostart = 5;              // Auto-start gamepad loop after boot
-    GamepadMode gamepad_mode = 6;    // Navigation mode (RAW=0, CELESTIAL=1, ALT_AZ=2)
+    // The value fields are optional so a partial update can distinguish
+    // "field not supplied" from an explicit 0 / empty value.
+    optional string device_path = 1;    // e.g. "/dev/input/js0"; empty = auto-detect
+    optional double dead_zone = 2;      // Dead zone [0..1], default 0.15
+    optional double sensitivity = 3;    // Sensitivity curve, default 1.0
+    optional double read_frequency = 4; // Poll frequency in Hz, default 50
+    bool autostart = 5;                 // Auto-start gamepad loop after boot
+    GamepadMode gamepad_mode = 6;       // Navigation mode (RAW=0, CELESTIAL=1, ALT_AZ=2)
 }
 
 // HAL status

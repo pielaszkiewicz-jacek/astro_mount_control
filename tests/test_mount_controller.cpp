@@ -705,6 +705,44 @@ TEST_F(MountControllerTest, IgnoreErrorsRecoversFromTrackingError) {
     controller_->stop();
 }
 
+TEST_F(MountControllerTest, HalConfigGamepadOptionalFieldsRoundTrip) {
+    // Gamepad values are optional proto fields so the Web UI (and other
+    // clients) can persist an explicit 0 / empty value without clobbering
+    // fields that were not supplied.
+    ::astro_mount::HALConfigRequest req;
+    auto* gp = req.mutable_config()->mutable_gamepad();
+    gp->set_device_path("/dev/input/js1");
+    gp->set_dead_zone(0.25);
+    gp->set_sensitivity(2.5);
+    gp->set_read_frequency(100.0);
+    gp->set_autostart(true);
+    ASSERT_TRUE(controller_->setHALConfig(req));
+
+    ::astro_mount::HALConfig out;
+    ASSERT_TRUE(controller_->getHALConfig(out));
+    ASSERT_TRUE(out.has_gamepad());
+    EXPECT_EQ(out.gamepad().device_path(), "/dev/input/js1");
+    EXPECT_DOUBLE_EQ(out.gamepad().dead_zone(), 0.25);
+    EXPECT_DOUBLE_EQ(out.gamepad().sensitivity(), 2.5);
+    EXPECT_DOUBLE_EQ(out.gamepad().read_frequency(), 100.0);
+    EXPECT_TRUE(out.gamepad().autostart());
+
+    // An explicit 0 / empty string must be stored (previously ignored).
+    ::astro_mount::HALConfigRequest clear_req;
+    auto* clear_gp = clear_req.mutable_config()->mutable_gamepad();
+    clear_gp->set_device_path("");
+    clear_gp->set_dead_zone(0.0);
+    clear_gp->set_sensitivity(0.0);
+    ASSERT_TRUE(controller_->setHALConfig(clear_req));
+
+    ASSERT_TRUE(controller_->getHALConfig(out));
+    EXPECT_EQ(out.gamepad().device_path(), "");
+    EXPECT_DOUBLE_EQ(out.gamepad().dead_zone(), 0.0);
+    EXPECT_DOUBLE_EQ(out.gamepad().sensitivity(), 0.0);
+    // Fields not supplied are left untouched.
+    EXPECT_DOUBLE_EQ(out.gamepad().read_frequency(), 100.0);
+}
+
 // ============================================
 // 4b. DEFERRED AUTO-RESTART SUPERVISOR
 // ============================================

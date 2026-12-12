@@ -44,12 +44,13 @@ function flattenHALConfig(proto) {
           position_ki: e.position_ki || 0,
         }))
       : [],
-    // Gamepad
+    // Gamepad — field names must match the protobuf GamepadConfig
+    // (device_path, dead_zone, sensitivity, read_frequency, autostart).
     hal_gamepad_device_path:   (proto.gamepad && proto.gamepad.device_path) || '',
-    hal_gamepad_deadzone:      (proto.gamepad && proto.gamepad.deadzone) || 0.15,
-    hal_gamepad_sensitivity:   (proto.gamepad && proto.gamepad.sensitivity) || 1.0,
-    hal_gamepad_poll_interval_ms: (proto.gamepad && proto.gamepad.update_rate_hz) ? Math.round(1000 / proto.gamepad.update_rate_hz) : 20,
-    hal_gamepad_autostart:     (proto.gamepad && proto.gamepad.autostart) || false,
+    hal_gamepad_deadzone:      (proto.gamepad && proto.gamepad.dead_zone !== undefined) ? proto.gamepad.dead_zone : 0.15,
+    hal_gamepad_sensitivity:   (proto.gamepad && proto.gamepad.sensitivity !== undefined) ? proto.gamepad.sensitivity : 1.0,
+    hal_gamepad_poll_interval_ms: (proto.gamepad && proto.gamepad.read_frequency > 0) ? Math.round(1000 / proto.gamepad.read_frequency) : 20,
+    hal_gamepad_autostart:     (proto.gamepad && proto.gamepad.autostart !== undefined) ? proto.gamepad.autostart : false,
     // MF7025v2 CAN trace flags
     hal_mf7025v2_can_trace:            (proto.can_trace !== undefined) ? proto.can_trace : true,
     hal_mf7025v2_can_trace_read_state: (proto.can_trace_read_state !== undefined) ? proto.can_trace_read_state : false,
