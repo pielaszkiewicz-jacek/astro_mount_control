@@ -2633,7 +2633,12 @@ TEST_F(MountControllerTest, SoftLimitHaHardLimitBeyond180) {
     EXPECT_FALSE(status.error_message.empty());
 }
 
-TEST_F(MountControllerTest, SlewTargetRejectedBeyondUnwrappedHaLimit) {
+// When the accumulated HA coordinate sits near a cable-wrap limit, the target's
+// nearest whole-turn equivalent can be just across the limit while the in-limit
+// equivalent requires a long (>270°) unwind that still stays inside the allowed
+// winding range.  Such a move must be accepted — refusing it aborted
+// auto-bootstrap/TPOINT calibration with "target exceeds soft limits".
+TEST_F(MountControllerTest, SlewRetargetsLongUnwindWithinLimits) {
     config_.safety_config.soft_limit_axis1_min = -270.0;
     config_.safety_config.soft_limit_axis1_max = 270.0;
     config_.safety_config.meridian_flip_enabled = false;
@@ -2641,22 +2646,86 @@ TEST_F(MountControllerTest, SlewTargetRejectedBeyondUnwrappedHaLimit) {
     controller_->initialize(config_);
 
     ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 250.0));
-    const auto before = controller_->getStatus();
 
-    // Astronomical HA = -84° ≡ +276°: the shortest path from +250° is +276°,
-    // which is beyond the absolute +270° limit and must be rejected instead of
-    // being silently re-wrapped to -84° (a ~300° move).
-    EXPECT_FALSE(controller_->slewToEquatorial(raForHaDegrees(config_, -84.0), 0.0))
-        << "Slew beyond the unwrapped +270° limit should be rejected";
-    auto after = controller_->getStatus();
+    // Astronomical HA = -84° ≡ +276°: the anchored target +276° is outside the
+    // +270° limit, so the controller must unwind 334° to the in-limit −84°.
+    ASSERT_TRUE(controller_->slewToEquatorial(raForHaDegrees(config_, -84.0), 0.0))
+        << "Long in-range unwind should be retargeted, not rejected";
+
+    const auto after = controller_->getStatus();
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    const double tel_target = after.axis1_target / gear;
+    EXPECT_GE(tel_target, config_.safety_config.soft_limit_axis1_min);
+    EXPECT_LE(tel_target, config_.safety_config.soft_limit_axis1_max)
+        << "Retargeted HA must stay inside the cable-wrap limits";
+    double delta = std::fmod(tel_target - (-84.0), 360.0);
+    if (delta > 180.0) delta -= 360.0;
+    if (delta < -180.0) delta += 360.0;
+    EXPECT_NEAR(delta, 0.0, 1.0)
+        << "Retarget must preserve the sky direction; target=" << tel_target;
+
+    // Drain the slew so TearDown joins the work thread from IDLE.
+    for (int i = 0; i < 80; ++i) {
+        std::this_thread::sleep_for(100ms);
+        if (controller_->getStatus().state ==
+            MountController::MountStatus::State::IDLE) {
+            break;
+        }
+    }
+}
+
+// Whole-turn retargets must still be rejected when NO equivalent lies inside
+// the configured winding range (e.g. a sky target unreachable within ±20°).
+TEST_F(MountControllerTest, SlewRejectsHaTargetUnreachableWithinLimits) {
+    config_.safety_config.soft_limit_axis1_min = -20.0;
+    config_.safety_config.soft_limit_axis1_max = 20.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    controller_->initialize(config_);
+
+    // HA ≡ +170° at coordinate 0: equivalents +170°, −190°, +530° — none is
+    // inside ±20°, so the slew must be rejected.
+    EXPECT_FALSE(controller_->slewToEquatorial(raForHaDegrees(config_, 170.0), 0.0))
+        << "Target with no in-limit equivalent should be rejected";
+    const auto after = controller_->getStatus();
     EXPECT_EQ(after.state, MountController::MountStatus::State::IDLE)
         << "Rejected slew must leave the mount IDLE";
-    EXPECT_NEAR(after.axis1_position, before.axis1_position, 1.0)
-        << "Rejected slew must not command any motion";
+}
 
-    // Astronomical HA = -100° ≡ +260° is inside the limit and must be accepted.
-    EXPECT_TRUE(controller_->slewToEquatorial(raForHaDegrees(config_, -100.0), 0.0))
-        << "Slew to the equivalent +260° position should be accepted";
+// Regression for the auto-bootstrap dead zone at ±360°: after accumulating the
+// HA coordinate to +300°, a star at sky HA +20° anchors at +380° (10° beyond
+// +360°).  The in-limit equivalent +20° needs a 280° unwind, which previously
+// exceeded the 270° retarget cap and aborted the calibration.
+TEST_F(MountControllerTest, SlewRetargetsHaNearWrapBoundary) {
+    config_.safety_config.soft_limit_axis1_min = -360.0;
+    config_.safety_config.soft_limit_axis1_max = 360.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 300.0))
+        << "Could not accumulate the HA coordinate to +300°";
+
+    ASSERT_TRUE(controller_->slewToEquatorial(raForHaDegrees(config_, 20.0), 0.0))
+        << "Near-boundary target should be retargeted to the in-limit equivalent";
+
+    const auto after = controller_->getStatus();
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    const double tel_target = after.axis1_target / gear;
+    EXPECT_GE(tel_target, -360.0);
+    EXPECT_LE(tel_target, 360.0);
+    double delta = std::fmod(tel_target - 20.0, 360.0);
+    if (delta > 180.0) delta -= 360.0;
+    if (delta < -180.0) delta += 360.0;
+    EXPECT_NEAR(delta, 0.0, 1.0)
+        << "Retarget must preserve the sky direction; target=" << tel_target;
+
+    for (int i = 0; i < 80; ++i) {
+        std::this_thread::sleep_for(100ms);
+        if (controller_->getStatus().state ==
+            MountController::MountStatus::State::IDLE) {
+            break;
+        }
+    }
 }
 
 // Regression for the auto-bootstrap sequence Capella→Vega→Altair→Arcturus→

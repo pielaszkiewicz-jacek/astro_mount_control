@@ -350,23 +350,24 @@ inline double wrapShortestPath(double raw, double ref, double full_turn) {
     return ref + diff;
 }
 
-/// Maximum absolute telescope-degrees a periodic axis may travel when the
-/// nearest equivalent of a target falls just outside the soft limits and a
-/// whole-turn-shifted equivalent lies inside them.  Beyond this the slew keeps
-/// the original rejection policy instead of unwinding almost a full turn
-/// toward the opposite cable-wrap side (see
-/// SlewTargetRejectedBeyondUnwrappedHaLimit).
-constexpr double kMaxPeriodicRetargetTravelDeg = 270.0;
-
 /// Retarget a periodic (HA-like) axis into its absolute soft limits.
 ///
 /// 'target' is the shortest-path equivalent anchored to the current drive
 /// position; 'anchored_delta' is (target − current) in the same units.  When
 /// 'target' lies outside [min_v, max_v] but another whole-turn equivalent fits
-/// inside the limits AND the travel to it (|anchored_delta + k·full_turn|)
-/// stays within kMaxPeriodicRetargetTravelDeg, the in-limit equivalent is
-/// returned.  Otherwise 'target' is returned unchanged so the caller rejects
-/// the slew.
+/// inside the limits, the in-limit equivalent is returned.  Otherwise 'target'
+/// is returned unchanged so the caller rejects the slew.
+///
+/// A whole-turn retarget is always safe for the cable: both the current
+/// coordinate and the commanded target lie inside the configured winding
+/// range, so the drive interpolates between two in-range coordinates and can
+/// never over-wind past a stop.  The travel may be a long unwind (up to, but
+/// not including, one full turn); this is required when the accumulated
+/// multi-turn coordinate sits near one limit while the target's sky direction
+/// is just across the wrap boundary.  Rejecting those moves (the previous
+/// >270° policy) made auto-bootstrap/TPOINT calibration abort with "target
+/// exceeds soft limits" once the star sequence had accumulated the HA
+/// coordinate past ~±270°.
 ///
 /// Using the anchor delta instead of re-reading the drive position makes the
 /// decision independent of a possibly stale axis1_position_ snapshot.
@@ -394,7 +395,11 @@ inline double retargetPeriodicAxisWithinLimits(double target,
         const double candidate = target + static_cast<double>(k) * full_turn;
         if (candidate < min_v || candidate > max_v) continue;
         const double travel = std::abs(anchored_delta + static_cast<double>(k) * full_turn);
-        if (travel > kMaxPeriodicRetargetTravelDeg) continue;
+        // Refuse multi-revolution spins: the anchored target is at most 180°
+        // from the current coordinate, so a signed equivalent inside the limits
+        // is always reachable in less than one full turn.  Anything at or above
+        // a full turn means the candidate is not the "near" equivalent.
+        if (travel >= full_turn) continue;
         if (!found || travel < best_travel) {
             best = candidate;
             best_travel = travel;
@@ -610,8 +615,7 @@ public:
         // (a stale process/installed copy otherwise silently keeps rejecting
         // Polaris-style targets after a long auto-bootstrap tracking session).
         MOUNT_LOG_INFO("MountController: periodic HA soft-limit retarget active "
-                       "(max whole-turn retarget travel {:.0f}°)",
-                       kMaxPeriodicRetargetTravelDeg);
+                       "(whole-turn equivalent inside the limits, travel < 360°)");
         validateTrackingConfig();
         applyTimeScalesConfig();
         startSupervisor();
@@ -1236,13 +1240,15 @@ public:
 
                     // HA-like axis1 (EQUATORIAL, and CASUAL in EQUATORIAL_LIKE
                     // convention) is periodic.  The shortest-path anchor above
-                    // can land a few degrees beyond the absolute cable-wrap
-                    // limit while the same sky direction is reachable a whole
-                    // turn back, inside the allowed range.  Retarget to that
-                    // in-limit equivalent when the move stays within a quarter
-                    // turn of the current position; otherwise keep the original
-                    // rejection policy so the mount never unwinds almost a full
-                    // turn toward the opposite cable-wrap side.
+                    // can land beyond the absolute cable-wrap limit while the
+                    // same sky direction is reachable a whole turn back, inside
+                    // the allowed range.  Retarget to that in-limit equivalent:
+                    // both endpoints lie inside the configured winding range, so
+                    // the drive interpolates between two in-range coordinates and
+                    // cannot over-wind the cable.  The move may be a long unwind
+                    // (up to <360°) when the accumulated coordinate sits near a
+                    // limit; refusing it used to abort auto-bootstrap/TPOINT
+                    // calibration with "target exceeds soft limits".
                     if (config_.mount_config.mount_type == config::MountType::EQUATORIAL ||
                         (config_.mount_config.mount_type == config::MountType::CASUAL &&
                          config_.mount_config.axis_convention == config::AxisConvention::EQUATORIAL_LIKE)) {
@@ -2128,7 +2134,33 @@ public:
                     tracking_target_dec_deg_ = eq_az.second;
                 }
             }
-            
+
+            // Periodic HA-like axis1 (EQUATORIAL, and CASUAL in EQUATORIAL_LIKE
+            // convention): the tracked target is anchored to the current
+            // multi-turn drive coordinate, so it can land a whole turn outside
+            // the cable-wrap limits while the same sky direction lies inside
+            // them.  Retarget to that in-limit equivalent instead of rejecting
+            // the track — the auto-bootstrap per-star TrackObject hits this
+            // after a long star sequence has accumulated the HA coordinate near
+            // a limit.
+            if (config_.safety_config.soft_limits_enabled &&
+                (config_.mount_config.mount_type == config::MountType::EQUATORIAL ||
+                 (config_.mount_config.mount_type == config::MountType::CASUAL &&
+                  config_.mount_config.axis_convention == config::AxisConvention::EQUATORIAL_LIKE))) {
+                const double ha_gear_rt = haGear();
+                const double tel1 = (axis1_target_ + home_offset_axis1_) / ha_gear_rt;
+                const double retargeted = retargetPeriodicAxisWithinLimits(
+                    tel1, tel1 - axis1_position_ / ha_gear_rt, 360.0,
+                    config_.safety_config.soft_limit_axis1_min,
+                    config_.safety_config.soft_limit_axis1_max);
+                if (retargeted != tel1) {
+                    MOUNT_LOG_INFO("startTracking: HA target {:.2f}° is outside the "
+                                   "soft limits; using in-limit equivalent {:.2f}°",
+                                   tel1, retargeted);
+                    axis1_target_ = retargeted * ha_gear_rt - home_offset_axis1_;
+                }
+            }
+
             // Check soft limits before starting tracking (unified policy:
             // axis1 = altitude/HA/Dec → limited; axis2 = azimuth-like → not limited).
             if (config_.safety_config.soft_limits_enabled) {
