@@ -5,12 +5,29 @@
  * /api/weather/gps while the Weather tab is visible and shows the live fix.
  * When the fix is valid the mount controller automatically applies the
  * receiver's latitude/longitude/altitude as the observing-site location.
+ *
+ * The receiver also reports useful telemetry before it acquires a fix
+ * (satellites used / in view, HDOP, fix quality and the last-sentence time),
+ * so those are displayed even while `fix_valid` is false.
  */
 const GPSComponent = (() => {
   'use strict';
 
   const POLL_INTERVAL_MS = 5000;
   let pollTimer = null;
+
+  // NMEA GGA fix quality indicator → human-readable label.
+  const FIX_QUALITY_LABELS = {
+    0: 'No fix',
+    1: 'GPS',
+    2: 'DGPS',
+    3: 'PPS',
+    4: 'RTK fixed',
+    5: 'RTK float',
+    6: 'Estimated',
+    7: 'Manual',
+    8: 'Simulated',
+  };
 
   function render() {
     return `
@@ -29,12 +46,20 @@ const GPSComponent = (() => {
             <span class="sensor-value" id="gps-alt">-- m</span>
           </div>
           <div class="sensor-card">
-            <span class="sensor-label">Satellites</span>
+            <span class="sensor-label">Satellites (used)</span>
             <span class="sensor-value" id="gps-sats">--</span>
+          </div>
+          <div class="sensor-card">
+            <span class="sensor-label">Satellites in view</span>
+            <span class="sensor-value" id="gps-sats-view">--</span>
           </div>
           <div class="sensor-card">
             <span class="sensor-label">HDOP</span>
             <span class="sensor-value" id="gps-hdop">--</span>
+          </div>
+          <div class="sensor-card">
+            <span class="sensor-label">Fix Quality</span>
+            <span class="sensor-value" id="gps-quality">--</span>
           </div>
           <div class="sensor-card">
             <span class="sensor-label">Fix</span>
@@ -52,7 +77,8 @@ const GPSComponent = (() => {
 
         <p style="margin-top:10px; font-size:0.8rem; color:var(--color-text-secondary);">
           When the receiver reports a valid fix, the mount site coordinates and
-          altitude are updated automatically from GPS.
+          altitude are updated automatically from GPS. Satellite counts, HDOP
+          and fix quality are shown even before the first fix.
         </p>
 
         <div class="control-form" style="margin-top:8px;">
@@ -64,23 +90,38 @@ const GPSComponent = (() => {
   function refresh() {
     return Api.get('/api/weather/gps').then(data => {
       const hasFix = !!data.fix_valid;
-      const num = (v, digits) => (v === undefined || v === null || Number.isNaN(Number(v)))
-        ? '--'
-        : Number(v).toFixed(digits);
+      // Any NMEA sentence (GGA/RMC/GSV) updates the timestamp, so a non-zero
+      // timestamp means the receiver is alive even without a fix.
+      const ts = Number(data.timestamp) || 0;
+      const hasData = ts > 0;
+
+      const hasNum = v => v !== undefined && v !== null && v !== ''
+        && !Number.isNaN(Number(v));
+      const num = (v, digits) => hasNum(v) ? Number(v).toFixed(digits) : '--';
 
       const set = (id, text) => {
         const el = document.getElementById(id);
         if (el) el.textContent = text;
       };
 
+      const satsUsed = hasNum(data.satellites_visible) ? Number(data.satellites_visible) : 0;
+      const satsView = hasNum(data.satellites_in_view) ? Number(data.satellites_in_view) : 0;
+      const hdop = Number(data.hdop);
+      const hdopValid = hasData && Number.isFinite(hdop) && hdop > 0 && hdop < 90;
+      const quality = hasData ? (Number(data.fix_quality) || 0) : null;
+
+      // Coordinates/altitude are only meaningful with a valid fix.
       set('gps-lat', hasFix ? num(data.latitude, 6) + '°' : '--°');
       set('gps-lon', hasFix ? num(data.longitude, 6) + '°' : '--°');
       set('gps-alt', hasFix ? num(data.altitude_m, 1) + ' m' : '-- m');
-      set('gps-sats', hasFix ? String(Number(data.satellites_visible) || 0) : '--');
-      set('gps-hdop', hasFix ? num(data.hdop, 2) : '--');
-      set('gps-fix', hasFix ? '✅ Valid' : '❌ No fix');
-
-      const ts = Number(data.timestamp) || 0;
+      // Satellite/HDOP telemetry is reported by the receiver even without a fix.
+      set('gps-sats', hasData ? String(satsUsed) : '--');
+      set('gps-sats-view', hasData && satsView > 0 ? String(satsView) : '--');
+      set('gps-hdop', hdopValid ? hdop.toFixed(2) : '--');
+      set('gps-quality', quality === null
+        ? '--'
+        : (FIX_QUALITY_LABELS[quality] || `Q${quality}`));
+      set('gps-fix', hasFix ? '✅ Valid' : (hasData ? '❌ No fix' : '--'));
       set('gps-time', ts ? new Date(ts * 1000).toLocaleTimeString() : '--');
 
       const status = document.getElementById('gps-status');
@@ -89,8 +130,17 @@ const GPSComponent = (() => {
           status.textContent = '✅ GPS fix acquired — mount site updated from receiver';
           status.style.background = 'var(--color-success-bg)';
           status.style.color = 'var(--color-success)';
+        } else if (!hasData) {
+          status.textContent = '🛰 Waiting for GPS data — no sentences received yet';
+          status.style.background = 'var(--color-text-secondary, rgba(128,128,128,0.12))';
+          status.style.color = 'var(--color-text-secondary)';
+        } else if (satsView > 0 || satsUsed > 0) {
+          const shown = satsView > 0 ? satsView : satsUsed;
+          status.textContent = `⚠️ No GPS fix — ${shown} satellite${shown === 1 ? '' : 's'} in view, waiting for lock`;
+          status.style.background = 'var(--color-warning-bg, rgba(255,152,0,0.12))';
+          status.style.color = 'var(--color-warning, #ff9800)';
         } else {
-          status.textContent = '⚠️ No GPS fix — mount keeps its configured site coordinates';
+          status.textContent = '⚠️ No GPS fix — receiver connected, no satellites in view yet';
           status.style.background = 'var(--color-danger-bg, rgba(244,67,54,0.1))';
           status.style.color = 'var(--color-danger)';
         }

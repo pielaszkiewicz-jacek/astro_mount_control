@@ -169,8 +169,10 @@ message GpsPosition {
     double latitude = 1;
     double longitude = 2;
     double altitude_m = 3;
-    google.protobuf.Timestamp timestamp = 4;
-    int32 satellites_visible = 5;
+    google.protobuf.Timestamp timestamp = 4;  // Last NMEA sentence (even without a fix)
+    int32 satellites_visible = 5;              // Satellites used in the solution (GGA)
     double hdop = 6;                    // Horizontal dilution of precision
     bool fix_valid = 7;
+    int32 satellites_in_view = 8;       // Satellites in view (GSV); valid without a fix
+    int32 fix_quality = 9;              // GGA fix quality (0 = no fix, 1 = GPS, 2 = DGPS, 4/5 = RTK)
 }

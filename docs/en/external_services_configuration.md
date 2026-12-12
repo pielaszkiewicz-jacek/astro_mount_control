@@ -141,7 +141,10 @@ Integration is configured in the mount controller's JSON config file under the `
 The `gps` section enables an NMEA 0183 receiver (UART/USB) or a simulated
 receiver. The fix is available through the `WeatherService.GetGpsPosition`
 RPC (and `GET /api/weather/gps` on the web proxy); when no receiver is attached
-it returns `fix_valid = false` with zero coordinates.
+it returns `fix_valid = false` with zero coordinates. Before the first fix the
+receiver still reports `satellites_visible`, `satellites_in_view` (GSV),
+`hdop`, `fix_quality` and the last-sentence `timestamp`, so the UI can show
+satellite acquisition progress.
 
 When the mount controller runs with weather integration enabled
 (`weather_enabled`), a valid GPS fix is applied automatically as the observing

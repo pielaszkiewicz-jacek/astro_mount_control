@@ -359,7 +359,56 @@ TEST(NmeaGpsTest, GgaNoFix) {
     EXPECT_TRUE(NmeaGpsReceiver::parseSentence(
         "$GPGGA,123519,4807.038,N,01131.000,E,0,00,,,M,,,", data));
     EXPECT_FALSE(data.fix_valid);
+    EXPECT_EQ(data.fix_quality, 0);
     // fix==0 → position not updated, coordinates stay default.
+    EXPECT_DOUBLE_EQ(data.latitude, 0.0);
+    EXPECT_DOUBLE_EQ(data.longitude, 0.0);
+}
+
+TEST(NmeaGpsTest, GgaNoFixStillReportsSatellitesAndHdop) {
+    GpsData data;
+    // Quality 0 (no fix) but the receiver still reports 8 satellites and HDOP.
+    EXPECT_TRUE(NmeaGpsReceiver::parseSentence(
+        "$GPGGA,123519,4807.038,N,01131.000,E,0,08,1.4,123.4,M,,,", data));
+    EXPECT_FALSE(data.fix_valid);
+    EXPECT_EQ(data.fix_quality, 0);
+    EXPECT_EQ(data.satellites_visible, 8);
+    EXPECT_NEAR(data.hdop, 1.4, 1e-9);
+    // No fix → coordinates/altitude must not be published.
+    EXPECT_DOUBLE_EQ(data.latitude, 0.0);
+    EXPECT_DOUBLE_EQ(data.longitude, 0.0);
+    EXPECT_DOUBLE_EQ(data.altitude_m, 0.0);
+}
+
+TEST(NmeaGpsTest, ParseGsvSatellitesInView) {
+    GpsData data;
+    // $GPGSV,total_msgs=2,msg_num=1,in_view=11,[prn,elev,az,snr]...
+    EXPECT_TRUE(NmeaGpsReceiver::parseSentence(
+        "$GPGSV,2,1,11,01,40,083,46,02,17,308,41,12,07,344,39,14,22,228,45*75", data));
+    EXPECT_EQ(data.satellites_in_view, 11);
+    // The second message repeats the same total for the epoch.
+    EXPECT_TRUE(NmeaGpsReceiver::parseSentence(
+        "$GPGSV,2,2,11,15,10,120,30,17,05,200,20,19,15,300,25,21,35,100,35*70", data));
+    EXPECT_EQ(data.satellites_in_view, 11);
+}
+
+TEST(NmeaGpsTest, GsvSatelliteCountFollowsSkyChanges) {
+    GpsData data;
+    ASSERT_TRUE(NmeaGpsReceiver::parseSentence(
+        "$GPGSV,1,1,12,01,40,083,46,02,17,308,41,12,07,344,39,14,22,228,45*75", data));
+    EXPECT_EQ(data.satellites_in_view, 12);
+    // Count must be allowed to drop when satellites set below the horizon.
+    ASSERT_TRUE(NmeaGpsReceiver::parseSentence(
+        "$GPGSV,1,1,07,01,40,083,46,02,17,308,41,12,07,344,39,14,22,228,45*75", data));
+    EXPECT_EQ(data.satellites_in_view, 7);
+}
+
+TEST(NmeaGpsTest, GsvDoesNotFakeAFix) {
+    GpsData data;
+    EXPECT_TRUE(NmeaGpsReceiver::parseSentence(
+        "$GPGSV,1,1,09,01,40,083,46,02,17,308,41,12,07,344,39,14,22,228,45*75", data));
+    EXPECT_FALSE(data.fix_valid);
+    EXPECT_EQ(data.satellites_in_view, 9);
     EXPECT_DOUBLE_EQ(data.latitude, 0.0);
 }
 
@@ -404,6 +453,8 @@ TEST(WeatherMonitorGpsTest, SimulatedReceiverReportsPositionAndTimestamp) {
     EXPECT_NEAR(pos.longitude(), 11.5167, 1e-9);
     EXPECT_NEAR(pos.altitude_m(), 520.0, 1e-9);
     EXPECT_EQ(pos.satellites_visible(), 8);
+    EXPECT_EQ(pos.satellites_in_view(), 8);
+    EXPECT_EQ(pos.fix_quality(), 1);
     EXPECT_NEAR(pos.hdop(), 1.2, 1e-9);
     EXPECT_TRUE(pos.has_timestamp());
 }

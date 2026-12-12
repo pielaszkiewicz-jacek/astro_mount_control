@@ -17,7 +17,14 @@ struct GpsData {
     double longitude{0.0};
     double altitude_m{0.0};
     std::chrono::system_clock::time_point timestamp;
+    /// Satellites used in the position solution (GGA field 7).
     int satellites_visible{0};
+    /// Satellites in view per GSV; available even before the first fix.
+    int satellites_in_view{0};
+    /// NMEA GGA fix quality (0 = no fix, 1 = GPS, 2 = DGPS, 4 = RTK fixed,
+    /// 5 = RTK float, 6 = dead reckoning, ...). Useful for diagnostics while
+    /// the receiver is still acquiring satellites.
+    int fix_quality{0};
     double hdop{99.9};
     bool fix_valid{false};
 };
@@ -51,7 +58,8 @@ public:
  * @brief Real GPS receiver driver — NMEA 0183 over serial (UART/USB).
  *
  * Reads NMEA sentences ($GPGGA/$GNGGA for position+fix, $GPRMC/$GNRMC for
- * speed/course) from a serial device such as /dev/ttyUSB0 or /dev/ttyAMA0.
+ * speed/course, $GPGSV/$GNGSV for satellites in view) from a serial device
+ * such as /dev/ttyUSB0 or /dev/ttyAMA0.
  * Standard baud rates for GPS modules: 4800 (default), 9600, 115200.
  *
  * The sentence parser is exposed statically so it can be unit-tested without
@@ -70,7 +78,7 @@ public:
     void shutdown() override;
 
     /// Parse one NMEA sentence into `data`. Returns true if the sentence
-    /// updated any field. Accepts GGA and RMC (with or without checksum).
+    /// updated any field. Accepts GGA, RMC and GSV (with or without checksum).
     static bool parseSentence(const std::string& sentence, GpsData& data);
 
     /// Parse a NMEA coordinate field (ddmm.mmmm) to decimal degrees.

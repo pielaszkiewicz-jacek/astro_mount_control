@@ -154,9 +154,13 @@ astro_mount::GpsPosition WeatherMonitor::getGpsPosition() const {
         pos.set_longitude(gps_data.longitude);
         pos.set_altitude_m(gps_data.altitude_m);
         pos.set_satellites_visible(gps_data.satellites_visible);
+        pos.set_satellites_in_view(gps_data.satellites_in_view);
+        pos.set_fix_quality(gps_data.fix_quality);
         pos.set_hdop(gps_data.hdop);
         pos.set_fix_valid(gps_data.fix_valid);
-        if (gps_data.fix_valid) {
+        // Publish the last-sentence timestamp even without a fix: it tells the
+        // UI that the receiver is alive and how stale the telemetry is.
+        if (gps_data.timestamp.time_since_epoch().count() != 0) {
             auto ts = google::protobuf::util::TimeUtil::SecondsToTimestamp(
                 std::chrono::duration_cast<std::chrono::seconds>(
                     gps_data.timestamp.time_since_epoch()).count());

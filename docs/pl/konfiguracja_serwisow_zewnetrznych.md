@@ -155,7 +155,10 @@ Integrację konfiguruje się w pliku JSON kontrolera montażu pod kluczem `exter
 Sekcja `gps` włącza odbiornik NMEA 0183 (UART/USB) albo symulator. Pozycję
 geograficzną można pobrać przez RPC `WeatherService.GetGpsPosition` (a przez
 web proxy — `GET /api/weather/gps`); gdy odbiornik nie jest podłączony,
-zwracany jest `fix_valid = false` z zerowymi współrzędnymi.
+zwracany jest `fix_valid = false` z zerowymi współrzędnymi. Przed uzyskaniem
+pierwszego fixa odbiornik nadal raportuje `satellites_visible`,
+`satellites_in_view` (GSV), `hdop`, `fix_quality` oraz `timestamp` ostatniej
+sentencji — UI może więc pokazywać postęp akwizycji satelitów.
 
 Gdy sterownik montażu jest uruchomiony z włączoną integracją pogodową
 (`weather_enabled`), poprawny fix GPS jest automatycznie stosowany jako

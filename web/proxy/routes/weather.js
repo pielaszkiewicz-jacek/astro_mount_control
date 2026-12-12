@@ -23,7 +23,9 @@ const { errorResponse } = require('../grpc/converters');
  * GET /api/weather/gps
  * Returns the latest GPS fix from the weather service.
  * `fix_valid=false` means no receiver is attached or the receiver has no fix
- * (coordinates are then zero and must not be applied to the mount).
+ * (coordinates/altitude are then zero and must not be applied to the mount).
+ * Satellite counts, HDOP and the last-sentence timestamp are still reported so
+ * the UI can show acquisition progress while waiting for a fix.
  */
 router.get('/gps', async (req, res) => {
   try {
@@ -34,6 +36,8 @@ router.get('/gps', async (req, res) => {
       altitude_m: gps.altitude_m || 0,
       timestamp: gps.timestamp ? (Number(gps.timestamp.seconds) || 0) : 0,
       satellites_visible: gps.satellites_visible || 0,
+      satellites_in_view: gps.satellites_in_view || 0,
+      fix_quality: gps.fix_quality || 0,
       hdop: gps.hdop || 0,
       fix_valid: !!gps.fix_valid,
     });
