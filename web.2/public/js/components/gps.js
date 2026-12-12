@@ -71,7 +71,7 @@ const GPSComponent = (() => {
           </div>
         </div>
 
-        <div id="gps-status" class="weather-safety" style="margin-top:12px; padding:10px 16px; border-radius:8px; font-weight:600; text-align:center; background:var(--color-text-secondary, rgba(128,128,128,0.12)); color:var(--color-text-secondary);">
+        <div id="gps-status" class="weather-safety" style="margin-top:12px; padding:10px 16px; border-radius:8px; font-weight:600; text-align:center; background:var(--color-surface-2, rgba(255,255,255,0.08)); color:var(--color-text, #e0e0e0);">
           🛰 Waiting for GPS data…
         </div>
 
@@ -132,8 +132,8 @@ const GPSComponent = (() => {
           status.style.color = 'var(--color-success)';
         } else if (!hasData) {
           status.textContent = '🛰 Waiting for GPS data — no sentences received yet';
-          status.style.background = 'var(--color-text-secondary, rgba(128,128,128,0.12))';
-          status.style.color = 'var(--color-text-secondary)';
+          status.style.background = 'var(--color-surface-2, rgba(255,255,255,0.08))';
+          status.style.color = 'var(--color-text, #e0e0e0)';
         } else if (satsView > 0 || satsUsed > 0) {
           const shown = satsView > 0 ? satsView : satsUsed;
           status.textContent = `⚠️ No GPS fix — ${shown} satellite${shown === 1 ? '' : 's'} in view, waiting for lock`;
