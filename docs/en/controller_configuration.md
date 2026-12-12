@@ -228,6 +228,7 @@ read: [`Configuration::getCanOpenConfig()`](src/config/configuration.cpp:302).
 | `latitude` | float | -90.0 to 90.0 | `52.0` | Observatory latitude (degrees) |
 | `longitude` | float | -180.0 to 180.0 | `21.0` | Longitude (degrees, +E) |
 | `altitude` | float | 0.0 to 10000.0 | `100.0` | Elevation above sea level (meters) |
+| `ignore_errors` | boolean | `true`, `false` | `true` | Continue-on-error policy: an error during tracking is logged, the drive faults are cleared and tracking resumes — the status stays `TRACKING` (never `IDLE`). Consecutive attempts are bounded by `tracking_error_retries`. `false` latches `ERROR` (legacy behaviour) |
 | `mount_height` | float | 0.0 to 10.0 | `1.5` | Mount axis height above ground level (m) |
 | `pier_west` | float | -180.0 to 180.0 | `0.0` | Pier offset for the west side of the mount (deg) |
 | `pier_east` | float | -180.0 to 180.0 | `0.0` | Pier offset for the east side of the mount (deg) |

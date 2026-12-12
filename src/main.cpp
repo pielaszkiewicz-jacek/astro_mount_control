@@ -274,6 +274,7 @@ int main(int argc, char* argv[]) {
         mount_cfg.tracking_catchup_acceleration = cfg_mount.tracking_catchup_acceleration;
         mount_cfg.tracking_mode = cfg_mount.tracking_mode;
         mount_cfg.auto_track_after_goto = cfg_mount.auto_track_after_goto;
+        mount_cfg.ignore_errors = cfg_mount.ignore_errors;
         controller_config.tracking_log_enabled = cfg_mount.tracking_log_enabled;
         controller_config.tracking_log_directory = cfg_mount.tracking_log_directory;
         controller_config.tracking_log_interval_ms = cfg_mount.tracking_log_interval_ms;

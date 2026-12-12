@@ -1085,6 +1085,7 @@ grpc::Status MountControllerServiceImpl::SendGuiderCorrection(grpc::ServerContex
         response->set_tracking_pos_velocity_margin(config.mount_config.tracking_pos_velocity_margin);
         response->set_tracking_mode(config.mount_config.tracking_mode);
         response->set_auto_track_after_goto(config.mount_config.auto_track_after_goto);
+        response->set_ignore_errors(config.mount_config.ignore_errors);
 
         // Tracking/guiding CSV telemetry logger
         response->set_tracking_log_enabled(config.tracking_log_enabled);
@@ -1274,6 +1275,9 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
 
     // ── Auto-track after a normal Goto ────────────────────────────
     if (request->has_auto_track_after_goto()) config.mount_config.auto_track_after_goto = request->auto_track_after_goto();
+
+    // ── Continue-on-error policy ─────────────────────────────────
+    if (request->has_ignore_errors()) config.mount_config.ignore_errors = request->ignore_errors();
 
     // ── Tracking/guiding CSV telemetry logger ─────────────────────
     if (request->has_tracking_log_enabled()) config.tracking_log_enabled = request->tracking_log_enabled();

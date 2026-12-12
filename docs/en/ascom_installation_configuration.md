@@ -457,6 +457,7 @@ tracking_mode
 max_slew_rate, max_tracking_rate
 slew_acceleration, tracking_acceleration
 auto_track_after_slew, auto_track_after_calibration, auto_track_after_goto
+ignore_errors
 meridian_flip_enabled, soft_limits_enabled
 enable_refraction_correction, enable_guider
 guider_max_correction, guider_aggression

@@ -143,6 +143,9 @@ public:
         // once the slew settles. Runtime-modifiable via UpdateConfiguration.
         bool auto_track_after_goto{true};
 
+        // Continue-on-error policy (see config::MountConfig::ignore_errors).
+        bool ignore_errors{true};
+
         // Tracking/guiding CSV telemetry logger.
         bool tracking_log_enabled{false};
         std::string tracking_log_directory{"/var/log/astro-mount/tracking"};

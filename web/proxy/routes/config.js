@@ -173,6 +173,10 @@ function flattenConfig(proto) {
     // Auto-track after a normal Goto (SlewToCoordinates)
     auto_track_after_goto:        proto.auto_track_after_goto !== undefined ? proto.auto_track_after_goto : true,
 
+    // Continue-on-error policy: clear drive faults and keep tracking instead
+    // of latching ERROR (default true).
+    ignore_errors:                proto.ignore_errors !== undefined ? proto.ignore_errors : true,
+
     // Tracking/guiding CSV telemetry logger
     tracking_log_enabled:         proto.tracking_log_enabled !== undefined ? proto.tracking_log_enabled : false,
     tracking_log_directory:       proto.tracking_log_directory || '/var/log/astro-mount/tracking',

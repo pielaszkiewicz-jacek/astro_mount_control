@@ -50,6 +50,7 @@ Legenda:
 | `equatorial_tracking_velocity_mode` | TAK (legacy) | Restart | TAK |
 | `tracking_mode` | TAK | Restart | TAK |
 | `auto_track_after_goto` | TAK | Runtime | TAK |
+| `ignore_errors` | TAK | Runtime | TAK |
 | `tracking_pos_velocity_factor` | TAK | Runtime | TAK |
 | `tracking_pos_lead_seconds` | TAK | Runtime | TAK |
 | `tracking_pos_velocity_margin` | TAK | Runtime | TAK |

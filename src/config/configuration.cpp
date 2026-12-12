@@ -291,6 +291,7 @@ public:
         config.tracking_error_retries = mount.value("tracking_error_retries", 3);
         config.tracking_mode = mount.value("tracking_mode", "auto");
         config.auto_track_after_goto = mount.value("auto_track_after_goto", true);
+        config.ignore_errors = mount.value("ignore_errors", true);
         config.tracking_log_enabled = mount.value("tracking_log_enabled", false);
         config.tracking_log_directory = mount.value("tracking_log_directory", "/var/log/astro-mount/tracking");
         config.tracking_log_interval_ms = mount.value("tracking_log_interval_ms", 500);

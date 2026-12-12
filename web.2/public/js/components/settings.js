@@ -81,6 +81,7 @@ const SettingsComponent = (() => {
         { key: 'slew_acceleration', label: 'Slew Acceleration (servo °/s²)', type: 'number', min: 1, max: 10000, step: 10 },
         { key: 'tracking_acceleration', label: 'Tracking Acceleration (servo °/s²)', type: 'number', min: 0.1, max: 10000, step: 10 },
         { key: 'auto_track_after_goto', label: 'Auto-Track After Goto', type: 'checkbox', help: 'Automatically start sidereal tracking of the Goto target once the slew settles.' },
+        { key: 'ignore_errors', label: 'Ignore Controller Errors', type: 'checkbox', help: 'On a controller error during tracking: log it, clear drive faults and keep tracking (status stays TRACKING, never IDLE). Disable to latch ERROR.' },
       ],
     },
     {

@@ -791,6 +791,12 @@ message Configuration {
     // UpdateConfiguration (no controller restart required).
     optional bool auto_track_after_goto = 112;
 
+    // Continue-on-error policy. When true (default), an error that interrupts
+    // an active tracking session is logged, drive faults are cleared and
+    // tracking is resumed while the mount status stays TRACKING (never IDLE).
+    // When false the controller latches ERROR (legacy behaviour).
+    optional bool ignore_errors = 116;
+
     // Tracking/guiding telemetry CSV logger.
     // When enabled, the controller writes mount position, axis positions,
     // rates, tracking errors and UTC timestamps to a CSV file while tracking

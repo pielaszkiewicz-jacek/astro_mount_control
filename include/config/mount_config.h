@@ -156,6 +156,14 @@ struct MountConfig {
     // the mount automatically starts sidereal tracking of the Goto target once
     // the slew settles. Runtime-modifiable via UpdateConfiguration.
     bool auto_track_after_goto{true};
+
+    // Continue-on-error policy. When true (default), an error that interrupts
+    // an active tracking session is logged, the drive faults are cleared and
+    // tracking is resumed WITHOUT leaving the TRACKING state (up to
+    // TrackingConfig::tracking_error_retries consecutive attempts). When false,
+    // the controller latches ERROR (legacy behaviour). Runtime-modifiable via
+    // UpdateConfiguration.
+    bool ignore_errors{true};
     
     // Environmental defaults
     double default_temperature{15.0};

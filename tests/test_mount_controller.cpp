@@ -29,6 +29,10 @@ protected:
         config_.mount_config.latitude = 52.0;
         config_.mount_config.longitude = 21.0;
         config_.mount_config.altitude = 100.0;
+        // Most tests assert legacy behaviour: an error latches ERROR.  The
+        // production default is ignore_errors=true; the tests that exercise
+        // that policy enable it explicitly.
+        config_.mount_config.ignore_errors = false;
         // Slew rate used by the SimulatedHAL: high enough that any realistic
         // test target (up to 180° away) is reached within the ~10s polling
         // windows used by the *ReachesTarget tests.  The meridian-flip tests
@@ -656,6 +660,49 @@ TEST_F(MountControllerTest, EquatorialNanGuard) {
     auto status_recovered = controller_->getStatus();
     EXPECT_EQ(status_recovered.state, MountController::MountStatus::State::IDLE)
         << "Should recover to IDLE after clearErrors()";
+}
+
+TEST_F(MountControllerTest, IgnoreErrorsDefaultsToTrue) {
+    // The production default is to ignore controller errors and keep going.
+    MountController::ControllerConfig fresh;
+    EXPECT_TRUE(fresh.mount_config.ignore_errors);
+}
+
+TEST_F(MountControllerTest, IgnoreErrorsRecoversFromTrackingError) {
+    // With ignore_errors=true a numerical glitch must be cleared and tracking
+    // resumed in place; the mount status must never drop to IDLE.
+    config_.mount_config.ignore_errors = true;
+    config_.tracking_config.tracking_error_retries = 10;
+    config_.safety_config.meridian_flip_enabled = false;
+    controller_->initialize(config_);
+
+    double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    double lst = core::AstronomicalCalculations::calculateLST(jd, config_.mount_config.longitude);
+    ASSERT_TRUE(controller_->startTracking(lst, 45.0, config::TrackingMode::SIDEREAL));
+    std::this_thread::sleep_for(200ms);
+    ASSERT_EQ(controller_->getStatus().state,
+              MountController::MountStatus::State::TRACKING);
+
+    controller_->applyGuiderCorrection(
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN());
+
+    bool saw_idle = false;
+    bool saw_tracking_after_error = false;
+    for (int i = 0; i < 40; ++i) {
+        auto st = controller_->getStatus();
+        if (st.state == MountController::MountStatus::State::IDLE) saw_idle = true;
+        if (i > 10 && st.state == MountController::MountStatus::State::TRACKING) {
+            saw_tracking_after_error = true;
+        }
+        std::this_thread::sleep_for(50ms);
+    }
+
+    EXPECT_FALSE(saw_idle) << "ignore_errors must not transition the mount to IDLE";
+    EXPECT_TRUE(saw_tracking_after_error)
+        << "tracking did not resume after an ignored controller error";
+
+    controller_->stop();
 }
 
 // ============================================

@@ -2632,6 +2632,19 @@ public:
                     ? 1000000 / std::max(1, config_.tracking_config.calc_update_hz)
                     : config_.tracking_config.tracking_update_ms * 1000);
             auto last_iteration = std::chrono::steady_clock::now();
+            // ignore_errors recovery: when a controller error interrupts an
+            // active tracking session, re-enter the loop after clearing the
+            // drive faults so the status stays TRACKING (never IDLE). Bounded
+            // by tracking_error_retries to avoid an endless retry loop when the
+            // underlying condition is persistent.
+            const int max_ignored_errors =
+                std::max(1, config_.tracking_config.tracking_error_retries);
+            int ignored_error_count = 0;
+            // Declared outside the retry loop: the auto-restart policy after the
+            // loop also needs the final state/message.
+            MountStatus::State exit_state{};
+            std::string exit_error;
+            for (;;) {
             while (tracking_active_) {
                 std::this_thread::sleep_for(calc_period);
                 
@@ -5034,13 +5047,100 @@ public:
             }
             
             // Capture state after tracking-loop exit for callback invocation outside lock.
-            MountStatus::State exit_state;
-            std::string exit_error;
             {
                 std::lock_guard<std::shared_mutex> lock(*state_mutex_);
                 exit_state = state_;
                 exit_error = error_message_;
             }
+
+            // ignore_errors: log the event, reset the drive faults and resume
+            // tracking in place.  The mount must NOT transition to IDLE for an
+            // error that happened while tracking was active.
+            if (exit_state == MountStatus::State::ERROR &&
+                config_.mount_config.ignore_errors &&
+                tracking_active_ &&
+                ignored_error_count < max_ignored_errors) {
+                ++ignored_error_count;
+                MOUNT_LOG_WARN("Controller error ignored (ignore_errors=true, "
+                               "attempt {}/{}): '{}' — clearing drive errors and "
+                               "resuming tracking",
+                               ignored_error_count, max_ignored_errors, exit_error);
+                // Halt the drives first (the loop may have exited with a
+                // velocity command latched), then clear the CiA 402 faults and
+                // re-enable both motors.
+                publishStop();
+                if (hal_axis1_motor_) hal_axis1_motor_->stop();
+                if (hal_axis2_motor_) hal_axis2_motor_->stop();
+                resetHalFaults();
+                // Reset the transient detection state that tripped the guard so
+                // the resumed session starts from a clean slate.
+                dec_desync_count_ = 0;
+                large_residual_count_ = 0;
+                last_dec_residual_ = std::numeric_limits<double>::quiet_NaN();
+                last_large_residual_ = std::numeric_limits<double>::quiet_NaN();
+                stall_check_initialized_ = false;
+                catchup_active_axis1_ = false;
+                catchup_active_axis2_ = false;
+                last_sent_rate_1_ = std::numeric_limits<double>::quiet_NaN();
+                last_sent_rate_2_ = std::numeric_limits<double>::quiet_NaN();
+                // Re-seed the integrator from the physical drive BEFORE resuming:
+                // a NaN position left by the guard would otherwise re-trigger it
+                // immediately. refreshPositionsFromHAL() is not used here because
+                // it deliberately skips untrusted incremental drive counters.
+                double seed1 = std::numeric_limits<double>::quiet_NaN();
+                double seed2 = std::numeric_limits<double>::quiet_NaN();
+                try {
+                    if (hal_axis1_motor_) {
+                        seed1 = applyAxis1Inversion(hal_axis1_motor_->getActualPosition());
+                    }
+                    if (hal_axis2_motor_) {
+                        seed2 = applyAxis2Inversion(hal_axis2_motor_->getActualPosition());
+                    }
+                } catch (const std::exception& e) {
+                    MOUNT_LOG_WARN("ignore_errors recovery: drive position read failed: {}",
+                                   e.what());
+                }
+                {
+                    std::lock_guard<std::shared_mutex> lock(*state_mutex_);
+                    if (std::isfinite(seed1)) {
+                        raw_servo_axis1_position_ = seed1;
+                        axis1_position_ = seed1 + home_offset_axis1_;
+                    }
+                    if (std::isfinite(seed2)) {
+                        raw_servo_axis2_position_ = seed2;
+                        axis2_position_ = seed2 + home_offset_axis2_;
+                    }
+                    // Never resume with a non-finite integrator or controller state.
+                    if (!std::isfinite(axis1_position_)) axis1_position_ = 0.0;
+                    if (!std::isfinite(axis2_position_)) axis2_position_ = 0.0;
+                    axis1_rate_ = 0.0;
+                    axis2_rate_ = 0.0;
+                    guider_pos_offset_axis1_ = 0.0;
+                    guider_pos_offset_axis2_ = 0.0;
+                    guider_delta_axis1_ = 0.0;
+                    guider_delta_axis2_ = 0.0;
+                    drift_trim_axis1_ = 0.0;
+                    drift_trim_axis2_ = 0.0;
+                    drift_correction_initialized_ = false;
+                    accumulated_correction_axis1_ = 0.0;
+                    accumulated_correction_axis2_ = 0.0;
+                    smoothed_rate_factor_ = 1.0;
+                    rate_factor_primed_ = false;
+                    state_ = MountStatus::State::TRACKING;
+                    error_message_.clear();
+                }
+                // Drop any NaN/Inf state captured by the position Kalman filter
+                // (a numerical glitch would otherwise immediately re-trigger the
+                // same guard on the resumed session).
+                if (position_kf_ && position_kf_->initialized) {
+                    position_kf_->init(axis1_position_, axis2_position_,
+                                       config_.mount_config.process_noise,
+                                       config_.mount_config.measurement_noise);
+                }
+                notifyStatusChanged();  // stays TRACKING — never IDLE
+                continue;
+            }
+
             if (exit_state == MountStatus::State::ERROR) {
                 // Stop motors immediately on error. The tracking loop may have exited
                 // due to a soft-limit violation, NaN/Inf detection, or HAL safety error
@@ -5064,6 +5164,10 @@ public:
                 // Tracking stopped externally via stop()
                 notifyStatusChanged();
             }
+
+            // Normal exit — leave the ignore_errors retry loop.
+            break;
+            }  // end for (;;) ignore_errors retry loop
 
             // The calc loop is the producer for the io threads.  Once it exits,
             // signal them to terminate so they do not linger until the next join;
@@ -5394,17 +5498,11 @@ public:
         notifyStatusChanged();  // PARKED → IDLE
     }
 
-    void clearErrors() {
-        // Join any background thread first — it may be in an ERROR loop
-        joinWorkThread();
-        
-        // ── Reset HAL errors on both axes ALWAYS ─────────────────────
-        // Drive-level faults (CiA 402 fault state) can occur even when
-        // the controller state_ is not ERROR (e.g. IDLE after a quick
-        // stop).  The fault reset and motor re-enable must run
-        // unconditionally so the user can recover from hardware faults
-        // regardless of the logical controller state.
-        
+    // Reset drive-level faults (CiA 402) and re-enable both motors.  Does NOT
+    // change the controller state: it is shared by clearErrors() (which then
+    // transitions ERROR → IDLE) and by the ignore_errors recovery path (which
+    // must stay in TRACKING).
+    void resetHalFaults() {
         if (hal_safety_monitor_) {
             try {
                 hal_safety_monitor_->clearErrors(0);
@@ -5432,7 +5530,20 @@ public:
                 MOUNT_LOG_WARN("HAL axis 1 clearErrors exception: {}", e.what());
             }
         }
+    }
+
+    void clearErrors() {
+        // Join any background thread first — it may be in an ERROR loop
+        joinWorkThread();
         
+        // ── Reset HAL errors on both axes ALWAYS ─────────────────────
+        // Drive-level faults (CiA 402 fault state) can occur even when
+        // the controller state_ is not ERROR (e.g. IDLE after a quick
+        // stop).  The fault reset and motor re-enable must run
+        // unconditionally so the user can recover from hardware faults
+        // regardless of the logical controller state.
+        resetHalFaults();
+
         // ── Reset controller state if in ERROR ──────────────────────
         bool was_error = false;
         {
@@ -8169,6 +8280,7 @@ public:
                 m["longitude"] = config_.mount_config.longitude;
             if (config_.mount_config.altitude != 0.0 || !m.contains("altitude"))
                 m["altitude"] = config_.mount_config.altitude;
+            m["ignore_errors"] = config_.mount_config.ignore_errors;
             // DUT1 = UT1 - UTC is a meaningful value even when 0.0.
             m["dut1_seconds"] = config_.mount_config.dut1_seconds;
 

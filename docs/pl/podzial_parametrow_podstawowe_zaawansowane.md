@@ -27,7 +27,7 @@ kalibracyjne i tuningowe trafiają do sekcji zaawansowanej.
 | Grupa (ID) | Etykieta | Pola |
 |---|---|---|
 | `mount_location` | Lokalizacja montażu | `latitude`, `longitude`, `altitude` |
-| `mount_general` | Montaż — ogólne | `mount_type`, `max_slew_rate`, `max_tracking_rate`, `slew_acceleration`, `tracking_acceleration`, `auto_track_after_goto` |
+| `mount_general` | Montaż — ogólne | `mount_type`, `max_slew_rate`, `max_tracking_rate`, `slew_acceleration`, `tracking_acceleration`, `auto_track_after_goto`, `ignore_errors` |
 | `mount_environmental` | Montaż — środowisko | `default_temperature`, `default_pressure`, `default_humidity` |
 | `mount_tolerances` | Tolerancje | `position_tolerance`, `rate_tolerance` |
 | `mount_meridian_flip` | Meridian Flip | `meridian_flip_enabled`, `meridian_flip_delay_minutes`, `meridian_flip_hysteresis_degrees`, `meridian_flip_timeout_seconds` |
