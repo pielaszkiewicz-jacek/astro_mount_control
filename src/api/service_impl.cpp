@@ -5,6 +5,7 @@
 #include "core/astronomical_calculations.h"
 #include "proto/mount_controller.pb.h"
 #include "proto/mount_controller.grpc.pb.h"
+#include "db/proto/object_database.grpc.pb.h"
 #include <google/protobuf/util/time_util.h>
 #include <nlohmann/json.hpp>
 #include <chrono>
@@ -13,6 +14,7 @@
 #include <iomanip>
 #include <fstream>
 #include <filesystem>
+#include <cstdlib>
 #ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
@@ -1134,10 +1136,14 @@ grpc::Status MountControllerServiceImpl::SendGuiderCorrection(grpc::ServerContex
         // Per-axis rotation direction inversion
         // Meridian flip configuration
         response->set_meridian_flip_enabled(config.safety_config.meridian_flip_enabled);
+        response->set_meridian_flip_meridian_trigger_enabled(
+            config.safety_config.meridian_flip_meridian_trigger_enabled);
         response->set_meridian_flip_delay_minutes(config.safety_config.meridian_flip_delay_minutes);
         response->set_meridian_flip_hysteresis_degrees(config.safety_config.meridian_flip_hysteresis_degrees);
         response->set_meridian_flip_timeout_seconds(config.safety_config.meridian_flip_timeout_seconds);
         response->set_meridian_flip_dec_mode(config.safety_config.meridian_flip_dec_mode);
+        response->set_max_winding_axis1_degrees(config.safety_config.max_winding_axis1_degrees);
+        response->set_max_winding_axis2_degrees(config.safety_config.max_winding_axis2_degrees);
         
         // Soft limits configuration
         response->set_soft_limits_enabled(config.safety_config.soft_limits_enabled);
@@ -1363,6 +1369,9 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
 
     // ── Meridian flip configuration ──────────────────────────────
     if (request->has_meridian_flip_enabled()) config.safety_config.meridian_flip_enabled = request->meridian_flip_enabled();
+    if (request->has_meridian_flip_meridian_trigger_enabled())
+        config.safety_config.meridian_flip_meridian_trigger_enabled =
+            request->meridian_flip_meridian_trigger_enabled();
     if (request->meridian_flip_delay_minutes() != 0.0) config.safety_config.meridian_flip_delay_minutes = request->meridian_flip_delay_minutes();
     if (request->meridian_flip_hysteresis_degrees() != 0.0) config.safety_config.meridian_flip_hysteresis_degrees = request->meridian_flip_hysteresis_degrees();
     if (request->meridian_flip_timeout_seconds() != 0.0) config.safety_config.meridian_flip_timeout_seconds = request->meridian_flip_timeout_seconds();
@@ -1374,6 +1383,8 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
             config.safety_config.meridian_flip_dec_mode = dec_mode;
         }
     }
+    if (request->max_winding_axis1_degrees() > 0.0) config.safety_config.max_winding_axis1_degrees = request->max_winding_axis1_degrees();
+    if (request->max_winding_axis2_degrees() > 0.0) config.safety_config.max_winding_axis2_degrees = request->max_winding_axis2_degrees();
     
     // ── Soft limits configuration ────────────────────────────────
     if (request->has_soft_limits_enabled()) config.safety_config.soft_limits_enabled = request->soft_limits_enabled();
@@ -2376,12 +2387,67 @@ grpc::Status MountControllerServiceImpl::Home(
     google::protobuf::Empty* response) {
     
     try {
-        API_LOG_INFO("Home called: axis1={:.4f}°, axis2={:.4f}°",
-                     request->axis1(), request->axis2());
-        
-        if (!controller_.home(*request)) {
+        astro_mount::MountHomingRequest resolved = *request;
+
+        // Optional database lookup: if an object query (name / catalog
+        // designation) is given and no explicit RA/Dec position was supplied,
+        // resolve it through the object database service before homing.
+        if (!request->has_ra_hours() && !request->has_dec_degrees() &&
+            !request->object_query().empty()) {
+            const char* db_host_env = std::getenv("DB_GRPC_HOST");
+            const char* db_port_env = std::getenv("DB_GRPC_PORT");
+            const std::string db_host = (db_host_env && *db_host_env) ? db_host_env : "127.0.0.1";
+            const std::string db_port = (db_port_env && *db_port_env) ? db_port_env : "50052";
+            const std::string db_address = db_host + ":" + db_port;
+
+            auto channel = grpc::CreateChannel(db_address, grpc::InsecureChannelCredentials());
+            auto stub = astro_objects::ObjectDatabaseService::NewStub(channel);
+
+            astro_objects::ObjectSearchRequest search;
+            search.set_query(request->object_query());
+            astro_objects::ObjectList list;
+            grpc::ClientContext db_ctx;
+            db_ctx.set_deadline(std::chrono::system_clock::now() + std::chrono::seconds(3));
+            const auto db_status = stub->SearchObjects(&db_ctx, search, &list);
+            if (!db_status.ok()) {
+                API_LOG_ERROR("Home: object database lookup '{}' failed on {}: {}",
+                              request->object_query(), db_address, db_status.error_message());
+                return grpc::Status(grpc::StatusCode::UNAVAILABLE,
+                    "Object database unavailable while resolving '" +
+                    request->object_query() + "': " + db_status.error_message());
+            }
+            if (list.objects_size() == 0) {
+                API_LOG_WARN("Home: object '{}' not found in database",
+                             request->object_query());
+                return grpc::Status(grpc::StatusCode::NOT_FOUND,
+                    "Object not found in database: " + request->object_query());
+            }
+            const auto& obj = list.objects(0);
+            resolved.set_ra_hours(obj.ra_hours());
+            resolved.set_dec_degrees(obj.dec_degrees());
+            if (resolved.object_name().empty()) {
+                resolved.set_object_name(
+                    !obj.name().empty() ? obj.name() : obj.catalog_name());
+            }
+            resolved.clear_object_query();
+            API_LOG_INFO("Home: object '{}' resolved from database '{}' → "
+                         "RA={:.6f}h Dec={:.4f}°",
+                         resolved.object_name(), request->object_query(),
+                         resolved.ra_hours(), resolved.dec_degrees());
+        }
+
+        API_LOG_INFO("Home called: axis1={} axis2={} ra={} dec={} ref={} object='{}'",
+                     request->has_axis1() ? std::to_string(request->axis1()) : "unset",
+                     request->has_axis2() ? std::to_string(request->axis2()) : "unset",
+                     resolved.has_ra_hours() ? std::to_string(resolved.ra_hours()) : "unset",
+                     resolved.has_dec_degrees() ? std::to_string(resolved.dec_degrees()) : "unset",
+                     static_cast<int>(request->reference()),
+                     resolved.object_name());
+
+        if (!controller_.home(resolved)) {
             return grpc::Status(grpc::StatusCode::INTERNAL,
-                               "Failed to home mount — mount must be IDLE or ERROR state");
+                               "Failed to home mount — mount must be IDLE or ERROR state, "
+                               "and the reference must be valid for the mount type");
         }
         
         return grpc::Status::OK;

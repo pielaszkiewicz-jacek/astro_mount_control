@@ -764,6 +764,14 @@ message Configuration {
     //   "negate"     – axis2 == -sky Dec on the other side (classic GEM)
     //   "complement" – axis2 == 180° - sky Dec (Dec measured from the pole)
     string meridian_flip_dec_mode = 117;
+    // Maximum acceptable accumulated winding from Home per axis [degrees].
+    // axis1 (HA) triggers the automatic flip when |winding| reaches this value;
+    // axis2 (Dec) bounds the winding of computed flip targets.
+    double max_winding_axis1_degrees = 118;
+    double max_winding_axis2_degrees = 119;
+    // Enable the one-shot meridian-crossing trigger (folded HA > hysteresis).
+    // false = rely solely on the winding-based trigger.
+    optional bool meridian_flip_meridian_trigger_enabled = 120;
 
     reserved 55, 56;
 
@@ -1412,10 +1420,43 @@ enum HALFeature {
 }
 
 // Mount homing request — sets the internal reference position for the
-// mount axes to known telescope coordinates.  Used after physically
-// pointing the telescope at a known celestial object (e.g. Polaris)
-// to establish a correct coordinate reference before tracking.
+// mount axes.  Used after physically pointing the telescope at a known
+// celestial object (e.g. Polaris) to establish a correct coordinate reference
+// before tracking.  The reference can be supplied in three ways:
+//   1. an object position (ra_hours/dec_degrees) or an object query resolved
+//      against the object database (object_query),
+//   2. explicit telescope axis coordinates (axis1/axis2) — legacy behaviour,
+//   3. a reference preset (reference) when neither of the above is supplied:
+//      EQUATORIAL -> north pole by default, ALT_AZ -> zenith/west by default,
+//      CASUAL -> current pose becomes the arbitrary mount-frame zero.
 message MountHomingRequest {
-    double axis1 = 1;  // Telescope axis1 position [degrees] (HA for equatorial, altitude for alt-az/casual)
-    double axis2 = 2;  // Telescope axis2 position [degrees] (Dec for equatorial, azimuth for alt-az/casual)
+    enum HomeReference {
+        HOME_REFERENCE_AUTO = 0;        // Type default: EQ=NCP, ALT_AZ=zenith/west, CASUAL=arbitrary zero
+        HOME_REFERENCE_NORTH_POLE = 1;  // EQUATORIAL: HA=0°, Dec=+90°
+        HOME_REFERENCE_SOUTH_POLE = 2;  // EQUATORIAL: HA=0°, Dec=-90°
+        HOME_REFERENCE_ZENITH = 3;      // ALT_AZ: altitude=90°, azimuth=270° (az arbitrary at zenith)
+        HOME_REFERENCE_WEST = 4;        // ALT_AZ: altitude=0°, azimuth=270° (western horizon)
+    }
+
+    // Explicit telescope axis coordinates [degrees].  Optional: when omitted
+    // and no object/reference is supplied, the type default reference is used.
+    optional double axis1 = 1;  // HA (EQUATORIAL) / altitude (ALT_AZ/CASUAL)
+    optional double axis2 = 2;  // Dec (EQUATORIAL) / azimuth (ALT_AZ/CASUAL)
+
+    // Optional known object position (equatorial coordinates, same convention
+    // as SlewToEquatorial / the object database: RA in hours, Dec in degrees).
+    optional double ra_hours = 3;
+    optional double dec_degrees = 4;
+
+    // Optional object query (name / catalog designation) resolved via the
+    // object database service SearchObjects before homing.
+    string object_query = 5;
+
+    // Reference preset used when neither an object nor explicit axis fields
+    // are provided.  Ignored otherwise.
+    HomeReference reference = 6;
+
+    // Optional human-readable object name (filled automatically for a resolved
+    // object_query).  Used for logging only.
+    string object_name = 7;
 }

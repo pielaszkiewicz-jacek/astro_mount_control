@@ -82,12 +82,25 @@ app.post('/api/clear-errors', async (req, res) => {
 
 app.post('/api/home', async (req, res) => {
   try {
-    const { axis1, axis2 } = req.body;
-    if (axis1 === undefined || axis2 === undefined) {
-      return errorResponse(res, 400, 'Missing required fields: axis1, axis2');
+    const {
+      axis1, axis2, ra_hours, dec_degrees, object_query, object_name, reference,
+    } = req.body || {};
+    const request = {};
+    if (axis1 !== undefined || axis2 !== undefined) {
+      request.axis1 = Number(axis1 ?? 0);
+      request.axis2 = Number(axis2 ?? 0);
     }
-    await grpcCall('Home', { axis1, axis2 });
-    res.json({ success: true, message: `Mount homed to axis1=${axis1}°, axis2=${axis2}°` });
+    if (ra_hours !== undefined) request.ra_hours = Number(ra_hours);
+    if (dec_degrees !== undefined) request.dec_degrees = Number(dec_degrees);
+    if (object_query !== undefined && object_query !== '') request.object_query = String(object_query);
+    if (object_name !== undefined && object_name !== '') request.object_name = String(object_name);
+    if (reference !== undefined && reference !== null && reference !== '') request.reference = reference;
+    if (Object.keys(request).length === 0) {
+      return errorResponse(res, 400,
+        'Missing fields: provide axis1/axis2, ra_hours+dec_degrees, object_query, or reference');
+    }
+    await grpcCall('Home', request);
+    res.json({ success: true, message: 'Mount reference set' });
   } catch (err) {
     errorResponse(res, 502, 'Home failed', err.message);
   }

@@ -543,12 +543,43 @@
               <div class="control-form">
                 <div class="form-row">
                   <div class="form-group" style="flex:1;">
+                    <label for="home-ref-mode" data-i18n="home.ref_mode_label">Reference source</label>
+                    <select id="home-ref-mode" class="form-input">
+                      <option value="axes" data-i18n="home.ref_axes">Explicit axis coordinates</option>
+                      <option value="preset_auto" data-i18n="home.ref_auto">Automatic preset (EQ=NCP, ALT_AZ=zenith/west, CASUAL=arbitrary zero)</option>
+                      <option value="preset_north" data-i18n="home.ref_north">EQUATORIAL: North Celestial Pole</option>
+                      <option value="preset_south" data-i18n="home.ref_south">EQUATORIAL: South Celestial Pole</option>
+                      <option value="preset_zenith" data-i18n="home.ref_zenith">ALT_AZ: Zenith / West</option>
+                      <option value="preset_west" data-i18n="home.ref_west">ALT_AZ: West horizon</option>
+                      <option value="object_position" data-i18n="home.ref_position">Object position (RA/Dec)</option>
+                      <option value="object_query" data-i18n="home.ref_query">Object lookup in database</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row" id="home-axes-row">
+                  <div class="form-group" style="flex:1;">
                     <label for="home-axis1" data-i18n="home.axis1_label">Oś 1 (HA / Wysokość) [°]</label>
                     <input type="text" id="home-axis1" class="form-input" value="0" data-angle-type="dec" data-angle-decimals="4" data-angle-decimal="0" data-i18n-placeholder="home.axis1_placeholder" placeholder="e.g. -12° 30' 45.2"" />
                   </div>
                   <div class="form-group" style="flex:1;">
                     <label for="home-axis2" data-i18n="home.axis2_label">Oś 2 (Dec / Azymut) [°]</label>
                     <input type="text" id="home-axis2" class="form-input" value="0" data-angle-type="dec" data-angle-decimals="4" data-angle-decimal="0" data-i18n-placeholder="home.axis2_placeholder" placeholder="e.g. +41° 16' 12.3"" />
+                  </div>
+                </div>
+                <div class="form-row" id="home-position-row" style="display:none;">
+                  <div class="form-group" style="flex:1;">
+                    <label for="home-ra" data-i18n="home.ra_label">RA [h]</label>
+                    <input type="text" id="home-ra" class="form-input" data-i18n-placeholder="home.ra_placeholder" placeholder="e.g. 5.5881" />
+                  </div>
+                  <div class="form-group" style="flex:1;">
+                    <label for="home-dec" data-i18n="home.dec_label">Dec [°]</label>
+                    <input type="text" id="home-dec" class="form-input" data-i18n-placeholder="home.dec_placeholder" placeholder="e.g. 22.0145" />
+                  </div>
+                </div>
+                <div class="form-row" id="home-query-row" style="display:none;">
+                  <div class="form-group" style="flex:1;">
+                    <label for="home-object-query" data-i18n="home.query_label">Object name or catalog ID</label>
+                    <input type="text" id="home-object-query" class="form-input" data-i18n-placeholder="home.query_placeholder" placeholder="e.g. M31, Polaris, NGC 224" />
                   </div>
                 </div>
                 <button id="btn-home" class="btn btn-primary btn-full" data-i18n="btn.home">🏠 Home</button>

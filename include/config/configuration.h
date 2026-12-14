@@ -107,9 +107,17 @@ public:
         
         // Meridian flip configuration
         bool meridian_flip_enabled{true};
+        // Enable the one-shot meridian-crossing trigger.  Default false: the
+        // automatic flip is driven only by the winding-based trigger.
+        bool meridian_flip_meridian_trigger_enabled{false};
         double meridian_flip_delay_minutes{5.0};
         double meridian_flip_hysteresis_degrees{0.5};
         double meridian_flip_timeout_seconds{120.0};
+        // Maximum acceptable accumulated winding from Home per axis [degrees].
+        // axis1 (HA) is the automatic-flip trigger when |winding| >= this value;
+        // axis2 (Dec) bounds the winding of computed flip targets.
+        double max_winding_axis1_degrees{180.0};
+        double max_winding_axis2_degrees{180.0};
         // What the Dec axis must read on the OTHER pier side for the same sky
         // declination (selected after the on-hardware verification test):
         //   "unchanged"  - axis2 == sky Dec on both sides

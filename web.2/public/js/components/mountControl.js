@@ -562,6 +562,12 @@ const MountControlComponent = (() => {
     const homeBtn = $('#btn-home');
     if (homeBtn) homeBtn.addEventListener('click', handleHome);
 
+    const homeMode = $('#home-ref-mode');
+    if (homeMode) {
+      homeMode.addEventListener('change', updateHomeFormVisibility);
+      updateHomeFormVisibility();
+    }
+
     const clearBtn = $('#btn-clear-errors');
     if (clearBtn) clearBtn.addEventListener('click', handleClearErrors);
 
@@ -611,29 +617,71 @@ const MountControlComponent = (() => {
     }
   }
 
+  function updateHomeFormVisibility() {
+    const mode = $('#home-ref-mode')?.value || 'axes';
+    const axesRow = $('#home-axes-row');
+    const posRow = $('#home-position-row');
+    const queryRow = $('#home-query-row');
+    if (axesRow) axesRow.style.display = mode === 'axes' ? '' : 'none';
+    if (posRow) posRow.style.display = mode === 'object_position' ? '' : 'none';
+    if (queryRow) queryRow.style.display = mode === 'object_query' ? '' : 'none';
+  }
+
   async function handleHome() {
     const btn = $('#btn-home');
-    const input1 = $('#home-axis1');
-    const input2 = $('#home-axis2');
     if (btn) btn.disabled = true;
-
-    const axis1 = input1?.getAngleDecimal ? input1.getAngleDecimal() : 0;
-    const axis2 = input2?.getAngleDecimal ? input2.getAngleDecimal() : 0;
-
-    if (!isFinite(axis1) || !isFinite(axis2)) {
-      App.showToast('Invalid axis values — enter DMS format (e.g. 0:0:0.00)', 'error');
-      if (btn) btn.disabled = false;
-      return;
-    }
-
-    if (!confirm(`Set Home reference to:\n  Axis 1 = ${axis1.toFixed(4)}°\n  Axis 2 = ${axis2.toFixed(4)}°\n\nThis does not move the mount. Continue?`)) {
-      if (btn) btn.disabled = false;
-      return;
-    }
-
+    const mode = $('#home-ref-mode')?.value || 'axes';
     try {
-      const result = await Api.homeMount(axis1, axis2);
-      App.showToast(result.message || `Mount homed to axis1=${axis1.toFixed(2)}°, axis2=${axis2.toFixed(2)}°`, 'success');
+      let result;
+      if (mode === 'axes') {
+        const input1 = $('#home-axis1');
+        const input2 = $('#home-axis2');
+        const axis1 = input1?.getAngleDecimal ? input1.getAngleDecimal() : 0;
+        const axis2 = input2?.getAngleDecimal ? input2.getAngleDecimal() : 0;
+        if (!isFinite(axis1) || !isFinite(axis2)) {
+          App.showToast('Invalid axis values — enter DMS format (e.g. 0:0:0.00)', 'error');
+          return;
+        }
+        if (!confirm(`Set Home reference to:\n  Axis 1 = ${axis1.toFixed(4)}°\n  Axis 2 = ${axis2.toFixed(4)}°\n\nThis does not move the mount. Continue?`)) {
+          return;
+        }
+        result = await Api.homeMount(axis1, axis2);
+      } else if (mode === 'object_position') {
+        const ra = parseFloat(($('#home-ra')?.value || '').trim());
+        const dec = parseFloat(($('#home-dec')?.value || '').trim());
+        if (!isFinite(ra) || !isFinite(dec) || dec < -90 || dec > 90) {
+          App.showToast('Invalid object position — enter RA in hours and Dec in degrees [-90..90]', 'error');
+          return;
+        }
+        if (!confirm(`Set Home reference to object position:\n  RA = ${ra} h\n  Dec = ${dec}°\n\nThis does not move the mount. Continue?`)) {
+          return;
+        }
+        result = await Api.homeMount(undefined, undefined, { ra_hours: ra, dec_degrees: dec });
+      } else if (mode === 'object_query') {
+        const query = ($('#home-object-query')?.value || '').trim();
+        if (!query) {
+          App.showToast('Enter an object name or catalog ID', 'error');
+          return;
+        }
+        if (!confirm(`Set Home reference to object found in database:\n  "${query}"\n\nThis does not move the mount. Continue?`)) {
+          return;
+        }
+        result = await Api.homeMount(undefined, undefined, { object_query: query });
+      } else {
+        const presetMap = {
+          preset_auto: 'HOME_REFERENCE_AUTO',
+          preset_north: 'HOME_REFERENCE_NORTH_POLE',
+          preset_south: 'HOME_REFERENCE_SOUTH_POLE',
+          preset_zenith: 'HOME_REFERENCE_ZENITH',
+          preset_west: 'HOME_REFERENCE_WEST',
+        };
+        const reference = presetMap[mode] || 'HOME_REFERENCE_AUTO';
+        if (!confirm(`Set Home reference preset: ${reference}\n\nThis does not move the mount. Continue?`)) {
+          return;
+        }
+        result = await Api.homeMount(undefined, undefined, { reference });
+      }
+      App.showToast(result.message || 'Mount reference set', 'success');
 
       // Force immediate status refresh so the UI shows the new
       // positions without waiting for the next poll cycle.

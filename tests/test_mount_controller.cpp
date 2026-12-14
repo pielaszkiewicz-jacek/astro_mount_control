@@ -1970,6 +1970,7 @@ TEST_F(MountControllerTest, ParkAndUnparkMultipleTimes) {
 TEST_F(MountControllerTest, MeridianFlipDetection) {
     // Verify that tracking past the meridian triggers a pending flip
     config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = true;
     config_.safety_config.meridian_flip_hysteresis_degrees = 0.0001;
     config_.safety_config.meridian_flip_delay_minutes = 5.0; // Long delay to keep it pending
     controller_->initialize(config_);
@@ -2000,6 +2001,7 @@ TEST_F(MountControllerTest, MeridianFlipDetection) {
 TEST_F(MountControllerTest, MeridianFlipExecuted) {
     // Verify that the flip completes: state → MERIDIAN_FLIP → back to TRACKING
     config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = true;
     config_.safety_config.meridian_flip_hysteresis_degrees = 0.0001;
     config_.safety_config.meridian_flip_delay_minutes = 0.0; // Immediate flip
     config_.mount_config.max_slew_rate = 3600.0; // Fast flip (360 deg/iteration)
@@ -2027,6 +2029,7 @@ TEST_F(MountControllerTest, MeridianFlipExecuted) {
 
 TEST_F(MountControllerTest, MeridianFlipInProgressState) {
     // Verify the intermediate MERIDIAN_FLIP state during flip execution
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = true;
     config_.safety_config.meridian_flip_hysteresis_degrees = 0.0001;
     config_.safety_config.meridian_flip_delay_minutes = 0.0;
     config_.mount_config.max_slew_rate = 5.0; // Slow slew so flip takes many iterations
@@ -2132,6 +2135,7 @@ TEST_F(MountControllerTest, MeridianFlipManualTriggerRejected) {
 TEST_F(MountControllerTest, MeridianFlipStatusFields) {
     // Verify getStatus() returns correct meridian fields
     config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = true;
     config_.safety_config.meridian_flip_hysteresis_degrees = 0.0001;
     config_.safety_config.meridian_flip_delay_minutes = 5.0; // Keep pending, don't execute
     controller_->initialize(config_);
@@ -2631,6 +2635,109 @@ TEST_F(MountControllerTest, SoftLimitHaHardLimitBeyond180) {
         << " axis1=" << status.axis1_position
         << " dist1=" << status.soft_limit_distance_axis1;
     EXPECT_FALSE(status.error_message.empty());
+}
+
+// Winding-based flip trigger: axis1 winding (unwrapped, home-referenced HA)
+// beyond max_winding_axis1_degrees must arm and execute the flip even when the
+// meridian-crossing trigger is disabled.
+TEST_F(MountControllerTest, MeridianFlipTriggeredByAxis1Winding) {
+    config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = false;
+    config_.safety_config.meridian_flip_delay_minutes = 0.0;
+    config_.safety_config.max_winding_axis1_degrees = 100.0;
+    config_.safety_config.max_winding_axis2_degrees = 180.0;
+    config_.mount_config.max_slew_rate = 3600.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 101.0))
+        << "Could not accumulate axis1 winding to +101°";
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    auto before = controller_->getStatus();
+    EXPECT_NEAR(before.axis1_position / gear, 101.0, 2.0);
+
+    ASSERT_TRUE(controller_->startTracking(raForHaDegrees(config_, 101.0), 0.0,
+                                           config::TrackingMode::SIDEREAL))
+        << "startTracking at winding +101° should be accepted";
+
+    // Winding trigger → pending (delay 0) → flip → back to TRACKING with the
+    // winding reduced by 180° (101° → about -79°).
+    const auto deadline = std::chrono::steady_clock::now() + 5000ms;
+    bool flipped = false;
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(50ms);
+        auto st = controller_->getStatus();
+        if (st.state == MountController::MountStatus::State::TRACKING &&
+            !st.meridian_flip_pending && !st.meridian_flip_in_progress &&
+            st.axis1_winding_degrees < 50.0) {
+            flipped = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(flipped) << "Winding-triggered flip did not complete";
+
+    auto after = controller_->getStatus();
+    EXPECT_EQ(after.state, MountController::MountStatus::State::TRACKING);
+    EXPECT_EQ(after.pier_side, -1);
+    EXPECT_NEAR(after.axis1_winding_degrees, -79.0, 2.0)
+        << "A 180° flip from +101° winding should land near -79°";
+    EXPECT_LE(std::abs(after.axis1_winding_degrees),
+              config_.safety_config.max_winding_axis1_degrees + 1.0);
+}
+
+// With meridian_flip_meridian_trigger_enabled=false the meridian crossing must
+// not arm a flip while the winding is still below max_winding_axis1_degrees.
+TEST_F(MountControllerTest, MeridianCrossingTriggerCanBeDisabled) {
+    config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.meridian_flip_hysteresis_degrees = 0.0001;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = false;
+    config_.safety_config.meridian_flip_delay_minutes = 0.0;
+    config_.safety_config.max_winding_axis1_degrees = 180.0;
+    config_.mount_config.max_slew_rate = 3600.0;
+    controller_->initialize(config_);
+
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    double ra = core::AstronomicalCalculations::calculateLST(
+        jd, config_.mount_config.longitude);
+    ra = std::fmod(ra, 24.0);
+    if (ra < 0.0) ra += 24.0;
+    ASSERT_TRUE(controller_->startTracking(ra, 45.0, config::TrackingMode::SIDEREAL));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+
+    auto st = controller_->getStatus();
+    EXPECT_EQ(st.state, MountController::MountStatus::State::TRACKING);
+    EXPECT_FALSE(st.meridian_flip_pending);
+    EXPECT_FALSE(st.meridian_flip_in_progress);
+}
+
+// Axis2 winding limit: a flip target whose Dec winding would exceed
+// max_winding_axis2_degrees must be rejected (no pending flip).
+TEST_F(MountControllerTest, MeridianFlipRejectedByAxis2WindingLimit) {
+    config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = true;
+    config_.safety_config.meridian_flip_hysteresis_degrees = 0.0001;
+    config_.safety_config.meridian_flip_delay_minutes = 0.0;
+    config_.safety_config.meridian_flip_dec_mode = "complement";
+    config_.safety_config.max_winding_axis1_degrees = 180.0;
+    config_.safety_config.max_winding_axis2_degrees = 90.0;
+    config_.mount_config.max_slew_rate = 3600.0;
+    controller_->initialize(config_);
+
+    // HA≈0, Dec=0 with complement mode → flip Dec target = 180° (axis2
+    // winding 180° > max_winding_axis2_degrees=90°) → target rejected.
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    double ra = core::AstronomicalCalculations::calculateLST(
+        jd, config_.mount_config.longitude);
+    ra = std::fmod(ra, 24.0);
+    if (ra < 0.0) ra += 24.0;
+    ASSERT_TRUE(controller_->startTracking(ra, 0.0, config::TrackingMode::SIDEREAL));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+
+    auto st = controller_->getStatus();
+    EXPECT_EQ(st.state, MountController::MountStatus::State::TRACKING);
+    EXPECT_FALSE(st.meridian_flip_pending);
+    EXPECT_FALSE(st.meridian_flip_in_progress);
 }
 
 // When the accumulated HA coordinate sits near a cable-wrap limit, the target's
@@ -3441,6 +3548,174 @@ TEST_F(MountControllerTest, AltitudeAxisNoWrapping) {
     controller_->slewToHorizontal(75.0, 180.0);
     status = controller_->getStatus();
     EXPECT_DOUBLE_EQ(status.axis1_target, 75.0 * gear1);
+}
+
+// ============================================
+// HOME REFERENCE / OBJECT TESTS
+// ============================================
+
+TEST_F(MountControllerTest, HomeDefaultEquatorialUsesNorthCelestialPole) {
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest req;  // no fields → AUTO reference
+    ASSERT_TRUE(controller_->home(req));
+    auto st = controller_->getStatus();
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    EXPECT_TRUE(st.homed);
+    EXPECT_NEAR(st.axis1_position / gear1, 0.0, 1e-6);
+    EXPECT_NEAR(st.axis2_position / gear2, 90.0, 1e-6);
+}
+
+TEST_F(MountControllerTest, HomeEquatorialSouthPoleReference) {
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest req;
+    req.set_reference(astro_mount::MountHomingRequest::HOME_REFERENCE_SOUTH_POLE);
+    ASSERT_TRUE(controller_->home(req));
+    auto st = controller_->getStatus();
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    EXPECT_TRUE(st.homed);
+    EXPECT_NEAR(st.axis1_position / gear1, 0.0, 1e-6);
+    EXPECT_NEAR(st.axis2_position / gear2, -90.0, 1e-6);
+}
+
+TEST_F(MountControllerTest, HomeEquatorialFromObjectPosition) {
+    controller_->initialize(config_);
+    const double ra_hours = 5.0;
+    const double dec_deg = 20.0;
+    astro_mount::MountHomingRequest req;
+    req.set_ra_hours(ra_hours);
+    req.set_dec_degrees(dec_deg);
+    req.set_object_name("TestObject");
+    ASSERT_TRUE(controller_->home(req));
+
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    const double lst = core::AstronomicalCalculations::calculateLST(
+        jd, config_.mount_config.longitude);
+    double ha_hours = lst - ra_hours;
+    while (ha_hours > 12.0) ha_hours -= 24.0;
+    while (ha_hours < -12.0) ha_hours += 24.0;
+    const double expected_ha_deg = ha_hours * 15.0;
+
+    auto st = controller_->getStatus();
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    double actual_ha_deg = st.axis1_position / gear1;
+    double diff = std::fmod(actual_ha_deg - expected_ha_deg, 360.0);
+    if (diff > 180.0) diff -= 360.0;
+    if (diff < -180.0) diff += 360.0;
+    EXPECT_NEAR(diff, 0.0, 1.0) << "Home from RA/Dec must set HA = LST - RA";
+    EXPECT_NEAR(st.axis2_position / gear2, dec_deg, 0.01);
+    EXPECT_TRUE(st.homed);
+}
+
+TEST_F(MountControllerTest, HomeEquatorialRejectsInvalidObject) {
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest req;
+    req.set_ra_hours(5.0);
+    req.set_dec_degrees(120.0);  // invalid Dec
+    EXPECT_FALSE(controller_->home(req));
+    req.set_dec_degrees(10.0);
+    req.set_ra_hours(std::numeric_limits<double>::quiet_NaN());
+    EXPECT_FALSE(controller_->home(req));
+}
+
+TEST_F(MountControllerTest, HomeAltAzDefaultUsesZenithWest) {
+    config_.mount_config.mount_type = config::MountType::ALT_AZ;
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest req;  // AUTO → zenith/west
+    ASSERT_TRUE(controller_->home(req));
+    auto st = controller_->getStatus();
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    EXPECT_TRUE(st.homed);
+    EXPECT_NEAR(st.axis1_position / gear1, 90.0, 1e-6);
+    EXPECT_NEAR(st.axis2_position / gear2, 270.0, 1e-6);
+}
+
+TEST_F(MountControllerTest, HomeAltAzWestReference) {
+    config_.mount_config.mount_type = config::MountType::ALT_AZ;
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest req;
+    req.set_reference(astro_mount::MountHomingRequest::HOME_REFERENCE_WEST);
+    ASSERT_TRUE(controller_->home(req));
+    auto st = controller_->getStatus();
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    EXPECT_TRUE(st.homed);
+    EXPECT_NEAR(st.axis1_position / gear1, 0.0, 1e-6);
+    EXPECT_NEAR(st.axis2_position / gear2, 270.0, 1e-6);
+}
+
+TEST_F(MountControllerTest, HomeAltAzFromObjectPosition) {
+    config_.mount_config.mount_type = config::MountType::ALT_AZ;
+    controller_->initialize(config_);
+    const double ra_hours = 8.5;
+    const double dec_deg = 15.0;
+    astro_mount::MountHomingRequest req;
+    req.set_ra_hours(ra_hours);
+    req.set_dec_degrees(dec_deg);
+    ASSERT_TRUE(controller_->home(req));
+
+    core::AstronomicalCalculations calc;
+    calc.setObserverLocation(config_.mount_config.latitude,
+                             config_.mount_config.longitude,
+                             config_.mount_config.altitude);
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    auto [expected_alt, expected_az] = calc.equatorialToHorizontal(
+        ra_hours, dec_deg, jd, false);
+
+    auto st = controller_->getStatus();
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    EXPECT_NEAR(st.axis1_position / gear1, expected_alt, 1.0);
+    double az_diff = std::fmod((st.axis2_position / gear2) - expected_az, 360.0);
+    if (az_diff > 180.0) az_diff -= 360.0;
+    if (az_diff < -180.0) az_diff += 360.0;
+    EXPECT_NEAR(az_diff, 0.0, 1.0);
+    EXPECT_TRUE(st.homed);
+}
+
+TEST_F(MountControllerTest, HomeCasualObjectBecomesArbitraryZero) {
+    config_.mount_config.mount_type = config::MountType::CASUAL;
+    config_.mount_config.axis_convention = config::AxisConvention::ALT_AZ_LIKE;
+    controller_->initialize(config_);
+    const double gear1 = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    // Give the mount a non-zero reference pose first so the object-based
+    // arbitrary-zero anchoring is visible.
+    astro_mount::MountHomingRequest pre;
+    pre.set_axis1(35.0);
+    pre.set_axis2(120.0);
+    ASSERT_TRUE(controller_->home(pre));
+
+    astro_mount::MountHomingRequest req;
+    req.set_ra_hours(10.0);
+    req.set_dec_degrees(30.0);
+    req.set_object_name("CASUAL_REF");
+    ASSERT_TRUE(controller_->home(req));
+    auto st = controller_->getStatus();
+    EXPECT_TRUE(st.homed);
+    EXPECT_NEAR(st.axis1_position / gear1, 0.0, 1e-6)
+        << "CASUAL object home must zero axis1 at the current pose";
+    EXPECT_NEAR(st.axis2_position / gear2, 0.0, 1e-6)
+        << "CASUAL object home must zero axis2 at the current pose";
+}
+
+TEST_F(MountControllerTest, HomeRejectsReferenceInvalidForMountType) {
+    // EQUATORIAL rejects ALT_AZ-only reference presets.
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest eq_req;
+    eq_req.set_reference(astro_mount::MountHomingRequest::HOME_REFERENCE_ZENITH);
+    EXPECT_FALSE(controller_->home(eq_req));
+
+    // CASUAL rejects non-AUTO reference presets.
+    config_.mount_config.mount_type = config::MountType::CASUAL;
+    controller_->shutdown();
+    controller_->initialize(config_);
+    astro_mount::MountHomingRequest cas_req;
+    cas_req.set_reference(astro_mount::MountHomingRequest::HOME_REFERENCE_WEST);
+    EXPECT_FALSE(controller_->home(cas_req));
 }
 
 TEST_F(MountControllerTest, AzimuthTargetAfterAccumulatedTracking) {

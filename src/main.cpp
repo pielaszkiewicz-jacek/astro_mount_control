@@ -325,10 +325,14 @@ int main(int argc, char* argv[]) {
         safety_cfg.soft_limit_deceleration_degrees = cfg_mount.soft_limit_deceleration_degrees;
         safety_cfg.soft_limit_tracking_rate_factor = cfg_mount.soft_limit_tracking_rate_factor;
         safety_cfg.meridian_flip_enabled = cfg_mount.meridian_flip_enabled;
+        safety_cfg.meridian_flip_meridian_trigger_enabled =
+            cfg_mount.meridian_flip_meridian_trigger_enabled;
         safety_cfg.meridian_flip_delay_minutes = cfg_mount.meridian_flip_delay_minutes;
         safety_cfg.meridian_flip_hysteresis_degrees = cfg_mount.meridian_flip_hysteresis_degrees;
         safety_cfg.meridian_flip_timeout_seconds = cfg_mount.meridian_flip_timeout_seconds;
         safety_cfg.meridian_flip_dec_mode = cfg_mount.meridian_flip_dec_mode;
+        safety_cfg.max_winding_axis1_degrees = cfg_mount.max_winding_axis1_degrees;
+        safety_cfg.max_winding_axis2_degrees = cfg_mount.max_winding_axis2_degrees;
         safety_cfg.park_position_axis1 = cfg_mount.park_position_axis1;
         safety_cfg.park_position_axis2 = cfg_mount.park_position_axis2;
         safety_cfg.enable_refraction_correction = cfg_mount.enable_refraction_correction;

@@ -26,9 +26,26 @@ struct SafetyConfig {
     
     // Meridian flip configuration
     bool meridian_flip_enabled{true};
+    /// Enable the one-shot meridian-crossing trigger (folded HA > hysteresis
+    /// before the first flip of a session).  Disabled by default: the automatic
+    /// flip is driven solely by the winding-based trigger below.  Set true to
+    /// additionally flip immediately at the first meridian crossing.
+    bool meridian_flip_meridian_trigger_enabled{false};
     double meridian_flip_delay_minutes{5.0};
     double meridian_flip_hysteresis_degrees{0.5};
     double meridian_flip_timeout_seconds{120.0};  ///< Max time for flip slew before ERROR state
+    /// Maximum acceptable accumulated winding (rotation from Home) of axis1
+    /// [degrees].  During equatorial tracking the automatic flip is armed as
+    /// soon as |winding| >= this value (in addition to the meridian-crossing
+    /// trigger), so the HA axis never winds into the soft-limit stop during a
+    /// long session.  For a 180° flip to keep the winding bounded, this should
+    /// be >= 90°; the flip target is rejected when its resulting winding would
+    /// exceed the limit.
+    double max_winding_axis1_degrees{180.0};
+    /// Maximum acceptable accumulated winding (rotation from Home) of axis2
+    /// [degrees].  Flip targets whose axis2 winding would exceed this value are
+    /// rejected.
+    double max_winding_axis2_degrees{180.0};
     /// What the Dec axis must read on the OTHER pier side for the same sky
     /// declination — selected after the on-hardware verification test:
     ///   "unchanged"  axis2 == sky Dec on both sides (pier-agnostic Dec axis)

@@ -166,14 +166,25 @@ const Api = (() => {
   /**
    * Home mount — set reference position for tracking origin.
    * POST /api/home
-   * @param {number} axis1 - Telescope axis1 position [degrees]
-   * @param {number} axis2 - Telescope axis2 position [degrees]
+   * @param {number} [axis1] - Telescope axis1 position [degrees] (legacy)
+   * @param {number} [axis2] - Telescope axis2 position [degrees] (legacy)
+   * @param {object} [options] - Optional object/preset reference:
+   *   { ra_hours, dec_degrees } | { object_query, object_name } |
+   *   { reference: 'HOME_REFERENCE_AUTO'|'HOME_REFERENCE_NORTH_POLE'|... }
    * @returns {Promise<object>}
    */
-  async function homeMount(axis1, axis2) {
+  async function homeMount(axis1, axis2, options = {}) {
+    const payload = {};
+    if (axis1 !== undefined && axis1 !== null) payload.axis1 = axis1;
+    if (axis2 !== undefined && axis2 !== null) payload.axis2 = axis2;
+    if (options.ra_hours !== undefined) payload.ra_hours = options.ra_hours;
+    if (options.dec_degrees !== undefined) payload.dec_degrees = options.dec_degrees;
+    if (options.object_query) payload.object_query = options.object_query;
+    if (options.object_name) payload.object_name = options.object_name;
+    if (options.reference) payload.reference = options.reference;
     return request('/home', {
       method: 'POST',
-      body: JSON.stringify({ axis1, axis2 }),
+      body: JSON.stringify(payload),
     });
   }
 

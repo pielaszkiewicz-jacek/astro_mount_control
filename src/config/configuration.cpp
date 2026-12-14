@@ -312,9 +312,20 @@ public:
         
         // Meridian flip configuration
         config.meridian_flip_enabled = mount.value("meridian_flip_enabled", true);
+        config.meridian_flip_meridian_trigger_enabled =
+            mount.value("meridian_flip_meridian_trigger_enabled", false);
         config.meridian_flip_delay_minutes = mount.value("meridian_flip_delay_minutes", 5.0);
         config.meridian_flip_hysteresis_degrees = mount.value("meridian_flip_hysteresis_degrees", 0.5);
         config.meridian_flip_timeout_seconds = mount.value("meridian_flip_timeout_seconds", 120.0);
+        // Maximum acceptable accumulated winding from Home per axis [degrees].
+        // Non-positive values fall back to the default so a bad config entry
+        // can never disable the winding protection.
+        config.max_winding_axis1_degrees =
+            mount.value("max_winding_axis1_degrees", 180.0);
+        if (config.max_winding_axis1_degrees <= 0.0) config.max_winding_axis1_degrees = 180.0;
+        config.max_winding_axis2_degrees =
+            mount.value("max_winding_axis2_degrees", 180.0);
+        if (config.max_winding_axis2_degrees <= 0.0) config.max_winding_axis2_degrees = 180.0;
         // Dec-axis convention after a flip: "unchanged" | "negate" | "complement".
         // Unknown values fall back to "unchanged" (the only mode that needs no
         // pier-side coordinate conversion).
@@ -541,10 +552,13 @@ public:
         
         // Meridian flip configuration
         mount["meridian_flip_enabled"] = config.meridian_flip_enabled;
+        mount["meridian_flip_meridian_trigger_enabled"] = config.meridian_flip_meridian_trigger_enabled;
         mount["meridian_flip_delay_minutes"] = config.meridian_flip_delay_minutes;
         mount["meridian_flip_hysteresis_degrees"] = config.meridian_flip_hysteresis_degrees;
         mount["meridian_flip_timeout_seconds"] = config.meridian_flip_timeout_seconds;
         mount["meridian_flip_dec_mode"] = config.meridian_flip_dec_mode;
+        mount["max_winding_axis1_degrees"] = config.max_winding_axis1_degrees;
+        mount["max_winding_axis2_degrees"] = config.max_winding_axis2_degrees;
         
         // Soft limits
         mount["soft_limits_enabled"] = config.soft_limits_enabled;
@@ -946,9 +960,12 @@ private:
         
         // Meridian flip
         mount_default.meridian_flip_enabled = true;
+        mount_default.meridian_flip_meridian_trigger_enabled = false;
         mount_default.meridian_flip_delay_minutes = 5.0;
         mount_default.meridian_flip_hysteresis_degrees = 0.5;
         mount_default.meridian_flip_timeout_seconds = 120.0;
+        mount_default.max_winding_axis1_degrees = 180.0;
+        mount_default.max_winding_axis2_degrees = 180.0;
         
         // Soft limits
         mount_default.soft_limits_enabled = true;

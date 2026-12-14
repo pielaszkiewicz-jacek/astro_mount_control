@@ -3496,15 +3496,40 @@ public:
                     
                     // Only process flip logic when in TRACKING state (not already flipping)
                     if (state_ == MountStatus::State::TRACKING) {
-                        // Detect meridian crossing: HA crossed from east (negative) to west (positive)
-                        // beyond the hysteresis threshold.  Skip the flip entirely when the
-                        // complementary Dec (180° − Dec) would fall outside the configured Dec
-                        // soft limits — e.g. a ±90°-limited mount tracking a near-pole object,
-                        // where Dec 89.75° would complement to 90.25°.  In that case the mount
-                        // simply keeps tracking through the meridian (the HA axis is not limited
-                        // at the pole).
-                        if (!meridian_flip_pending_ && !meridian_flipped_ &&
-                            ha > config_.safety_config.meridian_flip_hysteresis_degrees) {
+                        // Winding-based trigger.  winding_axis1 is the UNWRAPPED,
+                        // home-referenced HA coordinate (the actual accumulated
+                        // rotation of axis1, exactly what the soft limit protects).
+                        // Once it exceeds the configured acceptable winding the flip
+                        // is requested regardless of the folded HA sign and regardless
+                        // of meridian_flipped_ (that flag only gates the one-shot
+                        // meridian-crossing trigger below).  This keeps the axis
+                        // oscillating inside the winding budget instead of winding
+                        // into the soft-limit stop after a long tracking session.
+                        const double winding_axis1 = axis1_position_ / ha_gear_mf;
+                        const double max_winding_axis1 =
+                            (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                                ? config_.safety_config.max_winding_axis1_degrees
+                                : 180.0;
+                        const bool winding_exceeded =
+                            std::abs(winding_axis1) >= max_winding_axis1;
+
+                        // Meridian-crossing trigger: HA crossed from east (negative)
+                        // to west (positive) beyond the hysteresis threshold.
+                        // Can be disabled with meridian_flip_meridian_trigger_enabled
+                        // to rely solely on the winding-based trigger above.
+                        const bool meridian_crossed =
+                            config_.safety_config.meridian_flip_meridian_trigger_enabled &&
+                            !meridian_flipped_ &&
+                            ha > config_.safety_config.meridian_flip_hysteresis_degrees;
+
+                        // Skip the flip entirely when the complementary Dec
+                        // (180° − Dec) would fall outside the configured Dec soft
+                        // limits — e.g. a ±90°-limited mount tracking a near-pole
+                        // object, where Dec 89.75° would complement to 90.25°.  In
+                        // that case the mount simply keeps tracking through the
+                        // meridian (the HA axis is not limited at the pole).
+                        if (!meridian_flip_pending_ && !meridian_flip_in_progress_ &&
+                            (meridian_crossed || winding_exceeded)) {
                             const double dec_gear_chk = decGear();
                             double folded_dec_chk = std::fmod(axis2_position_ / dec_gear_chk, 360.0);
                             if (folded_dec_chk > 180.0) folded_dec_chk -= 360.0;
@@ -3539,12 +3564,14 @@ public:
                                                        foldDecLike(flip_dec_target_ / decGear()));
                                     }
                                 } else {
-                                    // HA has crossed the meridian past the hysteresis zone
                                     meridian_flip_pending_ = true;
                                     meridian_flip_pending_time_ = std::chrono::steady_clock::now();
-                                    MOUNT_LOG_INFO("Meridian flip pending: HA={:.2f}°, delay={:.1f}min "
+                                    MOUNT_LOG_INFO("Meridian flip pending ({}): HA={:.2f}°, "
+                                                   "winding_axis1={:.1f}° (limit {:.1f}°), delay={:.1f}min "
                                                    "(tracking and imaging must pause for the flip)",
-                                             ha, config_.safety_config.meridian_flip_delay_minutes);
+                                             winding_exceeded ? "winding limit" : "meridian crossing",
+                                             ha, winding_axis1, max_winding_axis1,
+                                             config_.safety_config.meridian_flip_delay_minutes);
                                 }
                             } else if (tracking_iteration_count_ % 100 == 0) {
                                 // Throttle: only log every ~100 iterations (~2 s) to
@@ -8515,9 +8542,13 @@ public:
 
             // Meridian / limits booleans — always update
             m["meridian_flip_enabled"] = config_.safety_config.meridian_flip_enabled;
+            m["meridian_flip_meridian_trigger_enabled"] =
+                config_.safety_config.meridian_flip_meridian_trigger_enabled;
             if (config_.safety_config.meridian_flip_delay_minutes != 0.0) m["meridian_flip_delay_minutes"] = config_.safety_config.meridian_flip_delay_minutes;
             if (config_.safety_config.meridian_flip_hysteresis_degrees != 0.0) m["meridian_flip_hysteresis_degrees"] = config_.safety_config.meridian_flip_hysteresis_degrees;
             if (config_.safety_config.meridian_flip_timeout_seconds != 0.0) m["meridian_flip_timeout_seconds"] = config_.safety_config.meridian_flip_timeout_seconds;
+            m["max_winding_axis1_degrees"] = config_.safety_config.max_winding_axis1_degrees;
+            m["max_winding_axis2_degrees"] = config_.safety_config.max_winding_axis2_degrees;
 
             m["soft_limits_enabled"] = config_.safety_config.soft_limits_enabled;
             m["soft_limit_axis1_min"] = config_.safety_config.soft_limit_axis1_min;
@@ -8876,13 +8907,167 @@ public:
         // Convert telescope degrees → servo degrees
         const double ha_gear = haGear();
         const double dec_gear = decGear();
-        
-        double new_axis1 = request.axis1() * ha_gear;
-        double new_axis2 = request.axis2() * dec_gear;
-        
-        // Guard against non-finite inputs
-        if (!std::isfinite(new_axis1) || !std::isfinite(new_axis2)) {
+
+        // Resolve the desired TELESCOPE coordinates from one of three sources
+        // (highest precedence first):
+        //   1. an object position (ra_hours/dec_degrees; object_query is resolved
+        //      to these fields in the gRPC layer),
+        //   2. explicit axis1/axis2 telescope coordinates (legacy behaviour),
+        //   3. a type-appropriate reference preset when neither is supplied.
+        double desired1_tel = 0.0;
+        double desired2_tel = 0.0;
+        std::string home_source = "explicit axes";
+
+        auto wrap360 = [](double angle) {
+            angle = std::fmod(angle, 360.0);
+            if (angle > 180.0) angle -= 360.0;
+            else if (angle <= -180.0) angle += 360.0;
+            return angle;
+        };
+
+        const bool has_ra = request.has_ra_hours();
+        const bool has_dec = request.has_dec_degrees();
+        const bool has_object_position = has_ra || has_dec;
+        const bool has_explicit_axes = request.has_axis1() || request.has_axis2();
+
+        if (has_object_position) {
+            if (!has_ra || !has_dec) {
+                MOUNT_LOG_ERROR("home() rejected: object position requires both "
+                                "ra_hours and dec_degrees");
+                return false;
+            }
+            const double ra_hours = request.ra_hours();
+            const double dec_deg = request.dec_degrees();
+            if (!std::isfinite(ra_hours) || !std::isfinite(dec_deg) ||
+                dec_deg < -90.0 || dec_deg > 90.0) {
+                MOUNT_LOG_ERROR("home() rejected: invalid object position "
+                                "RA={:.6f}h Dec={:.4f}°", ra_hours, dec_deg);
+                return false;
+            }
+            const std::string obj_label =
+                request.object_name().empty() ? std::string("<unnamed>") : request.object_name();
+
+            if (config_.mount_config.mount_type == config::MountType::EQUATORIAL ||
+                config_.mount_config.mount_type == config::MountType::UNKNOWN) {
+                const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+                const double lst = core::AstronomicalCalculations::calculateLST(
+                    jd, config_.mount_config.longitude);
+                double ha_hours = lst - ra_hours;
+                while (ha_hours > 12.0) ha_hours -= 24.0;
+                while (ha_hours < -12.0) ha_hours += 24.0;
+                const double ha_sky_deg = ha_hours * 15.0;
+                // Keep the multi-turn winding window: choose the HA equivalent
+                // closest to the current telescope HA coordinate.
+                const double cur_ha_tel = axis1_position_ / ha_gear;
+                desired1_tel = cur_ha_tel + wrap360(ha_sky_deg - cur_ha_tel);
+                // Resolve the Dec equivalent nearest the current axis2 reading.
+                desired2_tel = resolveDecTarget(dec_deg, axis2_position_ / dec_gear);
+                home_source = "EQUATORIAL object '" + obj_label + "'";
+                MOUNT_LOG_INFO("home(): EQUATORIAL object '{}' RA={:.6f}h Dec={:.4f}° "
+                               "→ HA={:.4f}h ({:.2f}°) Dec={:.2f}°",
+                               obj_label, ra_hours, dec_deg, ha_hours,
+                               desired1_tel, desired2_tel);
+            } else if (config_.mount_config.mount_type == config::MountType::ALT_AZ) {
+                const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+                if (!astro_calc_) {
+                    MOUNT_LOG_ERROR("home() rejected: astronomical calculator unavailable");
+                    return false;
+                }
+                auto [alt_deg, az_deg] = astro_calc_->equatorialToHorizontal(
+                    ra_hours, dec_deg, jd, false);
+                if (!std::isfinite(alt_deg) || !std::isfinite(az_deg)) {
+                    MOUNT_LOG_ERROR("home() rejected: object position conversion returned "
+                                    "non-finite alt/az");
+                    return false;
+                }
+                desired1_tel = alt_deg;
+                const double cur_az_tel = axis2_position_ / dec_gear;
+                desired2_tel = cur_az_tel + wrap360(az_deg - cur_az_tel);
+                home_source = "ALT_AZ object '" + obj_label + "'";
+                MOUNT_LOG_INFO("home(): ALT_AZ object '{}' RA={:.6f}h Dec={:.4f}° "
+                               "→ alt={:.2f}° az={:.2f}°",
+                               obj_label, ra_hours, dec_deg, desired1_tel, desired2_tel);
+            } else {  // CASUAL
+                // For a randomly oriented mount the orientation quaternion is
+                // unknown before calibration; one object cannot determine it.
+                // Treat the supplied object as the ARBITRARY ZERO of the mount
+                // frame: the current physical pose becomes axis1=0°, axis2=0°.
+                desired1_tel = 0.0;
+                desired2_tel = 0.0;
+                home_source = "CASUAL arbitrary zero (object '" + obj_label + "')";
+                MOUNT_LOG_INFO("home(): CASUAL object '{}' RA={:.6f}h Dec={:.4f}° "
+                               "taken as the arbitrary mount-frame zero "
+                               "(current pose → axis1=0°, axis2=0°)",
+                               obj_label, ra_hours, dec_deg);
+            }
+        } else if (has_explicit_axes) {
+            desired1_tel = request.axis1();
+            desired2_tel = request.axis2();
+        } else {
+            // No object and no explicit axes: use the mount-type reference
+            // preset (optionally selected by request.reference()).
+            const auto ref = request.reference();
+            switch (config_.mount_config.mount_type) {
+                case config::MountType::EQUATORIAL:
+                case config::MountType::UNKNOWN:
+                    if (ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_SOUTH_POLE) {
+                        desired1_tel = 0.0;
+                        desired2_tel = -90.0;
+                        home_source = "EQUATORIAL reference: south celestial pole";
+                    } else if (ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_AUTO ||
+                               ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_NORTH_POLE) {
+                        desired1_tel = 0.0;
+                        desired2_tel = 90.0;
+                        home_source = "EQUATORIAL reference: north celestial pole";
+                    } else {
+                        MOUNT_LOG_ERROR("home() rejected: reference {} is not valid for "
+                                        "EQUATORIAL mount", static_cast<int>(ref));
+                        return false;
+                    }
+                    break;
+                case config::MountType::ALT_AZ:
+                    if (ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_WEST) {
+                        desired1_tel = 0.0;    // western horizon
+                        desired2_tel = 270.0;
+                        home_source = "ALT_AZ reference: west horizon";
+                    } else if (ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_AUTO ||
+                               ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_ZENITH) {
+                        desired1_tel = 90.0;   // zenith (azimuth arbitrary → west)
+                        desired2_tel = 270.0;
+                        home_source = "ALT_AZ reference: zenith/west";
+                    } else {
+                        MOUNT_LOG_ERROR("home() rejected: reference {} is not valid for "
+                                        "ALT_AZ mount", static_cast<int>(ref));
+                        return false;
+                    }
+                    break;
+                case config::MountType::CASUAL:
+                    if (ref == ::astro_mount::MountHomingRequest::HOME_REFERENCE_AUTO) {
+                        // Arbitrary zero: current pose is axis1=0°, axis2=0°.
+                        desired1_tel = 0.0;
+                        desired2_tel = 0.0;
+                        home_source = "CASUAL arbitrary zero (current pose)";
+                    } else {
+                        MOUNT_LOG_ERROR("home() rejected: reference {} is not valid for "
+                                        "CASUAL mount — supply an object (arbitrary zero) "
+                                        "or omit reference for AUTO", static_cast<int>(ref));
+                        return false;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        if (!std::isfinite(desired1_tel) || !std::isfinite(desired2_tel)) {
             MOUNT_LOG_ERROR("home() rejected: non-finite axis positions");
+            return false;
+        }
+
+        double new_axis1 = desired1_tel * ha_gear;
+        double new_axis2 = desired2_tel * dec_gear;
+        if (!std::isfinite(new_axis1) || !std::isfinite(new_axis2)) {
+            MOUNT_LOG_ERROR("home() rejected: non-finite servo positions");
             return false;
         }
         
@@ -8978,10 +9163,10 @@ public:
         time_to_meridian_ = 24.0;
         
         homed_ = true;
-        MOUNT_LOG_INFO("Mount homed: axis1={:.4f}° axis2={:.4f}° (telescope) | "
+        MOUNT_LOG_INFO("Mount homed ({}): axis1={:.4f}° axis2={:.4f}° (telescope) | "
                  "servo axis1={:.2f}° axis2={:.2f}° | "
                  "offset axis1={:.2f}° axis2={:.2f}°",
-                 request.axis1(), request.axis2(),
+                 home_source, desired1_tel, desired2_tel,
                  axis1_position_, axis2_position_,
                  home_offset_axis1_, home_offset_axis2_);
 
@@ -10514,17 +10699,38 @@ private:
             (dec_tel >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
              dec_tel <= config_.safety_config.soft_limit_axis2_max + 1e-9);
 
-        flip_targets_valid_ = finite && ha_ok && dec_ok;
+        // Winding limits (rotation from Home, telescope frame).  The flip target
+        // must land inside the configured acceptable winding for BOTH axes,
+        // otherwise the 180° move would just wind the axis further (e.g. a
+        // too-tight max_winding_axis1 < 90° cannot be satisfied by a 180° flip).
+        const double max_winding_axis1 =
+            (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                ? config_.safety_config.max_winding_axis1_degrees : 180.0;
+        const double max_winding_axis2 =
+            (config_.safety_config.max_winding_axis2_degrees > 0.0)
+                ? config_.safety_config.max_winding_axis2_degrees : 180.0;
+        const double target_winding_axis1 =
+            (flip_ha_target_ + home_offset_axis1_) / ha_gear;
+        const double target_winding_axis2 =
+            (flip_dec_target_ + home_offset_axis2_) / dec_gear;
+        const bool winding_ok =
+            std::abs(target_winding_axis1) <= max_winding_axis1 + 1e-9 &&
+            std::abs(target_winding_axis2) <= max_winding_axis2 + 1e-9;
+
+        flip_targets_valid_ = finite && ha_ok && dec_ok && winding_ok;
         if (!flip_targets_valid_) {
             MOUNT_LOG_WARN("Meridian flip target rejected: HA={:.2f}°, Dec={:.2f}° (telescope) "
                            "outside the allowed range (axis1 [{:.1f}, {:.1f}]°, "
-                           "axis2 [{:.1f}, {:.1f}]°, limits_enabled={})",
+                           "axis2 [{:.1f}, {:.1f}]°, limits_enabled={}; "
+                           "target winding=({:.1f}°, {:.1f}°), winding limits=({:.1f}°, {:.1f}°))",
                            ha_tel, dec_tel,
                            config_.safety_config.soft_limit_axis1_min,
                            config_.safety_config.soft_limit_axis1_max,
                            config_.safety_config.soft_limit_axis2_min,
                            config_.safety_config.soft_limit_axis2_max,
-                           limits_on);
+                           limits_on,
+                           target_winding_axis1, target_winding_axis2,
+                           max_winding_axis1, max_winding_axis2);
         }
     }
     // Background slew monitor: polls the drives until both axes reach the target
