@@ -4201,4 +4201,60 @@ body.red-theme .splash-logo svg {
   margin-top: 12px;
 }
 
+/* ─── Meridian-flip / imaging-pause banner ───────────────────────────────
+   A flip physically turns the tube to the other pier side: tracking stops,
+   the guider loses its star and every exposure taken meanwhile is ruined.
+   The banner stays visible while a flip is pending or in progress.        */
+.flip-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  font-size: 0.95rem;
+  color: #fff;
+  background: #b45309;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.flip-banner[hidden] {
+  display: none;
+}
+
+.flip-banner-active {
+  background: #b91c1c;
+}
+
+.flip-banner-pending {
+  background: #b45309;
+}
+
+.flip-banner-warning {
+  background: #92400e;
+}
+
+.flip-banner-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.flip-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flip-banner-text strong {
+  font-weight: 700;
+}
+
+.flip-banner-text span {
+  opacity: 0.95;
+}
+
 

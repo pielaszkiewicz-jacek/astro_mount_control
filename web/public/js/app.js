@@ -147,6 +147,7 @@ const App = (() => {
     try {
       mountExtendedComponents();
       if (lastState) MountStatusComponent.render(lastState);
+      updateFlipBanner(lastState);
       SettingsComponent.refresh();
     } catch (err) {
       console.warn('[App] language refresh failed:', err);
@@ -744,10 +745,12 @@ const App = (() => {
       MountControlComponent.setCalibrationState(state, await getMountType(state));
       updateFooterTime();
       updateFooterStatus(state);
+      updateFlipBanner(state);
     } catch (err) {
       isConnected = false;
       updateConnectionBadge(false);
       MountStatusComponent.render(null);
+      updateFlipBanner(null);
     }
 
     // Check database connection independently (does not affect mount polling)
@@ -759,6 +762,73 @@ const App = (() => {
       dbConnected = false;
       updateDbConnectionBadge(false);
     }
+  }
+
+  // ─── Meridian flip / imaging-pause banner ─────────────────────────────
+
+  /**
+   * Show a persistent banner while a meridian flip is pending or running.
+   *
+   * A flip physically rotates the tube to the other pier side: tracking stops,
+   * the guider loses its star and every exposure taken during the maneuver is
+   * ruined.  The banner therefore tells the operator to PAUSE astrophotography
+   * until the flip completes.  It also warns when the HA winding budget is
+   * nearly exhausted, because from that point a flip (or a manual unwind) is
+   * mandatory before the controller stops tracking at the axis limit.
+   *
+   * @param {object|null} state - Controller state from the API
+   */
+  function updateFlipBanner(state) {
+    const banner = document.getElementById('flip-banner');
+    if (!banner) return;
+
+    const flip = (state && state.meridianFlip) || {};
+    const winding = (state && state.winding) || {};
+    const statusName = String((state && state.status) || '').toUpperCase();
+
+    const inProgress = Boolean(flip.inProgress) || statusName === 'MERIDIAN_FLIP';
+    const pending = Boolean(flip.pending);
+    const margin = Number(winding.margin);
+    const windingDeg = Number(winding.axis1) || 0;
+    const windingLow = Number.isFinite(margin) && margin < 60;
+
+    let variant = '';
+    let title = '';
+    let detail = '';
+
+    if (inProgress) {
+      variant = 'active';
+      title = I18n.t('flip.title.active', 'Meridian flip in progress');
+      detail = I18n.t('flip.detail.active',
+        'Tracking is paused. Stop astrophotography and guiding — frames captured during the flip are unusable.');
+    } else if (pending) {
+      variant = 'pending';
+      const delay = Math.max(0, Math.round(Number(flip.delayRemaining) || 0));
+      title = I18n.t('flip.title.pending', 'Meridian flip scheduled');
+      detail = I18n.t('flip.detail.pending', {
+        seconds: String(delay),
+      });
+    } else if (windingLow) {
+      variant = 'warning';
+      title = I18n.t('flip.title.winding', 'HA winding limit approaching');
+      detail = I18n.t('flip.detail.winding', {
+        winding: windingDeg.toFixed(1),
+        margin: margin.toFixed(1),
+      });
+    }
+
+    if (!variant) {
+      banner.hidden = true;
+      banner.className = 'flip-banner';
+      return;
+    }
+
+    banner.hidden = false;
+    banner.className = 'flip-banner flip-banner-' + variant;
+    const titleEl = document.getElementById('flip-banner-title');
+    const detailEl = document.getElementById('flip-banner-detail');
+    if (titleEl) titleEl.textContent = title;
+    if (detailEl) detailEl.textContent = detail;
   }
 
   /**

@@ -52,6 +52,16 @@ function formatState(state) {
     meridian_flipped: state.meridian_flipped || false,
     time_to_meridian: state.time_to_meridian || 0,
 
+    // --- Meridian flip awareness (imaging must pause during a flip) ---
+    meridian_flip_pending: state.meridian_flip_pending || false,
+    meridian_flip_delay_remaining: Number(state.meridian_flip_delay_remaining) || 0,
+
+    // --- Axis1 winding budget: how close the unwrapped HA axis is to its stop ---
+    winding: {
+      axis1: Number(state.axis1_winding) || 0,
+      margin: Number(state.axis1_winding_margin) || 0,
+    },
+
     // --- Environment ---
     temperature: state.temperature || 0,
     pressure: state.pressure || 0,
@@ -97,10 +107,17 @@ function formatState(state) {
     guiderActive: state.guider_active || false,
     tpointCalibrated: (state.tpoint_params && state.tpoint_params.calibrated) || false,
     meridianFlip: {
-      pending: false,
+      pending: state.meridian_flip_pending || false,
       inProgress: state.meridian_flipped || false,
+      delayRemaining: Number(state.meridian_flip_delay_remaining) || 0,
+      timeoutSeconds: Number(state.meridian_flip_timeout_seconds) || 0,
       pierSide: state.pier_side || 1,
       timeToMeridian: state.time_to_meridian || 0,
+      // A meridian flip physically turns the tube to the other pier side:
+      // tracking stops, guiding is lost and every exposure taken during the
+      // maneuver is ruined.  Clients MUST surface this as
+      // "stop astrophotography until the flip completes".
+      imagingPauseRequired: Boolean(state.meridian_flip_pending || state.meridian_flipped),
     },
     softLimits: {
       warningActive: false,

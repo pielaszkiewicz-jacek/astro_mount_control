@@ -291,6 +291,25 @@ message ControllerState {
     // since startup.  Slew/track are rejected in this state; the Web UI uses
     // this flag to establish the reference automatically before auto-bootstrap.
     bool home_required = 45;
+
+    // === Meridian flip / winding awareness ===
+    // A meridian flip physically turns the tube to the other pier side: tracking
+    // stops, guiding is lost and every exposure taken during the maneuver is
+    // ruined.  Clients MUST show these fields as "pause imaging" indication.
+    //
+    // True while a flip is armed and waiting for meridian_flip_delay_minutes.
+    bool meridian_flip_pending = 46;
+    // Seconds left until the pending flip slew starts (0 when nothing pending).
+    double meridian_flip_delay_remaining = 47;
+    // Configured flip slew timeout [s] — a flip exceeding it ends in ERROR.
+    double meridian_flip_timeout_seconds = 48;
+    // Unwrapped telescope HA coordinate [deg]: how much of the
+    // ±soft_limit_axis1 winding budget is already consumed.  When it approaches
+    // the limit a flip (or a manual unwind) is mandatory, otherwise tracking
+    // stops on the axis limit.
+    double axis1_winding = 49;
+    // Degrees left before the axis1 winding stop (negative = already past it).
+    double axis1_winding_margin = 50;
 }
 
 // Pole position
@@ -740,6 +759,11 @@ message Configuration {
 
     // Meridian flip timeout
     double meridian_flip_timeout_seconds = 73;  // Max time for flip slew before ERROR state [s]
+    // Dec-axis convention after a flip (selected after the on-hardware test):
+    //   "unchanged"  – axis2 == sky Dec on both pier sides
+    //   "negate"     – axis2 == -sky Dec on the other side (classic GEM)
+    //   "complement" – axis2 == 180° - sky Dec (Dec measured from the pole)
+    string meridian_flip_dec_mode = 117;
 
     reserved 55, 56;
 

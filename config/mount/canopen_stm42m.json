@@ -412,6 +412,7 @@
         "max_tracking_rate": 1.7,
         "meridian_flip_delay_minutes": 5.0,
         "meridian_flip_enabled": true,
+        "meridian_flip_dec_mode": "unchanged",
         "meridian_flip_hysteresis_degrees": 0.5,
         "meridian_flip_timeout_seconds": 120.0,
         "orientation_quaternion": [

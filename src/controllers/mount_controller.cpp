@@ -303,6 +303,19 @@ inline SoftLimitPolicy softLimitPolicyFor(config::MountType type,
     }
 }
 
+/// Declination the Dec axis must read on the OTHER pier side for the same sky
+/// declination, per config::SafetyConfig::meridian_flip_dec_mode:
+///   "unchanged"  -> same reading (pier-agnostic Dec axis)
+///   "negate"     -> negated reading (classic German equatorial: the Dec axis
+///                   value changes sign when the tube moves to the other side)
+///   "complement" -> 180° - reading (Dec measured from the celestial pole; pair
+///                   it with soft_limit_axis2_min/max covering e.g. [-5, 185])
+inline double flipDecAxisValue(double folded_dec, const std::string& mode) {
+    if (mode == "negate") return -folded_dec;
+    if (mode == "complement") return 180.0 - folded_dec;
+    return folded_dec;
+}
+
 /// Fold a raw multi-turn Dec-like angle to [-90°, 90°].
 inline double foldDecLike(double a) {
     a = std::fmod(a, 360.0);
@@ -312,6 +325,13 @@ inline double foldDecLike(double a) {
     else if (a < -90.0) a = -180.0 - a;
     return a;
 }
+
+/// Warn this many degrees before the axis1 winding stop.  With the default
+/// ±360° budget this fires ~4 h of tracking before the stop, instead of the
+/// 5° / ~20 min of the deceleration warning, leaving time to plan a flip.
+constexpr double kWindingWarningMarginDegrees = 60.0;
+/// Minimum interval between repeated winding warnings [seconds].
+constexpr double kWindingWarningIntervalSeconds = 900.0;
 
 /// Catch-up corrections during tracking must not command a full slew velocity.
 /// Near the celestial pole a small RA/HA error can produce a large target jump,
@@ -616,6 +636,18 @@ public:
         // Polaris-style targets after a long auto-bootstrap tracking session).
         MOUNT_LOG_INFO("MountController: periodic HA soft-limit retarget active "
                        "(whole-turn equivalent inside the limits, travel < 360°)");
+        // The Dec-axis convention after a flip is a property of the hardware and
+        // is selected by meridian_flip_dec_mode.  "negate"/"complement" change
+        // only the commanded FLIP target; the axis<->sky conversion used by the
+        // readout (getStatus / INDI) is still pier-side agnostic, so the reported
+        // RA/Dec after a flip must be verified against a plate solve.
+        if (config_.safety_config.meridian_flip_dec_mode != "unchanged") {
+            MOUNT_LOG_WARN("meridian_flip_dec_mode='{}': flip targets use the {} Dec "
+                           "convention, but the RA/Dec readout is NOT pier-side aware yet — "
+                           "verify the reported position after the first flip",
+                           config_.safety_config.meridian_flip_dec_mode,
+                           config_.safety_config.meridian_flip_dec_mode);
+        }
         validateTrackingConfig();
         applyTimeScalesConfig();
         startSupervisor();
@@ -3101,10 +3133,32 @@ public:
                     bool limit_violation = (soft_limit_distance_axis1_ < 0.0) ||
                         (sl_policy.limit_axis2 && soft_limit_distance_axis2_ < 0.0);
                     if (limit_violation) {
-                        MOUNT_LOG_ERROR("Tracking reached soft limit: axis1={:.1f}°, axis2={:.1f}°",
-                                 axis1_position_, axis2_position_);
+                        // Log the TELESCOPE (unwrapped, home-referenced) coordinate next to
+                        // the raw servo angle: the servo value alone hides how far the axis
+                        // has wound against its soft/cable limit.  Observed incident: 20.9 h
+                        // of uninterrupted tracking left axis1 at 129600.4° servo =
+                        // +360.001° telescope (+360° is the configured winding limit) while
+                        // the folded display showed HA ≈ 0.001°, i.e. "at the meridian".
+                        const double tel_axis1 = axis1_position_ / haGear();
+                        const double tel_axis2 = sl_policy.fold_axis2
+                            ? foldDecLike(axis2_position_ / decGear())
+                            : axis2_position_ / decGear();
+                        MOUNT_LOG_ERROR("Tracking reached soft limit: axis1={:.1f}° (telescope {:.3f}°, "
+                                        "limits [{:.1f}, {:.1f}]°), axis2={:.1f}° (telescope {:.3f}°, "
+                                        "limits [{:.1f}, {:.1f}]°)",
+                                        axis1_position_, tel_axis1,
+                                        config_.safety_config.soft_limit_axis1_min,
+                                        config_.safety_config.soft_limit_axis1_max,
+                                        axis2_position_, tel_axis2,
+                                        config_.safety_config.soft_limit_axis2_min,
+                                        config_.safety_config.soft_limit_axis2_max);
                         state_ = MountStatus::State::ERROR;
-                        error_message_ = "Soft limit reached during tracking";
+                        // The "Soft limit reached" prefix is matched by the ignore_errors
+                        // retry guard below and by operator tooling — keep it stable; the
+                        // suffix tells the operator what has to happen next.
+                        error_message_ = "Soft limit reached during tracking "
+                                         "(axis winding limit — flip, re-home or slew away "
+                                         "from the limit before resuming)";
                         break;
                     }
                 }
@@ -3116,6 +3170,41 @@ public:
                     MOUNT_LOG_WARN("Soft limit deceleration active: {}", soft_limit_warning_message_);
                 } else if (config_.safety_config.soft_limits_enabled && soft_limit_warning_active_) {
                     MOUNT_LOG_DEBUG("Soft limit warning: {}", soft_limit_warning_message_);
+                }
+
+                // Winding-budget monitor.  axis1_position_ (servo) ÷ gear is the
+                // unwrapped, home-referenced HA coordinate that the ±soft_limit_axis1
+                // stop actually protects.  Warn hours before the stop so a flip /
+                // unwind can be planned instead of discovering the limit through the
+                // 5° deceleration zone (observed 2026-12-13: 20.9 h of tracking ended
+                // in ERROR with no actionable notice).
+                if (config_.safety_config.soft_limits_enabled && !meridian_flip_in_progress_ &&
+                    config_.mount_config.mount_type == config::MountType::EQUATORIAL) {
+                    const double ha_gear_w = haGear();
+                    if (ha_gear_w > 0.0 && std::isfinite(axis1_position_)) {
+                        const double winding = axis1_position_ / ha_gear_w;
+                        const double margin = std::min(
+                            config_.safety_config.soft_limit_axis1_max - winding,
+                            winding - config_.safety_config.soft_limit_axis1_min);
+                        if (margin < kWindingWarningMarginDegrees) {
+                            const auto now_warn = std::chrono::steady_clock::now();
+                            const bool due =
+                                (last_winding_warning_ == std::chrono::steady_clock::time_point{}) ||
+                                (std::chrono::duration<double>(now_warn - last_winding_warning_).count() >=
+                                 kWindingWarningIntervalSeconds);
+                            if (due) {
+                                last_winding_warning_ = now_warn;
+                                MOUNT_LOG_WARN("HA winding at {:.1f}° of the [{:.1f}, {:.1f}]° budget "
+                                               "({:.1f}° left): a meridian flip is required — tracking and "
+                                               "astrophotography have to pause for the flip before the axis "
+                                               "reaches the stop",
+                                               winding,
+                                               config_.safety_config.soft_limit_axis1_min,
+                                               config_.safety_config.soft_limit_axis1_max,
+                                               margin);
+                            }
+                        }
+                    }
                 }
                 
                 // Apply astronomical corrections for equatorial tracking
@@ -3344,6 +3433,30 @@ public:
                     }
                 }
                 
+                // Publish time-to-meridian and pier side even when automatic flips
+                // are disabled: the operator (Web UI, INDI, API clients) still needs
+                // to know when the meridian is crossed and on which pier side the
+                // telescope sits.  Previously both fields froze at their startup
+                // values whenever meridian_flip_enabled was false.
+                //
+                // Only when the flip logic is DISABLED: with flips enabled the
+                // pier-side state machine below owns pier_side_ (a completed flip
+                // must keep reporting the west pier until the mount returns east).
+                if (config_.mount_config.mount_type == config::MountType::EQUATORIAL &&
+                    !config_.safety_config.meridian_flip_enabled) {
+                    const double ha_gear_tm = haGear();
+                    if (ha_gear_tm > 0.0) {
+                        double ha_tm = axis1_position_ / ha_gear_tm;
+                        ha_tm = std::fmod(ha_tm, 360.0);
+                        if (ha_tm > 180.0) ha_tm -= 360.0;
+                        else if (ha_tm < -180.0) ha_tm += 360.0;
+                        time_to_meridian_ = -ha_tm / 15.0;
+                        if (!meridian_flip_in_progress_) {
+                            pier_side_ = (ha_tm > 0.0) ? -1 : 1;
+                        }
+                    }
+                }
+
                 // Meridian flip detection and execution (equatorial mounts only)
                 if (config_.mount_config.mount_type != config::MountType::EQUATORIAL) {
                     // Non-equatorial mounts (ALT_AZ, CASUAL): meridian flip not applicable.
@@ -3396,7 +3509,9 @@ public:
                             double folded_dec_chk = std::fmod(axis2_position_ / dec_gear_chk, 360.0);
                             if (folded_dec_chk > 180.0) folded_dec_chk -= 360.0;
                             else if (folded_dec_chk < -180.0) folded_dec_chk += 360.0;
-                            const double flipped_dec_chk = 180.0 - folded_dec_chk;
+                            const double flipped_dec_chk =
+                                flipDecAxisValue(folded_dec_chk,
+                                                 config_.safety_config.meridian_flip_dec_mode);
                             // Near the celestial pole the hour angle is nearly
                             // undefined, so a meridian flip degenerates into a
                             // meaningless (and error-prone) ~180° HA swing.  A
@@ -3409,11 +3524,28 @@ public:
                                 flipped_dec_chk <= config_.safety_config.soft_limit_axis2_max + 1e-9;
 
                             if (flip_feasible) {
-                                // HA has crossed the meridian past the hysteresis zone
-                                meridian_flip_pending_ = true;
-                                meridian_flip_pending_time_ = std::chrono::steady_clock::now();
-                                MOUNT_LOG_INFO("Meridian flip pending: HA={:.2f}°, delay={:.1f}min",
-                                         ha, config_.safety_config.meridian_flip_delay_minutes);
+                                // Compute AND validate the targets before arming the
+                                // flip: an unreachable target must never be queued
+                                // (2026-11-21: a flip was sent to HA=3 633 565° and
+                                // Dec=132.7°, i.e. 28 revolutions away and outside the
+                                // ±95° Dec range, and timed out into ERROR).
+                                computeFlipTargets();
+                                if (!flip_targets_valid_) {
+                                    if (tracking_iteration_count_ % 100 == 0) {
+                                        MOUNT_LOG_WARN("Meridian flip NOT scheduled: computed target is "
+                                                       "unreachable (HA={:.2f}°, Dec={:.2f}° telescope) — "
+                                                       "tracking continues, plan a manual flip or unwind",
+                                                       flip_ha_target_ / haGear(),
+                                                       foldDecLike(flip_dec_target_ / decGear()));
+                                    }
+                                } else {
+                                    // HA has crossed the meridian past the hysteresis zone
+                                    meridian_flip_pending_ = true;
+                                    meridian_flip_pending_time_ = std::chrono::steady_clock::now();
+                                    MOUNT_LOG_INFO("Meridian flip pending: HA={:.2f}°, delay={:.1f}min "
+                                                   "(tracking and imaging must pause for the flip)",
+                                             ha, config_.safety_config.meridian_flip_delay_minutes);
+                                }
                             } else if (tracking_iteration_count_ % 100 == 0) {
                                 // Throttle: only log every ~100 iterations (~2 s) to
                                 // avoid flooding the log at the 50 Hz loop rate.
@@ -5088,7 +5220,18 @@ public:
             // ignore_errors: log the event, reset the drive faults and resume
             // tracking in place.  The mount must NOT transition to IDLE for an
             // error that happened while tracking was active.
+            //
+            // Exception — deterministic physical limits: a soft/cable-wrap limit is
+            // a property of the axis POSITION, not a latched drive fault.
+            // resetHalFaults() cannot move the axis, so every retry re-faults on
+            // the very next iteration (observed: 3 identical attempts within 3 s
+            // on 2026-12-13 20:56:56–59, then a latched ERROR that clients showed
+            // as an "IDLE" mount).  Latch ERROR on the first occurrence instead and
+            // let the operator unwind/flip/re-home before resuming.
+            const bool physical_limit_error =
+                exit_error.find("Soft limit reached") != std::string::npos;
             if (exit_state == MountStatus::State::ERROR &&
+                !physical_limit_error &&
                 config_.mount_config.ignore_errors &&
                 tracking_active_ &&
                 ignored_error_count < max_ignored_errors) {
@@ -5738,6 +5881,30 @@ public:
         status.meridian_flip_in_progress = meridian_flip_in_progress_;
         status.pier_side = pier_side_;
         status.time_to_meridian = time_to_meridian_;
+
+        // Axis1 winding budget: the unwrapped, home-referenced HA coordinate is
+        // exactly what the ±soft_limit_axis1 stop protects.  Exposed so clients
+        // (Web UI / INDI / API) can warn long before the deceleration zone.
+        {
+            const double ha_gear_stat = haGear();
+            const double winding = (ha_gear_stat > 0.0) ? axis1_position_ / ha_gear_stat : 0.0;
+            status.axis1_winding_degrees = winding;
+            status.axis1_winding_margin_degrees =
+                config_.safety_config.soft_limits_enabled
+                    ? std::min(config_.safety_config.soft_limit_axis1_max - winding,
+                               winding - config_.safety_config.soft_limit_axis1_min)
+                    : std::numeric_limits<double>::infinity();
+        }
+        // Countdown to a pending flip slew — the imaging pause the operator must
+        // honour even before the mount leaves TRACKING.
+        status.meridian_flip_delay_remaining = 0.0;
+        if (meridian_flip_pending_ && !meridian_flip_in_progress_) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - meridian_flip_pending_time_).count();
+            const double delay_s = config_.safety_config.meridian_flip_delay_minutes * 60.0;
+            status.meridian_flip_delay_remaining =
+                std::max(0.0, delay_s - static_cast<double>(elapsed));
+        }
         
         // Soft safety limits status
         status.soft_limit_warning_active = soft_limit_warning_active_;
@@ -9845,7 +10012,18 @@ public:
             flip_start_time_ = std::chrono::steady_clock::now();
             
             computeFlipTargets();
-            
+            if (!flip_targets_valid_) {
+                // Never drive the mount to an unreachable flip target (2026-11-21:
+                // a flip commanded HA=3 633 565° / Dec=132.7° and timed out).
+                state_ = MountStatus::State::TRACKING;
+                meridian_flip_in_progress_ = false;
+                MOUNT_LOG_WARN("Manual meridian flip rejected: computed target is unreachable "
+                               "(HA={:.2f}°, Dec={:.2f}° telescope)",
+                               flip_ha_target_ / haGear(),
+                               foldDecLike(flip_dec_target_ / decGear()));
+                return false;
+            }
+
             double jd_flip = core::AstronomicalCalculations::getCurrentJulianDate();
             double lst_flip = core::AstronomicalCalculations::calculateLST(jd_flip, config_.mount_config.longitude);
             const double ha_gear_emf = haGear();
@@ -10280,16 +10458,27 @@ private:
     //  above — ALT_AZ is the identity-rotation special case of CASUAL.)
 
     // Compute the meridian-flip targets (servo degrees) as the current physical
-    // position plus a shortest-path delta to the opposite pier side.  Preserves
-    // the accumulated multi-turn window so the drive never unwinds dozens of
-    // revolutions (bug #9).  Must be called with state_mutex_ held.
+    // position plus a shortest-path delta to the opposite pier side.  Must be
+    // called with state_mutex_ held.
+    //
+    // Two failure modes of the previous implementation are fixed here:
+    //  1. the HA target was ALWAYS current+180°, so the multi-turn winding grew
+    //     by half a turn per flip and four flips exhausted the ±360° budget
+    //     (~2 days).  The rotation direction is now chosen towards zero, which
+    //     keeps the winding oscillating inside ±180° indefinitely;
+    //  2. the target was never validated.  The 2026-11-21 flip commanded
+    //     HA=3 633 565° and Dec=132.7° (28 revolutions away and outside the
+    //     ±95° Dec range) and timed out into ERROR.  Every target is now checked
+    //     against the configured soft limits and reported through
+    //     flip_targets_valid_; callers must not start the slew when it is false.
     void computeFlipTargets() {
         const double ha_gear = haGear();
         const double dec_gear = decGear();
 
-        // HA flip: +12h (180° telescope) relative to the current physical HA.
+        // HA flip: rotate 180° towards zero winding (see note above).
         const double cur_ha_hours = axis1_position_ / (ha_gear * 15.0);
-        flip_ha_target_ = (cur_ha_hours + 12.0) * 15.0 * ha_gear - home_offset_axis1_;
+        const double half_turn_hours = (cur_ha_hours >= 0.0) ? -12.0 : 12.0;
+        flip_ha_target_ = (cur_ha_hours + half_turn_hours) * 15.0 * ha_gear - home_offset_axis1_;
 
         // Dec flip: complement (180° - Dec) on the folded telescope Dec, then
         // resolved to the equivalent nearest the current physical Dec position.
@@ -10297,7 +10486,8 @@ private:
         double folded_dec = std::fmod(cur_dec_tel, 360.0);
         if (folded_dec > 180.0) folded_dec -= 360.0;
         else if (folded_dec < -180.0) folded_dec += 360.0;
-        const double flipped_dec_tel = 180.0 - folded_dec;
+        const double flipped_dec_tel =
+            flipDecAxisValue(folded_dec, config_.safety_config.meridian_flip_dec_mode);
 
         double dec_delta = flipped_dec_tel - folded_dec;
         const double full_turn_dec = 360.0;
@@ -10305,6 +10495,37 @@ private:
         if (dec_delta > full_turn_dec / 2.0) dec_delta -= full_turn_dec;
         else if (dec_delta < -full_turn_dec / 2.0) dec_delta += full_turn_dec;
         flip_dec_target_ = (cur_dec_tel + dec_delta) * dec_gear - home_offset_axis2_;
+
+        // --- Validate the commanded target (telescope degrees) ---
+        const double ha_tel = flip_ha_target_ / ha_gear;
+        // Compare the RAW axis reading (no folding): in "complement" mode the
+        // correct target legitimately lies outside ±90°, so folding would hide
+        // an out-of-range target instead of rejecting it.
+        const double dec_tel = flip_dec_target_ / dec_gear;
+        const SoftLimitPolicy flip_policy =
+            softLimitPolicyFor(config_.mount_config.mount_type,
+                               config_.mount_config.axis_convention);
+        const bool limits_on = config_.safety_config.soft_limits_enabled;
+        const bool finite = std::isfinite(ha_tel) && std::isfinite(dec_tel);
+        const bool ha_ok = !limits_on ||
+            (ha_tel >= config_.safety_config.soft_limit_axis1_min - 1e-9 &&
+             ha_tel <= config_.safety_config.soft_limit_axis1_max + 1e-9);
+        const bool dec_ok = !limits_on || !flip_policy.limit_axis2 ||
+            (dec_tel >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
+             dec_tel <= config_.safety_config.soft_limit_axis2_max + 1e-9);
+
+        flip_targets_valid_ = finite && ha_ok && dec_ok;
+        if (!flip_targets_valid_) {
+            MOUNT_LOG_WARN("Meridian flip target rejected: HA={:.2f}°, Dec={:.2f}° (telescope) "
+                           "outside the allowed range (axis1 [{:.1f}, {:.1f}]°, "
+                           "axis2 [{:.1f}, {:.1f}]°, limits_enabled={})",
+                           ha_tel, dec_tel,
+                           config_.safety_config.soft_limit_axis1_min,
+                           config_.safety_config.soft_limit_axis1_max,
+                           config_.safety_config.soft_limit_axis2_min,
+                           config_.safety_config.soft_limit_axis2_max,
+                           limits_on);
+        }
     }
     // Background slew monitor: polls the drives until both axes reach the target
     // (or the slew is cancelled/times out).  Runs in the work thread.
@@ -11816,6 +12037,11 @@ private:
     // Meridian flip tracking
     bool meridian_flip_pending_{false};
     std::chrono::steady_clock::time_point meridian_flip_pending_time_;
+    /// Throttling for the winding-budget warning.
+    std::chrono::steady_clock::time_point last_winding_warning_{};
+    /// Result of the last computeFlipTargets(): false when the commanded target
+    /// would be unreachable (outside the axis soft limits or non-finite).
+    bool flip_targets_valid_{false};
     bool meridian_flip_in_progress_{false};
     bool meridian_flipped_{false};
     int pier_side_{1};

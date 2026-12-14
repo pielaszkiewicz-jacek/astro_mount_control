@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <algorithm>
+#include <stdexcept>
 
 #include "config/configuration.h"
 #include "config/mount_config.h"
@@ -327,6 +328,7 @@ int main(int argc, char* argv[]) {
         safety_cfg.meridian_flip_delay_minutes = cfg_mount.meridian_flip_delay_minutes;
         safety_cfg.meridian_flip_hysteresis_degrees = cfg_mount.meridian_flip_hysteresis_degrees;
         safety_cfg.meridian_flip_timeout_seconds = cfg_mount.meridian_flip_timeout_seconds;
+        safety_cfg.meridian_flip_dec_mode = cfg_mount.meridian_flip_dec_mode;
         safety_cfg.park_position_axis1 = cfg_mount.park_position_axis1;
         safety_cfg.park_position_axis2 = cfg_mount.park_position_axis2;
         safety_cfg.enable_refraction_correction = cfg_mount.enable_refraction_correction;
@@ -375,10 +377,18 @@ int main(int argc, char* argv[]) {
         controller_config.lx200_port = telescope_cfg.lx200_port;
         controller_config.lx200_baud_rate = telescope_cfg.lx200_baud_rate;
         
-        // Initialize mount controller
+        // Initialize mount controller.
+        // NOTE: this is inside the try/catch below.  Do NOT `return 1` here —
+        // a bare return from inside the try block bypasses the ordered
+        // teardown in the catch handler below.  Returning directly leaves the
+        // global unique_ptr<>s (gRPC server, in-process service impls,
+        // notification engine, config monitor, controller) to be destroyed at
+        // static-destruction time, AFTER spdlog's static state is gone, which
+        // produced "pure virtual method called" / "terminate called without an
+        // active exception" at exit.  Throwing routes through the catch block,
+        // which tears everything down in the correct order.
         if (!mount_controller->initialize(controller_config)) {
-            logger->error("Failed to initialize mount controller");
-            return 1;
+            throw std::runtime_error("Failed to initialize mount controller");
         }
         
         logger->info("Mount controller initialized successfully");
@@ -569,9 +579,15 @@ int main(int argc, char* argv[]) {
             grpc_server_instance->registerService(pid_calibration_service_impl.get());
         }
 
+        // Same caveat as above: throw (not return) so the ordered teardown in
+        // the catch handler runs.  This is the path that was crashing with
+        // "Address already in use" on :50051 (a stale instance still holding
+        // the port), followed by "pure virtual method called" at static
+        // destruction because the globals were never torn down in order.
         if (!grpc_server_instance->start()) {
-            logger->error("Failed to start gRPC server");
-            return 1;
+            throw std::runtime_error("Failed to start gRPC server (port " +
+                                     std::to_string(network_config.grpc_port) +
+                                     " unavailable — another instance running?)");
         }
         
         logger->info("gRPC server started on {}:{}",
@@ -919,13 +935,24 @@ int main(int argc, char* argv[]) {
         std::cerr << "Fatal error: " << e.what() << std::endl;
 
         // Tear down the global objects here, while the logging subsystem and
-        // all linked libraries are still fully alive.  Relying on implicit
-        // destruction at process exit is unsafe: a global destructor
+        // all linked libraries are still fully alive.  This is reached both on
+        // a mid-run exception AND on the startup failure paths that now throw
+        // (mount-controller init failure, gRPC start failure).  Relying on
+        // implicit destruction at process exit is unsafe: a global destructor
         // (e.g. ~MountController → shutdown → stopGamepad) calls into
         // logging::Logger, whose static state may already have been destroyed
-        // by then, causing a segfault after main() returns.
-        mount_controller.reset();
-        grpc_server_instance.reset();
+        // by then, causing "pure virtual method called" / "terminate called
+        // without an active exception" or a segfault after main() returns.
+        //
+        // Order matters and MUST match the normal shutdown path above: the
+        // gRPC server owns MountControllerServiceImpl (which references the
+        // controller) and holds raw pointers to the in-process service impls,
+        // so it must be stopped/destroyed BEFORE those services and the
+        // controller.
+        if (grpc_server_instance) {
+            grpc_server_instance->stop();
+            grpc_server_instance.reset();
+        }
         dome_service_impl.reset();
         derotator_service_impl.reset();
         focuser_service_impl.reset();
@@ -939,6 +966,14 @@ int main(int argc, char* argv[]) {
         notification_service_impl.reset();
         if (notification_engine) { notification_engine->stop(); notification_engine.reset(); }
         if (config_monitor) { config_monitor->stop(); config_monitor.reset(); }
+
+        // The mount controller must be torn down last (after the gRPC server
+        // that references it).  shutdown() is idempotent and safe even when
+        // initialize() failed part-way through.
+        if (mount_controller) {
+            mount_controller->shutdown();
+            mount_controller.reset();
+        }
 
         // Shut down spdlog (joins its periodic flush thread) while we are
         // still inside main, avoiding teardown-order issues at process exit.

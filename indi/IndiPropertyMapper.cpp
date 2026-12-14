@@ -182,8 +182,12 @@ int IndiPropertyMapper::toIndiTrackState(
     case MountStatus::ControllerState_MountStatus_PARKED:
         return INDI::Telescope::SCOPE_PARKED;
     case MountStatus::ControllerState_MountStatus_ERROR:
-        // INDI 2.x has no SCOPE_ERROR; report an error state as idle so the
-        // client still polls and the operator sees the raw controller state.
+        // INDI 2.x has no SCOPE_ERROR; report the error state as idle so the
+        // client keeps polling.  A bare SCOPE_IDLE must NEVER be the only
+        // signal though — otherwise a faulted mount looks healthy ("the mount
+        // went IDLE while tracking").  AstroMountINDI::updateIndiProperties()
+        // therefore also sets MountStatusTP and EqNP (EOD coordinates) to
+        // IPS_ALERT while the controller is in ERROR.
         return INDI::Telescope::SCOPE_IDLE;
     case MountStatus::ControllerState_MountStatus_IDLE:
     default:

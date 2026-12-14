@@ -32,6 +32,18 @@
     </div>
   </div>
 
+  <!-- ─── Meridian-flip / imaging-pause banner ─────────────────────────── -->
+  <!-- Shown whenever a flip is pending or in progress: a flip physically turns
+       the tube to the other pier side, so tracking stops and every exposure
+       taken meanwhile is ruined. The operator must pause astrophotography. -->
+  <div id="flip-banner" class="flip-banner" role="alert" aria-live="assertive" hidden>
+    <span class="flip-banner-icon" aria-hidden="true">&#9888;</span>
+    <div class="flip-banner-text">
+      <strong id="flip-banner-title">&mdash;</strong>
+      <span id="flip-banner-detail"></span>
+    </div>
+  </div>
+
   <!-- ─── Header ──────────────────────────────────────────────────────── -->
   <header class="app-header" role="banner">
     <div class="header-left">

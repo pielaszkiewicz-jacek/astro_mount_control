@@ -261,6 +261,14 @@ grpc::Status MountControllerServiceImpl::GetState(grpc::ServerContext* context,
         response->set_pier_side(status.pier_side);
         response->set_meridian_flipped(status.meridian_flip_in_progress);
         response->set_time_to_meridian(status.time_to_meridian);
+        // Flip awareness: a flip means tracking/imaging must pause.
+        response->set_meridian_flip_pending(status.meridian_flip_pending);
+        response->set_meridian_flip_delay_remaining(status.meridian_flip_delay_remaining);
+        response->set_meridian_flip_timeout_seconds(
+            controller_.getConfiguration().safety_config.meridian_flip_timeout_seconds);
+        // Axis1 winding budget (how close the HA axis is to its hard stop).
+        response->set_axis1_winding(status.axis1_winding_degrees);
+        response->set_axis1_winding_margin(status.axis1_winding_margin_degrees);
         
         // Set timestamp
         *response->mutable_state_time() = TimeUtil::GetCurrentTime();
@@ -374,6 +382,11 @@ grpc::Status MountControllerServiceImpl::WatchState(grpc::ServerContext* context
             state.set_pier_side(status.pier_side);
             state.set_meridian_flipped(status.meridian_flip_in_progress);
             state.set_time_to_meridian(status.time_to_meridian);
+            // Flip awareness: a flip means tracking/imaging must pause.
+            state.set_meridian_flip_pending(status.meridian_flip_pending);
+            state.set_meridian_flip_delay_remaining(status.meridian_flip_delay_remaining);
+            state.set_axis1_winding(status.axis1_winding_degrees);
+            state.set_axis1_winding_margin(status.axis1_winding_margin_degrees);
 
             // Environmental conditions
             state.set_temperature(status.env_temperature);
@@ -1124,6 +1137,7 @@ grpc::Status MountControllerServiceImpl::SendGuiderCorrection(grpc::ServerContex
         response->set_meridian_flip_delay_minutes(config.safety_config.meridian_flip_delay_minutes);
         response->set_meridian_flip_hysteresis_degrees(config.safety_config.meridian_flip_hysteresis_degrees);
         response->set_meridian_flip_timeout_seconds(config.safety_config.meridian_flip_timeout_seconds);
+        response->set_meridian_flip_dec_mode(config.safety_config.meridian_flip_dec_mode);
         
         // Soft limits configuration
         response->set_soft_limits_enabled(config.safety_config.soft_limits_enabled);
@@ -1352,6 +1366,14 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
     if (request->meridian_flip_delay_minutes() != 0.0) config.safety_config.meridian_flip_delay_minutes = request->meridian_flip_delay_minutes();
     if (request->meridian_flip_hysteresis_degrees() != 0.0) config.safety_config.meridian_flip_hysteresis_degrees = request->meridian_flip_hysteresis_degrees();
     if (request->meridian_flip_timeout_seconds() != 0.0) config.safety_config.meridian_flip_timeout_seconds = request->meridian_flip_timeout_seconds();
+    if (!request->meridian_flip_dec_mode().empty()) {
+        std::string dec_mode = request->meridian_flip_dec_mode();
+        std::transform(dec_mode.begin(), dec_mode.end(), dec_mode.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (dec_mode == "unchanged" || dec_mode == "negate" || dec_mode == "complement") {
+            config.safety_config.meridian_flip_dec_mode = dec_mode;
+        }
+    }
     
     // ── Soft limits configuration ────────────────────────────────
     if (request->has_soft_limits_enabled()) config.safety_config.soft_limits_enabled = request->soft_limits_enabled();

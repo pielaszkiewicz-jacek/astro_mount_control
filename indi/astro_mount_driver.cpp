@@ -302,6 +302,13 @@ bool AstroMountINDI::initProperties()
                        getDeviceName(), "EMERGENCY_STOP",
                        "Emergency Stop", MAIN_CONTROL_TAB, IP_RW, ISR_ATMOST1, 60, IPS_IDLE);
 
+    // Operator-initiated ERROR → IDLE recovery.  Explicit action only; the
+    // status poll must never mutate controller state (see updateIndiProperties).
+    IUFillSwitch(&ClearErrorsS[0], "CLEAR", "Clear Errors", ISS_OFF);
+    IUFillSwitchVector(&ClearErrorsSP, ClearErrorsS, 1,
+                       getDeviceName(), "CLEAR_ERRORS",
+                       "Clear Errors", MAIN_CONTROL_TAB, IP_RW, ISR_ATMOST1, 60, IPS_IDLE);
+
     // Controller state save / load
     IUFillSwitch(&ControllerStateS[0], "SAVE", "Save State", ISS_OFF);
     IUFillSwitch(&ControllerStateS[1], "LOAD", "Load State", ISS_OFF);
@@ -387,6 +394,7 @@ bool AstroMountINDI::updateProperties()
         defineProperty(&EncodersSP);
         defineProperty(&HomeSP);
         defineProperty(&EmergencyStopSP);
+        defineProperty(&ClearErrorsSP);
         defineProperty(&ControllerStateSP);
         defineProperty(&AutoBootstrapSP);
         defineProperty(&GamepadSP);
@@ -411,6 +419,7 @@ bool AstroMountINDI::updateProperties()
         deleteProperty(EncodersSP.name);
         deleteProperty(HomeSP.name);
         deleteProperty(EmergencyStopSP.name);
+        deleteProperty(ClearErrorsSP.name);
         deleteProperty(ControllerStateSP.name);
         deleteProperty(AutoBootstrapSP.name);
         deleteProperty(GamepadSP.name);
@@ -803,6 +812,25 @@ bool AstroMountINDI::ISNewSwitch(const char* dev, const char* name,
                 EmergencyStopSP.s = IPS_ALERT;
             }
             IDSetSwitch(&EmergencyStopSP, nullptr);
+            return true;
+        }
+
+        // Clear controller errors (operator-initiated ERROR → IDLE recovery)
+        if (!strcmp(name, ClearErrorsSP.name))
+        {
+            IUResetSwitch(&ClearErrorsSP);
+            try
+            {
+                m_grpc->clearErrors();
+                ClearErrorsSP.s = IPS_OK;
+                LOG_INFO("Controller errors cleared (ERROR → IDLE)");
+            }
+            catch (const std::exception& e)
+            {
+                LOGF_ERROR("Clear errors failed: %s", e.what());
+                ClearErrorsSP.s = IPS_ALERT;
+            }
+            IDSetSwitch(&ClearErrorsSP, nullptr);
             return true;
         }
 
@@ -1574,34 +1602,46 @@ void AstroMountINDI::updateIndiProperties()
         MountStatusTP.s = inError ? IPS_ALERT : IPS_OK;
         IDSetText(&MountStatusTP, nullptr);
 
-        // Auto-recover transient controller ERROR so INDI stays responsive.
-        // The controller rejects Goto/Track while in ERROR, which surfaced as
-        // "controller does not respond via INDI" until the operator pressed
-        // Stop and moved from the Web UI.  Rate-limit to one attempt per 10 s
-        // so a real hardware fault is not masked by an endless retry loop.
+        // Raise the EOD coordinate property to ALERT while the controller is in
+        // ERROR.  toIndiTrackState() has to map ERROR → SCOPE_IDLE (INDI 2.x has
+        // no SCOPE_ERROR), so without this the client renders a healthy-looking
+        // "Idle" mount while the controller is actually faulted — exactly the
+        // "controller changed status to idle during tracking" symptom.  The
+        // ALERT state makes KStars/INDI clients highlight the coordinates; the
+        // MountStatusTP text above carries the human-readable reason.
+        // NewRaDec() (called from setEquatorialCoords above) resets the property
+        // to IPS_OK on every poll, so this must run AFTER it.
+        const IPState eq_wanted = inError ? IPS_ALERT : IPS_OK;
+        if (EqNP.getState() != eq_wanted)
+        {
+            EqNP.setState(eq_wanted);
+            EqNP.apply();
+        }
+
+        // Report the ERROR state only — do NOT call ClearErrors() here.
+        //
+        // This is a read-only status poll.  Automatically clearing the
+        // controller error from it used to turn a real drive/safety fault raised
+        // during tracking into a silent "status = IDLE": the tracking loop
+        // latched ERROR, this poll immediately issued ClearErrors (ERROR → IDLE),
+        // and the mount appeared to stop tracking for no reason.  It also masked
+        // genuine hardware faults.  Recovery is now an explicit operator action
+        // via the CLEAR_ERRORS switch (see ISNewSwitch); the operator clears the
+        // fault once the physical cause is resolved, and then re-issues
+        // Goto/Track.
         if (inError)
         {
-            const auto nowRec = std::chrono::steady_clock::now();
-            const bool neverRecovered =
+            // Throttled hint so the operator knows what to do next.
+            const auto nowHint = std::chrono::steady_clock::now();
+            const bool firstHint =
                 (m_lastErrorRecovery == std::chrono::steady_clock::time_point{});
-            const auto sinceLast = neverRecovered
-                ? std::chrono::seconds(10000)
-                : std::chrono::duration_cast<std::chrono::seconds>(
-                      nowRec - m_lastErrorRecovery);
-            if (sinceLast.count() >= 10)
+            if (firstHint ||
+                std::chrono::duration_cast<std::chrono::seconds>(nowHint - m_lastErrorRecovery).count() >= 30)
             {
-                LOG_WARN("Controller reported ERROR — attempting automatic "
-                         "recovery (ClearErrors)");
-                try
-                {
-                    m_grpc->clearErrors();
-                    m_lastErrorRecovery = nowRec;
-                    IUSaveText(&MountStatusT[1], "Recovered from ERROR");
-                }
-                catch (const std::exception& e)
-                {
-                    LOGF_ERROR("Automatic error recovery failed: %s", e.what());
-                }
+                m_lastErrorRecovery = nowHint;
+                LOG_WARN("Controller is in ERROR state — resolve the physical "
+                         "fault, then press 'Clear Errors' to recover (ERROR → IDLE) "
+                         "before slewing or tracking again");
             }
         }
     }

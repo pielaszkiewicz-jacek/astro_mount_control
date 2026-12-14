@@ -2,6 +2,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iomanip>
 
@@ -314,6 +315,19 @@ public:
         config.meridian_flip_delay_minutes = mount.value("meridian_flip_delay_minutes", 5.0);
         config.meridian_flip_hysteresis_degrees = mount.value("meridian_flip_hysteresis_degrees", 0.5);
         config.meridian_flip_timeout_seconds = mount.value("meridian_flip_timeout_seconds", 120.0);
+        // Dec-axis convention after a flip: "unchanged" | "negate" | "complement".
+        // Unknown values fall back to "unchanged" (the only mode that needs no
+        // pier-side coordinate conversion).
+        {
+            std::string dec_mode =
+                mount.value("meridian_flip_dec_mode", std::string("unchanged"));
+            std::transform(dec_mode.begin(), dec_mode.end(), dec_mode.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (dec_mode != "negate" && dec_mode != "complement") {
+                dec_mode = "unchanged";
+            }
+            config.meridian_flip_dec_mode = dec_mode;
+        }
         
         // Soft limits
         config.soft_limits_enabled = mount.value("soft_limits_enabled", true);
@@ -530,6 +544,7 @@ public:
         mount["meridian_flip_delay_minutes"] = config.meridian_flip_delay_minutes;
         mount["meridian_flip_hysteresis_degrees"] = config.meridian_flip_hysteresis_degrees;
         mount["meridian_flip_timeout_seconds"] = config.meridian_flip_timeout_seconds;
+        mount["meridian_flip_dec_mode"] = config.meridian_flip_dec_mode;
         
         // Soft limits
         mount["soft_limits_enabled"] = config.soft_limits_enabled;

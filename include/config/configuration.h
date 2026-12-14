@@ -110,6 +110,16 @@ public:
         double meridian_flip_delay_minutes{5.0};
         double meridian_flip_hysteresis_degrees{0.5};
         double meridian_flip_timeout_seconds{120.0};
+        // What the Dec axis must read on the OTHER pier side for the same sky
+        // declination (selected after the on-hardware verification test):
+        //   "unchanged"  - axis2 == sky Dec on both sides
+        //                  (pier-agnostic / non-German-equatorial Dec axis)
+        //   "negate"     - axis2 == -sky Dec on the other side
+        //                  (classic German equatorial, Dec measured from equator)
+        //   "complement" - axis2 == 180° - sky Dec
+        //                  (Dec measured from the celestial pole; use with
+        //                   soft_limit_axis2_min/max covering e.g. [-5, 185])
+        std::string meridian_flip_dec_mode{"unchanged"};
         
         // Soft limits
         bool soft_limits_enabled{true};

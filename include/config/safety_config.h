@@ -29,6 +29,13 @@ struct SafetyConfig {
     double meridian_flip_delay_minutes{5.0};
     double meridian_flip_hysteresis_degrees{0.5};
     double meridian_flip_timeout_seconds{120.0};  ///< Max time for flip slew before ERROR state
+    /// What the Dec axis must read on the OTHER pier side for the same sky
+    /// declination — selected after the on-hardware verification test:
+    ///   "unchanged"  axis2 == sky Dec on both sides (pier-agnostic Dec axis)
+    ///   "negate"     axis2 == -sky Dec (classic German equatorial)
+    ///   "complement" axis2 == 180° - sky Dec (Dec measured from the pole;
+    ///                pair with soft limits covering e.g. [-5, 185])
+    std::string meridian_flip_dec_mode{"unchanged"};
     
     // Park position (configurable, e.g. NCP for equatorial: HA=0°, Dec=90°)
     double park_position_axis1{0.0};   ///< Park target for axis 1 (HA) [degrees]

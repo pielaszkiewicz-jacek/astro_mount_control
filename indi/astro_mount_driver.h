@@ -164,6 +164,13 @@ protected:
     ISwitchVectorProperty EmergencyStopSP{};
     ISwitch EmergencyStopS[1]{}; // TRIGGER
 
+    // Operator-initiated recovery from the controller ERROR state (ERROR → IDLE).
+    // This must NOT be driven automatically from the status poll: doing so turned
+    // a real drive fault raised during tracking into a silent "status = IDLE".
+    // The operator clears the fault explicitly when the physical cause is resolved.
+    ISwitchVectorProperty ClearErrorsSP{};
+    ISwitch ClearErrorsS[1]{}; // CLEAR
+
     // Controller state save / load
     ISwitchVectorProperty ControllerStateSP{};
     ISwitch ControllerStateS[2]{}; // SAVE, LOAD

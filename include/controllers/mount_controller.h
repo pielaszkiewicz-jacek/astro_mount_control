@@ -155,6 +155,14 @@ public:
         bool meridian_flip_in_progress{false}; ///< True if the flip slew is being executed
         int pier_side{1};                    ///< 1=East pier, -1=West pier
         double time_to_meridian{0.0};        ///< Time until meridian crossing [hours] (negative = past)
+        /// Seconds left until a pending flip slew starts (0 when nothing pending).
+        /// Clients use this to warn that tracking/imaging must pause.
+        double meridian_flip_delay_remaining{0.0};
+        /// Unwrapped telescope HA coordinate [degrees] — how much of the axis
+        /// winding budget (±soft_limit_axis1) is currently consumed.
+        double axis1_winding_degrees{0.0};
+        /// Degrees left before the axis1 winding stop (negative = already past).
+        double axis1_winding_margin_degrees{0.0};
         
         /// Soft safety limits status
         bool soft_limit_warning_active{false};    ///< True when any axis is within the warning zone

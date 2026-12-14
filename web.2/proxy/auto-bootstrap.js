@@ -256,10 +256,21 @@ async function plateSolveField(s) {
 async function ensureHomeReference(s) {
   let st = await readMountState();
 
-  // Home() is only accepted from IDLE/ERROR.  Stop any leftover motion
-  // (tracking/slew from before the restart) before establishing the frame.
   const initialStatus = String(st.status || '');
-  if (initialStatus === 'SLEWING' || initialStatus === 'TRACKING') {
+  // An ACTIVE TRACKING session must NEVER be terminated by this automatic
+  // orchestration client.  Doing so turned the operator's ongoing tracking into
+  // a silent "status = IDLE" (the mount stopped tracking with no operator
+  // action).  Abort the calibration instead and let the operator decide.
+  if (initialStatus === 'TRACKING') {
+    throw new Error(
+      'Montaż aktualnie śledzi obiekt (TRACKING) — zatrzymaj śledzenie przyciskiem ' +
+      'Stop przed uruchomieniem kalibracji. Automatyczna kalibracja nie przerywa ' +
+      'aktywnej sesji śledzenia.'
+    );
+  }
+  // Home() is only accepted from IDLE/ERROR.  A leftover SLEW (not tracking)
+  // from before a restart is safe to stop before establishing the frame.
+  if (initialStatus === 'SLEWING') {
     s.stateMessage = 'Zatrzymywanie ruchu przed kalibracją...';
     try {
       await grpcCall('Stop', {}, ORCHESTRATION_GRPC_TIMEOUT_S);

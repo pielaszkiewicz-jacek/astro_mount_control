@@ -82,29 +82,18 @@ namespace AstroMount
                     _cachedState = fresh;
                 }
 
-                // Auto-recover a transient controller ERROR so ASCOM clients stay
-                // responsive (mirrors the INDI driver's ClearErrors recovery).
-                // Rate-limit to one attempt per 10 s so a real hardware fault is
-                // not masked by an endless retry loop.
-                if (fresh.Status == ControllerState.Types.MountStatus.Error)
-                {
-                    DateTime now = DateTime.UtcNow;
-                    lock (_lock)
-                    {
-                        if ((now - _lastErrorRecovery).TotalSeconds < 10)
-                            return;
-                        _lastErrorRecovery = now;
-                    }
-
-                    try
-                    {
-                        _grpc.ClearErrors();
-                    }
-                    catch
-                    {
-                        // Recovery is best-effort; a later tick will retry.
-                    }
-                }
+                // Do NOT call ClearErrors() from this status-poll callback.
+                //
+                // This is a read-only state cache.  Automatically clearing the
+                // controller error from here used to turn a real drive/safety
+                // fault raised during tracking into a silent "status = IDLE":
+                // the tracking loop latched ERROR, this poll immediately issued
+                // ClearErrors (ERROR → IDLE), and the mount appeared to stop
+                // tracking for no reason — while masking genuine hardware
+                // faults.  Recovery is an explicit operator action (Clear
+                // Errors in the ASCOM setup dialog / web UI); it must not be
+                // driven by a read path.
+                _ = _lastErrorRecovery; // retained for API/ABI compatibility
             }
             catch
             {
