@@ -30,8 +30,13 @@ public:
         std::string device;   // INDI device name, e.g. "PlayerOne"
     };
 
-    explicit CameraServiceImpl(IndiCameraConfig indi_config);
+    explicit CameraServiceImpl(IndiCameraConfig indi_config,
+                               const std::string& config_path = "");
     ~CameraServiceImpl() override;
+
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
 
     grpc::Status StartExposure(grpc::ServerContext* context,
                                const astro_mount::ExposureRequest* request,
@@ -92,8 +97,9 @@ private:
     bool indiCameraActive();
 
     IndiCameraConfig indi_config_;
+    std::string config_path_;
     std::unique_ptr<IndiCameraClient> indi_client_;
-    std::mutex mtx_;
+    mutable std::mutex mtx_;
 };
 
 } // namespace astro_camera

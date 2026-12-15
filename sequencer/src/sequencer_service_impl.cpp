@@ -1,4 +1,5 @@
 #include "sequencer/include/sequencer_service_impl.h"
+#include "config/service_config_manager.h"
 #include "sequencer/observation_sequencer.h"
 #include "sequencer/observation_plan.h"
 #include "sequencer/target.h"
@@ -64,6 +65,38 @@ bool SequencerServiceImpl::configureFromJson(const std::string& config_path) {
         std::cout << "[SequencerServiceImpl] Connected to mount at " << mount_address << "\n";
     }
 
+    return true;
+}
+
+std::string SequencerServiceImpl::getConfigJson() const {
+    std::string text, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, text, error)) {
+        return text;
+    }
+    return "{}";
+}
+
+bool SequencerServiceImpl::applyConfigJson(const std::string& json_text,
+                                           std::string& message) {
+    try {
+        auto parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Sequencer configuration must be a JSON object";
+            return false;
+        }
+        if (parsed.contains("mount_address") && !parsed["mount_address"].is_string()) {
+            message = "mount_address must be a string";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid sequencer configuration JSON: ") + e.what();
+        return false;
+    }
+    // The mount connection (mount_stub_) and simulated flag are established at
+    // startup; persist the file and let the operator restart the sequencer
+    // process to apply connection-level changes.
+    message = "Sequencer configuration saved; restart the sequencer service to apply";
     return true;
 }
 

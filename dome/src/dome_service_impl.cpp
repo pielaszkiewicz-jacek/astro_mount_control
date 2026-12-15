@@ -1,8 +1,10 @@
 #include "dome/include/dome_service_impl.h"
 #include "hal/dome_control.h"
 #include "controllers/dome_controller.h"
+#include "config/service_config_manager.h"
 #include <chrono>
 #include <thread>
+#include <nlohmann/json.hpp>
 #include <google/protobuf/util/time_util.h>
 
 namespace astro_dome {
@@ -32,6 +34,45 @@ DomeServiceImpl::DomeServiceImpl(const std::string& config_path)
 DomeServiceImpl::~DomeServiceImpl() {
     // WatchStatus streams are per-client and self-terminating — there is no
     // shared watcher thread to join here.
+}
+
+std::string DomeServiceImpl::getConfigJson() const {
+    std::string out, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, out, error)) {
+        return out;
+    }
+    return "{}";
+}
+
+bool DomeServiceImpl::applyConfigJson(const std::string& json_text, std::string& message) {
+    try {
+        nlohmann::json parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Dome configuration must be a JSON object";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid dome configuration JSON: ") + e.what();
+        return false;
+    }
+
+    try {
+        auto dome_hal = astro_mount::hal::createDomeControl(config_path_);
+        auto new_controller = std::make_unique<astro_mount::controllers::DomeController>(
+            std::move(dome_hal));
+        {
+            std::lock_guard<std::mutex> lock(controller_mutex_);
+            controller_ = std::move(new_controller);
+            initialized_ = true;
+        }
+        initMountAzimuthCallback();
+    } catch (const std::exception& e) {
+        message = std::string("Failed to apply dome configuration: ") + e.what();
+        return false;
+    }
+    message = "Dome configuration applied";
+    return true;
 }
 
 void DomeServiceImpl::initMountAzimuthCallback() {

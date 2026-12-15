@@ -1,4 +1,5 @@
 #include "weather/include/weather_service_impl.h"
+#include "config/service_config_manager.h"
 #include "weather/weather_monitor.h"
 #include "weather/weather_rules.h"
 #include "weather/sources/weather_api_source.h"
@@ -134,6 +135,95 @@ bool WeatherServiceImpl::configureFromJson(const std::string& config_path) {
 
     monitor_ = std::move(monitor);
     return true;
+}
+
+std::string WeatherServiceImpl::getConfigJson() const {
+    std::string text, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, text, error)) {
+        return text;
+    }
+    return "{}";
+}
+
+bool WeatherServiceImpl::applyConfigJson(const std::string& json_text,
+                                         std::string& message) {
+    try {
+        auto parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Weather configuration must be a JSON object";
+            return false;
+        }
+        if (parsed.contains("rules") && !parsed["rules"].is_object()) {
+            message = "Weather configuration 'rules' must be an object";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid weather configuration JSON: ") + e.what();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(monitor_mutex_);
+    // Keep the old monitor until the new configuration has been parsed and
+    // initialised, so a failed update (including dry_run) leaves the running
+    // service untouched.
+    auto old_monitor = std::move(monitor_);
+    bool ok = false;
+    std::string error;
+    try {
+        ok = configureFromJson(config_path_);
+    } catch (const std::exception& e) {
+        error = std::string("Failed to apply weather configuration: ") + e.what();
+    }
+    if (!ok || !monitor_) {
+        monitor_ = std::move(old_monitor);
+        if (monitor_) {
+            monitor_->start();
+            initialized_ = true;
+        } else {
+            initialized_ = false;
+        }
+        message = error.empty() ? "Failed to load weather configuration file" : error;
+        return false;
+    }
+    if (old_monitor) old_monitor->stop();
+    monitor_->start();
+    initialized_ = true;
+    message = "Weather configuration applied";
+    return true;
+}
+
+bool WeatherServiceImpl::persistRulesToJson(
+    const astro_mount::WeatherRules& rules) const {
+    if (config_path_.empty()) return false;
+    std::string text, error;
+    if (!astro_mount::config::ServiceConfigManager::readTextFile(config_path_, text, error)) {
+        return false;
+    }
+    try {
+        nlohmann::json j = nlohmann::json::parse(text);
+        if (!j.is_object()) return false;
+        auto& r = j["rules"];
+        if (!r.is_object()) r = nlohmann::json::object();
+        r["min_temperature_c"] = rules.min_temperature_c();
+        r["max_temperature_c"] = rules.max_temperature_c();
+        r["max_wind_speed_ms"] = rules.max_wind_speed_ms();
+        r["max_wind_gust_ms"] = rules.max_wind_gust_ms();
+        r["auto_park_on_rain"] = rules.auto_park_on_rain();
+        r["max_rain_rate_mmh"] = rules.max_rain_rate_mmh();
+        r["max_cloud_cover_percent"] = rules.max_cloud_cover_percent();
+        r["max_humidity_percent"] = rules.max_humidity_percent();
+        r["dew_point_tolerance_c"] = rules.dew_point_tolerance_c();
+        r["auto_park_enabled"] = rules.auto_park_enabled();
+        r["check_interval_seconds"] = rules.check_interval_seconds();
+        r["debounce_seconds"] = rules.debounce_seconds();
+        r["notify_on_alert"] = rules.notify_on_alert();
+        r["close_dome_on_danger"] = rules.close_dome_on_danger();
+        return astro_mount::config::ServiceConfigManager::writeJsonFileWithBackup(
+            config_path_, j.dump(4) + "\n", error);
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 // ============================================
@@ -277,6 +367,13 @@ grpc::Status WeatherServiceImpl::SetWeatherRules(
     rules.notify_on_alert = request->notify_on_alert();
     rules.close_dome_on_danger = request->close_dome_on_danger();
     monitor_->setRules(rules);
+    // Persist the updated rules so they survive a weather service restart.
+    // Best effort: the in-memory rules are already active even if the file is
+    // read-only.
+    if (!persistRulesToJson(*request)) {
+        std::cerr << "[WeatherServiceImpl] Warning: could not persist rules to "
+                  << config_path_ << "\n";
+    }
     return grpc::Status::OK;
 }
 

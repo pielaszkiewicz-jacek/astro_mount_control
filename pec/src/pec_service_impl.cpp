@@ -1,5 +1,6 @@
 #include "pec/include/pec_service_impl.h"
 #include "models/pec_model.h"
+#include "config/service_config_manager.h"
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -25,13 +26,17 @@ PecServiceImpl::PecServiceImpl(const std::string& config_path)
         std::cerr << "[PecServiceImpl] Data load error: " << e.what() << "\n";
     }
 
-    // Config-level enable flag (may be overridden via SetPECEnabled).
+    // Config-level enable flag and training defaults (may be overridden via
+    // SetPECEnabled / per-training request).
     try {
         std::ifstream f(config_path);
         if (f.is_open()) {
             nlohmann::json cfg;
             f >> cfg;
             enabled_ = cfg.value("enabled", false);
+            default_worm_cycle_s_ = cfg.value("worm_cycle_seconds", default_worm_cycle_s_);
+            default_num_harmonics_ = cfg.value("num_harmonics", default_num_harmonics_);
+            default_sample_rate_hz_ = cfg.value("sample_rate_hz", default_sample_rate_hz_);
             pec_->setEnabled(enabled_);
         }
     } catch (...) { /* keep defaults */ }
@@ -39,6 +44,52 @@ PecServiceImpl::PecServiceImpl(const std::string& config_path)
 
 PecServiceImpl::~PecServiceImpl() {
     try { saveToJson(); } catch (...) { /* best effort */ }
+}
+
+std::string PecServiceImpl::getConfigJson() const {
+    std::string out, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, out, error)) {
+        return out;
+    }
+    return "{}";
+}
+
+bool PecServiceImpl::applyConfigJson(const std::string& json_text,
+                                     std::string& message) {
+    nlohmann::json cfg;
+    try {
+        cfg = nlohmann::json::parse(json_text);
+        if (!cfg.is_object()) {
+            message = "PEC configuration must be a JSON object";
+            return false;
+        }
+        if (cfg.contains("worm_cycle_seconds") &&
+            cfg["worm_cycle_seconds"].get<double>() <= 0.0) {
+            message = "worm_cycle_seconds must be > 0";
+            return false;
+        }
+        if (cfg.contains("num_harmonics") && cfg["num_harmonics"].get<int>() <= 0) {
+            message = "num_harmonics must be > 0";
+            return false;
+        }
+        if (cfg.contains("sample_rate_hz") && cfg["sample_rate_hz"].get<double>() <= 0.0) {
+            message = "sample_rate_hz must be > 0";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid PEC configuration JSON: ") + e.what();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    enabled_ = cfg.value("enabled", enabled_);
+    default_worm_cycle_s_ = cfg.value("worm_cycle_seconds", default_worm_cycle_s_);
+    default_num_harmonics_ = cfg.value("num_harmonics", default_num_harmonics_);
+    default_sample_rate_hz_ = cfg.value("sample_rate_hz", default_sample_rate_hz_);
+    if (pec_) pec_->setEnabled(enabled_);
+    message = "PEC configuration applied";
+    return true;
 }
 
 grpc::Status PecServiceImpl::StartTraining(
@@ -49,9 +100,9 @@ grpc::Status PecServiceImpl::StartTraining(
         return grpc::Status(grpc::StatusCode::UNAVAILABLE, "PEC not initialised");
     }
 
-    double worm_cycle_s = req->worm_cycle_seconds() > 0 ? req->worm_cycle_seconds() : 638.0;
-    int num_harmonics   = req->num_harmonics() > 0 ? req->num_harmonics() : 8;
-    double sample_rate  = req->sample_rate_hz() > 0 ? req->sample_rate_hz() : 10.0;
+    double worm_cycle_s = req->worm_cycle_seconds() > 0 ? req->worm_cycle_seconds() : default_worm_cycle_s_;
+    int num_harmonics   = req->num_harmonics() > 0 ? req->num_harmonics() : default_num_harmonics_;
+    double sample_rate  = req->sample_rate_hz() > 0 ? req->sample_rate_hz() : default_sample_rate_hz_;
 
     // No external encoder feed is wired in-process, so training is driven by
     // SYNTHETIC periodic-error samples (a fundamental + 2nd harmonic worm PE).

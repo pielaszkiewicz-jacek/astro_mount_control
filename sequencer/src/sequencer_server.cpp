@@ -1,5 +1,7 @@
 #include "sequencer/include/sequencer_server.h"
 #include "sequencer/include/sequencer_service_impl.h"
+#include "config/service_config_manager.h"
+#include "api/service_config_service.h"
 #include <grpcpp/grpcpp.h>
 #include <fstream>
 #include <iostream>
@@ -22,6 +24,22 @@ SequencerServer::~SequencerServer() { Stop(); }
 bool SequencerServer::Start() {
     try {
         service_ = std::make_unique<SequencerServiceImpl>(sequencer_config_path_);
+
+        config_manager_ = std::make_unique<astro_mount::config::ServiceConfigManager>();
+        config_manager_->registerService(
+            "sequencer", sequencer_config_path_,
+            [this](std::string& out, std::string& /*error*/) {
+                out = service_->getConfigJson();
+                return true;
+            },
+            [this](const std::string& json, std::string& msg, bool& restart) {
+                restart = true;
+                return service_->applyConfigJson(json, msg);
+            },
+            true, false, true);
+        config_service_ =
+            std::make_unique<astro_mount::api::ServiceConfigService>(*config_manager_);
+
         grpc::ServerBuilder builder;
 
         if (enable_ssl_) {
@@ -45,6 +63,7 @@ bool SequencerServer::Start() {
         }
 
         builder.RegisterService(service_.get());
+        builder.RegisterService(config_service_.get());
         builder.SetMaxReceiveMessageSize(4 * 1024 * 1024);
         builder.SetMaxSendMessageSize(4 * 1024 * 1024);
 
@@ -63,7 +82,9 @@ bool SequencerServer::Start() {
 
 void SequencerServer::Stop() {
     if (server_) { server_->Shutdown(); server_.reset(); }
+    config_service_.reset();
     service_.reset();
+    config_manager_.reset();
 }
 
 void SequencerServer::Wait() {

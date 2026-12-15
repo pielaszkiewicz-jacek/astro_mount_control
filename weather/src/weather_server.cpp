@@ -1,5 +1,7 @@
 #include "weather/include/weather_server.h"
 #include "weather/include/weather_service_impl.h"
+#include "config/service_config_manager.h"
+#include "api/service_config_service.h"
 #include <grpcpp/grpcpp.h>
 #include <fstream>
 #include <iostream>
@@ -26,6 +28,21 @@ bool WeatherServer::Start() {
     try {
         // Create the service implementation (initialises weather monitor)
         service_ = std::make_unique<WeatherServiceImpl>(weather_config_path_);
+
+        // Generic per-service configuration API.
+        config_manager_ = std::make_unique<astro_mount::config::ServiceConfigManager>();
+        config_manager_->registerService(
+            "weather", weather_config_path_,
+            [this](std::string& out, std::string& /*error*/) {
+                out = service_->getConfigJson();
+                return true;
+            },
+            [this](const std::string& json, std::string& msg, bool& /*restart*/) {
+                return service_->applyConfigJson(json, msg);
+            },
+            true, true, true);
+        config_service_ =
+            std::make_unique<astro_mount::api::ServiceConfigService>(*config_manager_);
 
         grpc::ServerBuilder builder;
 
@@ -57,6 +74,7 @@ bool WeatherServer::Start() {
         }
 
         builder.RegisterService(service_.get());
+        builder.RegisterService(config_service_.get());
 
         // Allow reasonable message sizes
         builder.SetMaxReceiveMessageSize(4 * 1024 * 1024);
@@ -82,7 +100,9 @@ void WeatherServer::Stop() {
         server_->Shutdown();
         server_.reset();
     }
+    config_service_.reset();
     service_.reset();
+    config_manager_.reset();
 }
 
 void WeatherServer::Wait() {

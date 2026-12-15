@@ -1,0 +1,61 @@
+/**
+ * Generic per-service configuration API.
+ *
+ * Every service hosted by the controller (and the standalone weather / power /
+ * sequencer servers) exposes the same JSON-based GetConfig / UpdateConfig
+ * contract. The controller's ServiceConfigService aggregates all in-process
+ * subsystems, while each standalone server registers a single-entry instance
+ * for its own configuration file.
+ */
+syntax = "proto3";
+
+package astro_mount;
+
+import "google/protobuf/empty.proto";
+
+/** Request identifying a service by its stable name (e.g. "dome"). */
+message ServiceConfigRequest {
+    string service = 1;
+}
+
+/** Full JSON configuration document for a service. */
+message ServiceConfigUpdate {
+    string service = 1;
+    // The complete JSON document (must be a JSON object). Unknown fields are
+    // preserved; the service validates the fields it understands.
+    string json_config = 2;
+    // When true the configuration is validated/applied but NOT written to disk.
+    bool dry_run = 3;
+}
+
+message ServiceConfigResponse {
+    string service = 1;
+    string json_config = 2;
+    string config_path = 3;
+    bool applied = 4;
+    bool restart_required = 5;
+    string message = 6;
+}
+
+message ServiceConfigInfo {
+    string service = 1;
+    string config_path = 2;
+    bool editable = 3;
+    bool hot_reload = 4;
+    bool enabled = 5;
+}
+
+message ServiceConfigList {
+    repeated ServiceConfigInfo services = 1;
+}
+
+service ServiceConfigService {
+    /** List all services whose configuration can be queried/updated. */
+    rpc ListServices(google.protobuf.Empty) returns (ServiceConfigList);
+
+    /** Read the current (effective) JSON configuration of one service. */
+    rpc GetConfig(ServiceConfigRequest) returns (ServiceConfigResponse);
+
+    /** Validate, persist and apply a new JSON configuration. */
+    rpc UpdateConfig(ServiceConfigUpdate) returns (ServiceConfigResponse);
+}

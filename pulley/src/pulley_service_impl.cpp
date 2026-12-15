@@ -1,10 +1,62 @@
 #include "pulley/include/pulley_service_impl.h"
+#include "config/service_config_manager.h"
 #include <chrono>
 #include <thread>
 #include <cmath>
 #include <algorithm>
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 namespace astro_pulley {
+
+PulleyServiceImpl::PulleyServiceImpl(const std::string& config_path)
+    : config_path_(config_path) {
+    if (config_path_.empty()) return;
+    std::string text, error;
+    if (!astro_mount::config::ServiceConfigManager::readTextFile(config_path_, text, error)) {
+        return;
+    }
+    try {
+        auto cfg = nlohmann::json::parse(text);
+        if (cfg.is_object() && cfg.contains("speed_percent")) {
+            speed_percent_ = std::clamp(cfg["speed_percent"].get<int>(), 1, 100);
+        }
+    } catch (const std::exception&) {
+        // Keep defaults on malformed config.
+    }
+}
+
+std::string PulleyServiceImpl::getConfigJson() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    nlohmann::json j;
+    j["speed_percent"] = speed_percent_;
+    return j.dump(4) + "\n";
+}
+
+bool PulleyServiceImpl::applyConfigJson(const std::string& json_text,
+                                        std::string& message) {
+    try {
+        auto cfg = nlohmann::json::parse(json_text);
+        if (!cfg.is_object()) {
+            message = "Pulley configuration must be a JSON object";
+            return false;
+        }
+        if (cfg.contains("speed_percent")) {
+            int speed = cfg["speed_percent"].get<int>();
+            if (speed < 1 || speed > 100) {
+                message = "speed_percent must be within 1..100";
+                return false;
+            }
+            std::lock_guard<std::mutex> lock(mtx_);
+            speed_percent_ = speed;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid pulley configuration JSON: ") + e.what();
+        return false;
+    }
+    message = "Pulley configuration applied";
+    return true;
+}
 
 // Advance the tracked position toward the target at a rate proportional to the
 // configured speed (100% speed → 25%/s for a ~4 s full travel).

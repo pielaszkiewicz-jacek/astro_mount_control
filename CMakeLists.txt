@@ -279,6 +279,8 @@ set(API_SOURCES
 set(CONFIG_SOURCES
     src/config/configuration.cpp
     src/config/config_monitor.cpp
+    src/config/service_config_manager.cpp
+    src/api/service_config_service.cpp
 )
 
 set(WEATHER_SOURCES
@@ -642,6 +644,18 @@ if(GTest_FOUND)
 
     add_test(NAME ConfigurationTest
         COMMAND test_configuration)
+
+    add_executable(test_service_config_manager
+        tests/test_service_config_manager.cpp
+    )
+
+    target_link_libraries(test_service_config_manager
+        astro_mount_core
+        GTest::gtest_main
+    )
+
+    add_test(NAME ServiceConfigManagerTest
+        COMMAND test_service_config_manager)
 
     add_executable(test_mount_controller
         tests/test_mount_controller.cpp

@@ -33,6 +33,10 @@ const {
   createPulleyGrpcClient,
   createPidCalibrationGrpcClient,
   createNotificationsGrpcClient,
+  createServiceConfigGrpcClient,
+  createWeatherConfigGrpcClient,
+  createPowerConfigGrpcClient,
+  createSequencerConfigGrpcClient,
 } = require('./grpc/client');
 const errorHandler = require('./middleware/errorHandler');
 
@@ -112,6 +116,7 @@ app.use('/api/calibration', require('./routes/calibration'));
 app.use('/api/tracking', require('./routes/tracking'));
 app.use('/api/config', require('./routes/config'));
 app.use('/api/hal', require('./routes/hal'));
+app.use('/api/services', require('./routes/services'));
 app.use('/api/state', require('./routes/state'));
 app.use('/api/db', require('./routes/database'));
 app.use('/api/db', require('./routes/health'));
@@ -157,6 +162,10 @@ if (require.main === module) {
   createPulleyGrpcClient();
   createPidCalibrationGrpcClient();
   createNotificationsGrpcClient();
+  createServiceConfigGrpcClient();
+  createWeatherConfigGrpcClient();
+  createPowerConfigGrpcClient();
+  createSequencerConfigGrpcClient();
 
   app.listen(config.proxy.port, config.proxy.host, () => {
     console.log(`

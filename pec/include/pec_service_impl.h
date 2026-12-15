@@ -51,6 +51,10 @@ public:
                              const google::protobuf::Empty* request,
                              google::protobuf::Empty* response) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     void populateStatus(astro_mount::PECStatus* status) const;
     bool saveToJson() const;
@@ -60,6 +64,9 @@ private:
     std::string config_path_;
     std::string data_path_;
     bool enabled_{false};
+    double default_worm_cycle_s_{239.0};
+    int default_num_harmonics_{8};
+    double default_sample_rate_hz_{10.0};
     mutable std::mutex mutex_;
 };
 

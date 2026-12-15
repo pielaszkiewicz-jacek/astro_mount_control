@@ -19,7 +19,7 @@ namespace astro_pulley {
 
 class PulleyServiceImpl final : public astro_mount::PulleyService::Service {
 public:
-    PulleyServiceImpl() = default;
+    explicit PulleyServiceImpl(const std::string& config_path = "");
 
     grpc::Status DeployPulley(grpc::ServerContext* context,
                               const astro_mount::PulleyMoveRequest* request,
@@ -49,9 +49,14 @@ public:
                                 const astro_mount::PulleySpeedRequest* request,
                                 google::protobuf::Empty* response) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     void integratePosition() const;
 
+    std::string config_path_;
     mutable std::mutex mtx_;
     mutable int position_percent_{0};
     int target_percent_{0};

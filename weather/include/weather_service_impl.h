@@ -54,9 +54,14 @@ public:
                                         const google::protobuf::Empty* request,
                                         grpc::ServerWriter<astro_mount::WeatherStatus>* writer) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     void populateWeatherStatus(astro_mount::WeatherStatus* status) const;
     bool configureFromJson(const std::string& config_path);
+    bool persistRulesToJson(const astro_mount::WeatherRules& rules) const;
 
     std::unique_ptr<astro_mount::weather::WeatherMonitor> monitor_;
     std::string config_path_;

@@ -279,6 +279,7 @@ function derotatorGrpcCall(method, request = {}, timeoutSeconds = 5) {
 // there. This factory builds a lazy client plus a call wrapper that validates
 // the method exists, so a route wired to the wrong service fails loudly.
 const EXT_PROTO_PATH = {
+  service_config: path.join(__dirname, '../../../proto/service_config.proto'),
   weather:      path.join(__dirname, '../../../proto/weather.proto'),
   power:        path.join(__dirname, '../../../proto/power.proto'),
   sequencer:    path.join(__dirname, '../../../proto/sequencer.proto'),
@@ -391,6 +392,25 @@ const notificationsClient = makeServiceClient(
   'Notifications', EXT_PROTO_PATH.notifications, 'NotificationService',
   `${config.notifications.host}:${config.notifications.port}`);
 
+// Generic per-service configuration clients. The controller's unified server
+// aggregates all in-process services; the standalone weather/power/sequencer
+// servers each expose a single-service ServiceConfigService on their own port.
+const serviceConfigClient = makeServiceClient(
+  'ServiceConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
+  `${config.grpc.host}:${config.grpc.port}`);
+
+const weatherConfigClient = makeServiceClient(
+  'WeatherConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
+  `${config.weather.host}:${config.weather.port}`);
+
+const powerConfigClient = makeServiceClient(
+  'PowerConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
+  `${config.power.host}:${config.power.port}`);
+
+const sequencerConfigClient = makeServiceClient(
+  'SequencerConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
+  `${config.sequencer.host}:${config.sequencer.port}`);
+
 module.exports = {
   createGrpcClient,
   getGrpcClient,
@@ -434,4 +454,16 @@ module.exports = {
   createNotificationsGrpcClient: notificationsClient.create,
   getNotificationsGrpcClient: notificationsClient.get,
   notificationsGrpcCall: notificationsClient.call,
+  createServiceConfigGrpcClient: serviceConfigClient.create,
+  getServiceConfigGrpcClient: serviceConfigClient.get,
+  serviceConfigGrpcCall: serviceConfigClient.call,
+  createWeatherConfigGrpcClient: weatherConfigClient.create,
+  getWeatherConfigGrpcClient: weatherConfigClient.get,
+  weatherConfigGrpcCall: weatherConfigClient.call,
+  createPowerConfigGrpcClient: powerConfigClient.create,
+  getPowerConfigGrpcClient: powerConfigClient.get,
+  powerConfigGrpcCall: powerConfigClient.call,
+  createSequencerConfigGrpcClient: sequencerConfigClient.create,
+  getSequencerConfigGrpcClient: sequencerConfigClient.get,
+  sequencerConfigGrpcCall: sequencerConfigClient.call,
 };

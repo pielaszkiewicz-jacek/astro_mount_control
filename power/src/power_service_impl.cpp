@@ -1,6 +1,7 @@
 #include "power/include/power_service_impl.h"
 #include "controllers/power_manager.h"
 #include "hal/power_control.h"
+#include "config/service_config_manager.h"
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -63,6 +64,70 @@ bool PowerServiceImpl::configureFromJson(const std::string& config_path) {
         manager_->setLowVoltageThreshold(config["low_voltage_threshold"].get<double>());
     }
 
+    return true;
+}
+
+std::string PowerServiceImpl::getConfigJson() const {
+    std::string text, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, text, error)) {
+        return text;
+    }
+    return "{}";
+}
+
+bool PowerServiceImpl::applyConfigJson(const std::string& json_text,
+                                       std::string& message) {
+    try {
+        auto parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Power configuration must be a JSON object";
+            return false;
+        }
+        if (parsed.contains("low_voltage_threshold")) {
+            double v = parsed["low_voltage_threshold"].get<double>();
+            if (v <= 0.0 || v > 100.0) {
+                message = "low_voltage_threshold must be within (0, 100] V";
+                return false;
+            }
+        }
+        if (parsed.contains("poll_interval_s")) {
+            int interval = parsed["poll_interval_s"].get<int>();
+            if (interval <= 0) {
+                message = "poll_interval_s must be > 0";
+                return false;
+            }
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid power configuration JSON: ") + e.what();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto old_manager = std::move(manager_);
+    if (old_manager) old_manager->stop();
+    bool ok = false;
+    try {
+        ok = configureFromJson(config_path_);
+    } catch (const std::exception& e) {
+        message = std::string("Failed to apply power configuration: ") + e.what();
+        ok = false;
+    }
+    if (!ok) {
+        // Restore the previous manager (rollback re-applies the old file but
+        // this keeps the service functional even if the caller does not).
+        if (old_manager) {
+            old_manager->start();
+            manager_ = std::move(old_manager);
+        }
+        if (message.empty()) message = "Failed to load power configuration file";
+        return false;
+    }
+    if (manager_) {
+        manager_->start();
+        initialized_ = true;
+    }
+    message = "Power configuration applied";
     return true;
 }
 

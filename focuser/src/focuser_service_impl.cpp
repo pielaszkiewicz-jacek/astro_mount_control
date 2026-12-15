@@ -4,6 +4,7 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <chrono>
+#include "config/service_config_manager.h"
 #include <thread>
 #include <cmath>
 #include <random>
@@ -58,7 +59,8 @@ private:
 
 // ── Service Implementation ───────────────────────────────────────────
 
-FocuserServiceImpl::FocuserServiceImpl(const std::string& config_path) {
+FocuserServiceImpl::FocuserServiceImpl(const std::string& config_path)
+    : config_path_(config_path) {
     try {
         if (!configureFromJson(config_path)) {
             std::cerr << "[FocuserServiceImpl] Using simulated focuser\n";
@@ -71,6 +73,54 @@ FocuserServiceImpl::FocuserServiceImpl(const std::string& config_path) {
 }
 
 FocuserServiceImpl::~FocuserServiceImpl() { if (focuser_) focuser_->disconnect(); }
+
+std::string FocuserServiceImpl::getConfigJson() const {
+    std::string out, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, out, error)) {
+        return out;
+    }
+    return "{}";
+}
+
+bool FocuserServiceImpl::applyConfigJson(const std::string& json_text,
+                                         std::string& message) {
+    try {
+        nlohmann::json parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Focuser configuration must be a JSON object";
+            return false;
+        }
+        if (parsed.contains("max_position")) {
+            int max_pos = parsed["max_position"].get<int>();
+            if (max_pos <= 0) {
+                message = "max_position must be > 0";
+                return false;
+            }
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid focuser configuration JSON: ") + e.what();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    try {
+        if (!configureFromJson(config_path_)) {
+            message = "Failed to load focuser configuration file";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Failed to apply focuser configuration: ") + e.what();
+        return false;
+    }
+    if (focuser_) {
+        focuser_->connect();
+        focuser_->initialize();
+        initialized_ = true;
+    }
+    message = "Focuser configuration applied";
+    return true;
+}
 
 bool FocuserServiceImpl::configureFromJson(const std::string& config_path) {
     std::ifstream file(config_path);

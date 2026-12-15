@@ -1801,6 +1801,126 @@ const SettingsComponent = (() => {
       const groupEl = createGroupElement(group, config, mode);
       if (groupEl) container.appendChild(groupEl);
     });
+
+    // Generic per-service configuration editor (dome, derotator, focuser,
+    // ST4, PEC, camera, pulley, notifications, weather, power, sequencer).
+    renderServicesSection(container);
+  }
+
+  /**
+   * Render the service selection + raw JSON configuration editor. All services
+   * expose a common GetConfig/UpdateConfig gRPC contract through the proxy
+   * endpoints /api/services and /api/services/:name/config.
+   */
+  async function renderServicesSection(container) {
+    const details = document.createElement('details');
+    details.className = 'form-section config-group';
+    details.id = 'cfg-group-services';
+    details.innerHTML = `
+      <summary>
+        <span class="disclosure-arrow">&#x25B6;</span>
+        <span class="config-summary-content"><span>Service Configuration</span></span>
+      </summary>
+      <div class="form-section-body config-group-body">
+        <div class="config-field">
+          <label class="config-field-label">Service</label>
+          <select id="svc-config-select" class="form-input form-select"></select>
+        </div>
+        <div class="config-field" style="align-items:stretch;">
+          <label class="config-field-label">Configuration (JSON)</label>
+          <textarea id="svc-config-json" class="form-input config-input" rows="14"
+            style="font-family:monospace;font-size:0.75rem;min-height:220px;" spellcheck="false"></textarea>
+        </div>
+        <div class="config-group-actions">
+          <button id="btn-svc-load" class="btn btn-sm btn-secondary">Load</button>
+          <button id="btn-svc-save" class="btn btn-sm btn-primary">Save</button>
+          <span id="svc-config-status" class="config-group-status"></span>
+        </div>
+      </div>`;
+    container.appendChild(details);
+
+    const summary = details.querySelector('summary');
+    details.addEventListener('toggle', () => {
+      const arrow = summary.querySelector('.disclosure-arrow');
+      if (arrow) arrow.classList.toggle('open', details.open);
+    });
+
+    const select = details.querySelector('#svc-config-select');
+    const textarea = details.querySelector('#svc-config-json');
+    const status = details.querySelector('#svc-config-status');
+    const setStatus = (msg, danger) => {
+      if (!status) return;
+      status.textContent = msg;
+      status.style.color = danger ? 'var(--color-danger)' : 'var(--color-success)';
+      setTimeout(() => { if (status) status.textContent = ''; }, 8000);
+    };
+
+    async function loadSelected() {
+      const name = select.value;
+      if (!name) return;
+      status.textContent = 'Loading...';
+      try {
+        const resp = await Api.get(`/api/services/${encodeURIComponent(name)}/config`);
+        textarea.value = JSON.stringify(resp.config || {}, null, 2);
+        textarea.dataset.editable = resp.applied === false ? 'false' : 'true';
+        status.textContent = resp.config_path ? `Path: ${resp.config_path}` : '';
+        status.style.color = '';
+      } catch (err) {
+        status.textContent = `❌ ${err.message}`;
+        status.style.color = 'var(--color-danger)';
+      }
+    }
+
+    async function saveSelected() {
+      const name = select.value;
+      if (!name) return;
+      let parsed;
+      try {
+        parsed = JSON.parse(textarea.value || '{}');
+      } catch (err) {
+        setStatus(`❌ Invalid JSON: ${err.message}`, true);
+        return;
+      }
+      try {
+        status.textContent = 'Saving...';
+        const resp = await Api.post(`/api/services/${encodeURIComponent(name)}/config`, { config: parsed });
+        if (resp.restart_required) {
+          setStatus(`✅ ${resp.message || 'Saved'} — restart required`, false);
+        } else {
+          setStatus(`✅ ${resp.message || 'Configuration applied'}`, false);
+        }
+      } catch (err) {
+        setStatus(`❌ ${err.message}`, true);
+      }
+    }
+
+    details.querySelector('#btn-svc-load').addEventListener('click', loadSelected);
+    details.querySelector('#btn-svc-save').addEventListener('click', saveSelected);
+    select.addEventListener('change', loadSelected);
+
+    try {
+      const resp = await Api.get('/api/services');
+      const services = resp.services || [];
+      services.forEach(svc => {
+        const opt = document.createElement('option');
+        opt.value = svc.service;
+        const flags = [];
+        if (svc.scope) flags.push(svc.scope);
+        if (svc.enabled === false) flags.push('disabled');
+        if (svc.editable === false) flags.push('read-only');
+        if (svc.hot_reload === false) flags.push('restart required');
+        opt.textContent = `${svc.service}${flags.length ? ' (' + flags.join(', ') + ')' : ''}`;
+        select.appendChild(opt);
+      });
+      if (services.length > 0) {
+        loadSelected();
+      } else {
+        status.textContent = 'No configurable services reported';
+      }
+    } catch (err) {
+      status.textContent = `❌ Failed to load service list: ${err.message}`;
+      status.style.color = 'var(--color-danger)';
+    }
   }
 
   /**

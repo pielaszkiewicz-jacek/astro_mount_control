@@ -35,6 +35,10 @@ public:
                                  const astro_mount::PowerHistoryRequest* request,
                                  astro_mount::PowerHistoryResponse* response) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     void populatePowerStatus(astro_mount::PowerStatus* status) const;
     bool configureFromJson(const std::string& config_path);

@@ -35,11 +35,16 @@ public:
                                            const google::protobuf::Empty* request,
                                            astro_mount::TempCompStatus* response) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     bool configureFromJson(const std::string& config_path);
     void populateStatus(astro_mount::FocuserStatus* status) const;
 
     std::unique_ptr<astro_mount::hal::FocuserControl> focuser_;
+    std::string config_path_;
     bool initialized_{false};
     bool simulated_{true};
     mutable std::mutex mutex_;

@@ -91,6 +91,16 @@ public:
                              google::protobuf::Empty* response) override;
 
     // ============================================
+    // Generic service configuration API (ServiceConfigManager)
+    // ============================================
+
+    /// Current configuration JSON (read from the service config file).
+    std::string getConfigJson() const;
+
+    /// Validate and live-reconfigure the dome from a new JSON document.
+    bool applyConfigJson(const std::string& json, std::string& message);
+
+    // ============================================
     // In-process integration API (mount controller)
     // ============================================
 

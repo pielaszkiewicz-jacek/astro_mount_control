@@ -48,6 +48,10 @@ public:
                            const astro_mount::St4CalibrateRequest* request,
                            grpc::ServerWriter<astro_mount::St4CalibrateProgress>* writer) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     bool configureFromJson(const std::string& config_path);
     void populateStatus(astro_mount::St4Status* status) const;
@@ -58,6 +62,7 @@ private:
 
     std::unique_ptr<astro_mount::controllers::St4Guider> guider_;
     astro_mount::controllers::MountController* mount_controller_{nullptr};
+    std::string config_path_;
     std::string interface_type_{"simulated"};
     // PHD2 endpoint — configurable (default localhost:4400).
     std::string phd2_host_{"localhost"};

@@ -137,6 +137,75 @@ public:
                     std::string(axis_name) + ".gear_ratio (must be >= 1.0)");
             }
         }
+
+        // Meridian flip, winding and soft-limit validation
+        {
+            const double mf_delay = mount.value("meridian_flip_delay_minutes", 5.0);
+            if (!std::isfinite(mf_delay) || mf_delay < 0.0 || mf_delay > 60.0) {
+                errors.push_back("Invalid mount.meridian_flip_delay_minutes (must be 0-60)");
+            }
+            const double mf_hyst = mount.value("meridian_flip_hysteresis_degrees", 0.5);
+            if (!std::isfinite(mf_hyst) || mf_hyst < 0.0 || mf_hyst > 10.0) {
+                errors.push_back("Invalid mount.meridian_flip_hysteresis_degrees (must be 0-10)");
+            }
+            const double mf_timeout = mount.value("meridian_flip_timeout_seconds", 120.0);
+            if (!std::isfinite(mf_timeout) || mf_timeout < 10.0 || mf_timeout > 600.0) {
+                errors.push_back("Invalid mount.meridian_flip_timeout_seconds (must be 10-600)");
+            }
+            const double winding1 = mount.value("max_winding_axis1_degrees", 180.0);
+            const double winding2 = mount.value("max_winding_axis2_degrees", 180.0);
+            if (!std::isfinite(winding1) || winding1 <= 0.0) {
+                errors.push_back("Invalid mount.max_winding_axis1_degrees (must be > 0)");
+            }
+            if (!std::isfinite(winding2) || winding2 <= 0.0) {
+                errors.push_back("Invalid mount.max_winding_axis2_degrees (must be > 0)");
+            }
+            const double min1 = mount.value("soft_limit_axis1_min", -270.0);
+            const double max1 = mount.value("soft_limit_axis1_max", 270.0);
+            const double min2 = mount.value("soft_limit_axis2_min", -5.0);
+            const double max2 = mount.value("soft_limit_axis2_max", 185.0);
+            if (!std::isfinite(min1) || !std::isfinite(max1) || min1 >= max1) {
+                errors.push_back("Invalid mount soft limits for axis 1 (min must be < max)");
+            }
+            if (!std::isfinite(min2) || !std::isfinite(max2) || min2 >= max2) {
+                errors.push_back("Invalid mount soft limits for axis 2 (min must be < max)");
+            }
+            const double warn_deg = mount.value("soft_limit_warning_degrees", 10.0);
+            const double decel_deg = mount.value("soft_limit_deceleration_degrees", 5.0);
+            const double rate_factor = mount.value("soft_limit_tracking_rate_factor", 0.1);
+            if (!std::isfinite(warn_deg) || warn_deg < 0.0 || warn_deg > 90.0) {
+                errors.push_back("Invalid mount.soft_limit_warning_degrees (must be 0-90)");
+            }
+            if (!std::isfinite(decel_deg) || decel_deg < 0.0 || decel_deg > 90.0) {
+                errors.push_back("Invalid mount.soft_limit_deceleration_degrees (must be 0-90)");
+            }
+            if (!std::isfinite(rate_factor) || rate_factor < 0.0 || rate_factor > 1.0) {
+                errors.push_back("Invalid mount.soft_limit_tracking_rate_factor (must be 0-1)");
+            }
+            const std::string dec_mode = mount.value("meridian_flip_dec_mode", "unchanged");
+            if (dec_mode != "unchanged" && dec_mode != "negate" && dec_mode != "complement") {
+                errors.push_back("Invalid mount.meridian_flip_dec_mode (must be unchanged|negate|complement)");
+            }
+        }
+
+        // External service integration validation
+        {
+            auto ext = config_.value("external_services", json::object());
+            auto check_interval = [&](const char* name, const char* key, int def) {
+                auto svc = ext.value(name, json::object());
+                int interval = svc.value(key, def);
+                if (interval <= 0) {
+                    errors.push_back(std::string("Invalid external_services.") + name + "." + key +
+                                     " (must be > 0)");
+                }
+            };
+            check_interval("dome", "update_interval_ms", 1000);
+            check_interval("derotator", "update_interval_ms", 1000);
+            check_interval("weather", "poll_interval_ms", 10000);
+            check_interval("power", "poll_interval_ms", 10000);
+            check_interval("sequencer", "poll_interval_ms", 5000);
+            check_interval("focuser", "poll_interval_ms", 5000);
+        }
         
         // Mount orientation quaternion validation (optional — only validate if present)
         if (mount.contains("orientation_quaternion")) {

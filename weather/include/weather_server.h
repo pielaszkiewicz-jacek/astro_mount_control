@@ -5,6 +5,11 @@
 #include <string>
 #include <grpcpp/grpcpp.h>
 
+namespace astro_mount {
+namespace config { class ServiceConfigManager; }
+namespace api { class ServiceConfigService; }
+} // namespace astro_mount
+
 namespace astro_weather {
 
 class WeatherServiceImpl;
@@ -57,6 +62,8 @@ private:
     std::string ssl_cert_path_;
     std::string ssl_key_path_;
     std::unique_ptr<WeatherServiceImpl> service_;
+    std::unique_ptr<astro_mount::config::ServiceConfigManager> config_manager_;
+    std::unique_ptr<astro_mount::api::ServiceConfigService> config_service_;
     std::unique_ptr<grpc::Server> server_;
 };
 

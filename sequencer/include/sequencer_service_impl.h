@@ -43,6 +43,10 @@ public:
                                     const google::protobuf::Empty* request,
                                     astro_mount::SequencerStatus* response) override;
 
+    // Generic service configuration API (ServiceConfigManager).
+    std::string getConfigJson() const;
+    bool applyConfigJson(const std::string& json, std::string& message);
+
 private:
     bool configureFromJson(const std::string& config_path);
     void setupCallbacks();

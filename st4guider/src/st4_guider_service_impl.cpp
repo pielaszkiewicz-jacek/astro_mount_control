@@ -3,6 +3,7 @@
 #include "controllers/st4_calibration.h"
 #include "controllers/mount_controller.h"
 #include "hal/st4_control.h"
+#include "config/service_config_manager.h"
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -20,7 +21,7 @@ using astro_mount::hal::SimulatedSt4;
 St4GuiderServiceImpl::St4GuiderServiceImpl(
     const std::string& config_path,
     astro_mount::controllers::MountController* mount_controller)
-    : mount_controller_(mount_controller) {
+    : mount_controller_(mount_controller), config_path_(config_path) {
     try {
         if (!configureFromJson(config_path)) {
             std::cerr << "[St4GuiderServiceImpl] Using simulated ST4 interface\n";
@@ -76,6 +77,52 @@ bool St4GuiderServiceImpl::configureFromJson(const std::string& config_path) {
 
     connected_ = hal->isConnected();
     guider_ = std::make_unique<St4Guider>(std::move(hal));
+    guider_->setGuideParams(
+        config.value("aggression", 0.5),
+        false, false,
+        config.value("min_pulse_ms", 10),
+        config.value("max_pulse_ms", 3000));
+    return true;
+}
+
+std::string St4GuiderServiceImpl::getConfigJson() const {
+    std::string out, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, out, error)) {
+        return out;
+    }
+    return "{}";
+}
+
+bool St4GuiderServiceImpl::applyConfigJson(const std::string& json_text,
+                                           std::string& message) {
+    try {
+        nlohmann::json parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "ST4 guider configuration must be a JSON object";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid ST4 guider configuration JSON: ") + e.what();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    try {
+        if (guider_) {
+            guider_->stopPHD2();
+            guider_.reset();
+        }
+        if (!configureFromJson(config_path_)) {
+            message = "Failed to load ST4 guider configuration file";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Failed to apply ST4 guider configuration: ") + e.what();
+        return false;
+    }
+    wirePulseSink();
+    message = "ST4 guider configuration applied";
     return true;
 }
 

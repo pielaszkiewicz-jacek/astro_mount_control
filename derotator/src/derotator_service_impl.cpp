@@ -2,8 +2,10 @@
 #include "hal/derotator_control.h"
 #include "controllers/derotator_controller.h"
 #include "models/field_rotation_model.h"
+#include "config/service_config_manager.h"
 #include <chrono>
 #include <thread>
+#include <nlohmann/json.hpp>
 #include <google/protobuf/util/time_util.h>
 
 namespace astro_derotator {
@@ -26,6 +28,48 @@ DerotatorServiceImpl::DerotatorServiceImpl(const std::string& config_path)
 }
 
 DerotatorServiceImpl::~DerotatorServiceImpl() = default;
+
+std::string DerotatorServiceImpl::getConfigJson() const {
+    std::string out, error;
+    if (!config_path_.empty() &&
+        astro_mount::config::ServiceConfigManager::readTextFile(config_path_, out, error)) {
+        return out;
+    }
+    return "{}";
+}
+
+bool DerotatorServiceImpl::applyConfigJson(const std::string& json_text,
+                                          std::string& message) {
+    try {
+        nlohmann::json parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Derotator configuration must be a JSON object";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid derotator configuration JSON: ") + e.what();
+        return false;
+    }
+
+    try {
+        auto hal = astro_mount::hal::createDerotatorControl(config_path_);
+        auto new_controller =
+            std::make_unique<astro_mount::controllers::DerotatorController>(std::move(hal));
+        new_controller->setPositionCallback([this](double ax1, double ax2) {
+            onMountPositionUpdate(ax1, ax2);
+        });
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            controller_ = std::move(new_controller);
+            initialized_ = true;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Failed to apply derotator configuration: ") + e.what();
+        return false;
+    }
+    message = "Derotator configuration applied";
+    return true;
+}
 
 // ─── Status helpers ──────────────────────────────────────────────────────────
 

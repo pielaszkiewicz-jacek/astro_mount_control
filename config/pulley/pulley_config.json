@@ -1,0 +1,4 @@
+{
+    "_comment": "Pulley service configuration. Hosted in-process on the unified gRPC port (50051).",
+    "speed_percent": 50
+}

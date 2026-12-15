@@ -16,11 +16,14 @@
 #include "logging/logger.h"
 #include "controllers/mount_controller.h"
 #include "api/grpc_server.h"
+#include "api/service_config_service.h"
+#include "config/service_config_manager.h"
 #include "core/astronomical_calculations.h"
 #include "config/config_monitor.h"
 #include "proto/mount_controller.pb.h"
 #include <fstream>
 #include <sstream>
+#include <filesystem>
 
 // External service gRPC stubs (weather, power remain external processes).
 // Dome, derotator and focuser are hosted in-process inside the mount controller.
@@ -65,6 +68,10 @@ std::unique_ptr<PowerService::Stub> power_stub;
 
 // Integration config
 config::Configuration::ExternalIntegrationConfig ext_config;
+
+// Generic per-service configuration registry + its gRPC adapter.
+std::unique_ptr<config::ServiceConfigManager> service_config_manager;
+std::unique_ptr<api::ServiceConfigService> service_config_service;
 
 // Config hot-reload monitor (P10) — watches the config file and logs that a
 // restart is required to apply changes.
@@ -399,7 +406,22 @@ int main(int argc, char* argv[]) {
         
         // Enable config persistence: changes from the UI will be saved to disk
         mount_controller->setConfigFilePath(config_file);
-        
+
+        // Generic per-service configuration registry (served over gRPC through
+        // ServiceConfigService). Config paths are resolved relative to the
+        // controller's working directory (which contains config/).
+        const std::string dome_config_path = "config/dome/dome_config.json";
+        const std::string derotator_config_path = "config/derotator/derotator_config.json";
+        const std::string focuser_config_path = "config/focuser/focuser_config.json";
+        const std::string st4_config_path = "config/st4guider/st4_guider_config.json";
+        const std::string pec_config_path = "config/pec/pec_config.json";
+        const std::string camera_config_path = "config/camera/camera_config.json";
+        const std::string pulley_config_path = "config/pulley/pulley_config.json";
+        const std::string notifications_config_path = "config/notifications/notifications_config.json";
+        const std::string pidcal_results_path = "config/pidcal/pid_calibration_results.json";
+
+        service_config_manager = std::make_unique<config::ServiceConfigManager>();
+
         // Auto-start gamepad loop if configured
         if (controller_config.hal_config.gamepad.autostart) {
             logger->info("Gamepad autostart enabled — starting gamepad loop");
@@ -434,6 +456,22 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        if (dome_service_impl) {
+            service_config_manager->registerService(
+                "dome", dome_config_path,
+                [](std::string& out, std::string& /*error*/) {
+                    out = dome_service_impl->getConfigJson();
+                    return true;
+                },
+                [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                    return dome_service_impl->applyConfigJson(json, msg);
+                },
+                true, true, true);
+        } else {
+            service_config_manager->registerFileService(
+                "dome", dome_config_path, true, false, false);
+        }
+
         // Derotator service (in-process)
         if (ext_config.derotator_enabled) {
             try {
@@ -443,6 +481,22 @@ int main(int argc, char* argv[]) {
             } catch (const std::exception& e) {
                 logger->warn("Failed to initialise in-process derotator service: {}", e.what());
             }
+        }
+
+        if (derotator_service_impl) {
+            service_config_manager->registerService(
+                "derotator", derotator_config_path,
+                [](std::string& out, std::string& /*error*/) {
+                    out = derotator_service_impl->getConfigJson();
+                    return true;
+                },
+                [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                    return derotator_service_impl->applyConfigJson(json, msg);
+                },
+                true, true, true);
+        } else {
+            service_config_manager->registerFileService(
+                "derotator", derotator_config_path, true, false, false);
         }
 
         // Focuser service (in-process)
@@ -456,6 +510,22 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        if (focuser_service_impl) {
+            service_config_manager->registerService(
+                "focuser", focuser_config_path,
+                [](std::string& out, std::string& /*error*/) {
+                    out = focuser_service_impl->getConfigJson();
+                    return true;
+                },
+                [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                    return focuser_service_impl->applyConfigJson(json, msg);
+                },
+                true, true, true);
+        } else {
+            service_config_manager->registerFileService(
+                "focuser", focuser_config_path, true, false, false);
+        }
+
         // ST4 Guider service (in-process) — Phase 2 (P2)
         if (ext_config.st4_guider_enabled) {
             try {
@@ -465,6 +535,22 @@ int main(int argc, char* argv[]) {
             } catch (const std::exception& e) {
                 logger->warn("Failed to initialise in-process ST4 guider service: {}", e.what());
             }
+        }
+
+        if (st4_guider_service_impl) {
+            service_config_manager->registerService(
+                "st4guider", st4_config_path,
+                [](std::string& out, std::string& /*error*/) {
+                    out = st4_guider_service_impl->getConfigJson();
+                    return true;
+                },
+                [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                    return st4_guider_service_impl->applyConfigJson(json, msg);
+                },
+                true, true, true);
+        } else {
+            service_config_manager->registerFileService(
+                "st4guider", st4_config_path, true, false, false);
         }
 
         // PEC service (in-process) — Phase 2 (P2)
@@ -478,19 +564,40 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        if (pec_service_impl) {
+            service_config_manager->registerService(
+                "pec", pec_config_path,
+                [](std::string& out, std::string& /*error*/) {
+                    out = pec_service_impl->getConfigJson();
+                    return true;
+                },
+                [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                    return pec_service_impl->applyConfigJson(json, msg);
+                },
+                true, true, true);
+        } else {
+            service_config_manager->registerFileService(
+                "pec", pec_config_path, true, false, false);
+        }
+
         // Notification service (in-process) — R1. Always hosted so the web UI
         // can configure channels, send test notifications and view status.
         notification_engine = std::make_shared<astro_mount::notifications::NotificationEngine>();
         notification_engine->registerChannel(
             std::make_unique<astro_mount::notifications::LogChannel>());
 
-        // N2: create and register real channels (email/webhook/mqtt) from the
-        // loaded config file so they are active from startup — previously only
-        // the log channel existed and the other channels were dead code.
-        {
+        notification_engine->start();
+        notification_service_impl = std::make_unique<astro_mount::notifications::NotificationServiceImpl>(
+            notification_engine, notifications_config_path);
+
+        // N2: when no dedicated notification config file exists yet, seed the
+        // channels from the legacy hal.notifications section and persist them
+        // to config/notifications/notifications_config.json.
+        if (!std::filesystem::exists(notifications_config_path)) {
             auto notif_cfg = buildNotificationConfig(hal_cfg);
             int enabled_channels = notif_cfg.channels_size();
-            notification_engine->configure(notif_cfg);
+            google::protobuf::Empty empty_resp;
+            notification_service_impl->ConfigureNotifications(nullptr, &notif_cfg, &empty_resp);
             if (enabled_channels > 0) {
                 logger->info("Notification channels configured from file: {} channel(s) enabled",
                              enabled_channels);
@@ -498,10 +605,16 @@ int main(int argc, char* argv[]) {
                 logger->info("No external notification channels enabled in config — log channel active");
             }
         }
-
-        notification_engine->start();
-        notification_service_impl = std::make_unique<astro_mount::notifications::NotificationServiceImpl>(
-            notification_engine);
+        service_config_manager->registerService(
+            "notifications", notifications_config_path,
+            [](std::string& out, std::string& /*error*/) {
+                out = notification_service_impl->getConfigJson();
+                return true;
+            },
+            [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                return notification_service_impl->applyConfigJson(json, msg);
+            },
+            true, true, true);
         logger->info("Notification service hosted in-process (served on unified gRPC port)");
 
         // Camera service (in-process) — INDI bridge. Drives a real CCD through
@@ -522,7 +635,8 @@ int main(int argc, char* argv[]) {
                 indi_camera_cfg.device = indi_dev;
             }
 
-            camera_service_impl = std::make_unique<astro_camera::CameraServiceImpl>(indi_camera_cfg);
+            camera_service_impl = std::make_unique<astro_camera::CameraServiceImpl>(
+                indi_camera_cfg, camera_config_path);
 
             if (indi_camera_cfg.enabled)
                 logger->info("Camera subsystem hosted in-process (INDI bridge -> '{}' @ {}:{})",
@@ -531,16 +645,43 @@ int main(int argc, char* argv[]) {
                 logger->info("Camera subsystem hosted in-process (INDI bridge, no camera pre-selected)");
         }
 
+        service_config_manager->registerService(
+            "camera", camera_config_path,
+            [](std::string& out, std::string& /*error*/) {
+                out = camera_service_impl->getConfigJson();
+                return true;
+            },
+            [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                return camera_service_impl->applyConfigJson(json, msg);
+            },
+            true, true, true);
+
         // Pulley service (in-process) — R3. Simulated linear actuator, always
         // hosted so the web UI deploy/retract/home controls have a real backend.
-        pulley_service_impl = std::make_unique<astro_pulley::PulleyServiceImpl>();
+        pulley_service_impl = std::make_unique<astro_pulley::PulleyServiceImpl>(pulley_config_path);
+        service_config_manager->registerService(
+            "pulley", pulley_config_path,
+            [](std::string& out, std::string& /*error*/) {
+                out = pulley_service_impl->getConfigJson();
+                return true;
+            },
+            [](const std::string& json, std::string& msg, bool& /*restart*/) {
+                return pulley_service_impl->applyConfigJson(json, msg);
+            },
+            true, true, true);
         logger->info("Pulley subsystem hosted in-process (simulated, served on unified gRPC port)");
 
         // PID calibration service (in-process) — drives real motor loops via
         // the mount controller and writes gains to the drive RAM (volatile).
         pid_calibration_service_impl =
             std::make_unique<astro_pidcal::PidCalibrationServiceImpl>(*mount_controller);
+        service_config_manager->registerFileService(
+            "pidcal", pidcal_results_path, false, false, true);
         logger->info("PID calibration service hosted in-process (served on unified gRPC port)");
+
+        // gRPC adapter exposing the service configuration registry.
+        service_config_service =
+            std::make_unique<api::ServiceConfigService>(*service_config_manager);
 
         // Create and start gRPC server
         grpc_server_instance = std::make_unique<api::GrpcServer>(
@@ -581,6 +722,9 @@ int main(int argc, char* argv[]) {
         }
         if (pid_calibration_service_impl) {
             grpc_server_instance->registerService(pid_calibration_service_impl.get());
+        }
+        if (service_config_service) {
+            grpc_server_instance->registerService(service_config_service.get());
         }
 
         // Same caveat as above: throw (not return) so the ordered teardown in
@@ -906,7 +1050,12 @@ int main(int argc, char* argv[]) {
         logger->info("gRPC server stopped");
         
         grpc_server_instance.reset();
-        
+
+        // Release the configuration gRPC adapter and registry (must outlive
+        // the gRPC server, and die before the services it references).
+        service_config_service.reset();
+        service_config_manager.reset();
+
         // Release in-process subsystem services (must outlive the gRPC server,
         // so reset them only after grpc_server_instance has been destroyed)
         dome_service_impl.reset();
@@ -957,6 +1106,8 @@ int main(int argc, char* argv[]) {
             grpc_server_instance->stop();
             grpc_server_instance.reset();
         }
+        service_config_service.reset();
+        service_config_manager.reset();
         dome_service_impl.reset();
         derotator_service_impl.reset();
         focuser_service_impl.reset();

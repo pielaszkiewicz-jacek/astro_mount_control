@@ -1,6 +1,9 @@
 #include "camera/include/camera_service_impl.h"
 #include "camera/indi_camera_client.h"
+#include "config/service_config_manager.h"
 #include "logging/logger.h"
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <string>
 
 namespace astro_camera {
@@ -12,12 +15,32 @@ std::shared_ptr<spdlog::logger> cameraLog()
 }
 }
 
-CameraServiceImpl::CameraServiceImpl(IndiCameraConfig indi_config)
-    : indi_config_(std::move(indi_config))
+CameraServiceImpl::CameraServiceImpl(IndiCameraConfig indi_config,
+                                     const std::string& config_path)
+    : indi_config_(std::move(indi_config)), config_path_(config_path)
 {
+    // A JSON config file (when present) overrides the environment-derived
+    // defaults so the camera bridge can be configured via the config API.
+    if (!config_path_.empty()) {
+        std::string text, error;
+        if (astro_mount::config::ServiceConfigManager::readTextFile(config_path_, text, error)) {
+            try {
+                auto j = nlohmann::json::parse(text);
+                if (j.is_object()) {
+                    indi_config_.enabled = j.value("enabled", indi_config_.enabled);
+                    indi_config_.host = j.value("host", indi_config_.host);
+                    indi_config_.port = j.value("port", indi_config_.port);
+                    indi_config_.device = j.value("device", indi_config_.device);
+                }
+            } catch (const std::exception&) {
+                // Keep the environment-derived defaults on malformed file.
+            }
+        }
+    }
+
     // The INDI client is always created so the web UI can list and select
     // cameras at runtime. Connection is lazy; an immediate connection is only
-    // attempted when a device was pre-configured via environment.
+    // attempted when a device was pre-configured.
     indi_client_ = std::make_unique<IndiCameraClient>();
     indi_client_->configure(indi_config_.host, indi_config_.port);
 
@@ -31,6 +54,59 @@ CameraServiceImpl::CameraServiceImpl(IndiCameraConfig indi_config)
 }
 
 CameraServiceImpl::~CameraServiceImpl() = default;
+
+std::string CameraServiceImpl::getConfigJson() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    nlohmann::json j;
+    j["enabled"] = indi_config_.enabled;
+    j["host"] = indi_config_.host;
+    j["port"] = indi_config_.port;
+    j["device"] = indi_config_.device;
+    return j.dump(4) + "\n";
+}
+
+bool CameraServiceImpl::applyConfigJson(const std::string& json_text,
+                                        std::string& message) {
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(json_text);
+        if (!parsed.is_object()) {
+            message = "Camera configuration must be a JSON object";
+            return false;
+        }
+    } catch (const std::exception& e) {
+        message = std::string("Invalid camera configuration JSON: ") + e.what();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(mtx_);
+    IndiCameraConfig cfg = indi_config_;
+    cfg.enabled = parsed.value("enabled", cfg.enabled);
+    cfg.host = parsed.value("host", cfg.host);
+    cfg.port = parsed.value("port", cfg.port);
+    cfg.device = parsed.value("device", cfg.device);
+    if (cfg.host.empty()) {
+        message = "INDI host must not be empty";
+        return false;
+    }
+    if (cfg.port <= 0 || cfg.port > 65535) {
+        message = "INDI port must be within 1..65535";
+        return false;
+    }
+
+    indi_config_ = cfg;
+    indi_client_ = std::make_unique<IndiCameraClient>();
+    indi_client_->configure(indi_config_.host, indi_config_.port);
+    if (indi_config_.enabled && !indi_config_.device.empty()) {
+        try {
+            if (indi_client_->connectToServer())
+                indi_client_->connectCamera(indi_config_.device);
+        } catch (const std::exception&) {
+        }
+    }
+    message = "Camera configuration applied";
+    return true;
+}
 
 void CameraServiceImpl::ensureIndiServerConnected()
 {

@@ -35,6 +35,9 @@ localuser:
 	          "$(LOCALUSER_DIR)"/config/st4guider \
 	          "$(LOCALUSER_DIR)"/config/weather \
 	          "$(LOCALUSER_DIR)"/config/pidcal \
+	          "$(LOCALUSER_DIR)"/config/camera \
+	          "$(LOCALUSER_DIR)"/config/pulley \
+	          "$(LOCALUSER_DIR)"/config/notifications \
 	          "$(LOCALUSER_DIR)"/config/backup \
 	          "$(LOCALUSER_DIR)"/data \
 	          "$(LOCALUSER_DIR)"/logs \
@@ -47,7 +50,7 @@ localuser:
 	    echo "  UWAGA: brak build/bin — uruchom najpierw 'make build'."; \
 	fi
 	@if [ -d config ]; then \
-	    for sub in mount dome derotator focuser power sequencer pec st4guider weather pidcal; do \
+	    for sub in mount dome derotator focuser power sequencer pec st4guider weather pidcal camera pulley notifications; do \
 	        if [ -d "config/$$sub" ]; then \
 	            find "config/$$sub" -maxdepth 1 -type f -name '*.json' \
 	                ! -name '*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' \
