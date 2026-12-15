@@ -1,0 +1,11 @@
+{
+    "comment": "GPS receiver service configuration. Hosted as a standalone process (astro_gps_server, gRPC 50059), independent of the weather service.",
+    "enabled": true,
+    "driver": "nmea",
+    "device": "/dev/ttyACM0",
+    "baud_rate": 9600,
+    "latitude": 52.0,
+    "longitude": 21.0,
+    "altitude_m": 100.0,
+    "poll_interval_seconds": 1
+}

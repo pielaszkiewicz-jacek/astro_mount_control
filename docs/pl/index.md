@@ -195,6 +195,7 @@ Kontroler montażu hostuje **w procesie** większość podsystemów i serwuje je
 - **Kalibracja PID** ([`pidcal/`](pidcal/)) :50051 (wspólny) — strojenie pętli PID (w procesie)
 - **Powiadomienia** ([`src/notifications/`](src/notifications/)) :50051 (wspólny) — email/webhook/MQTT/log (w procesie)
 - **Pogoda** ([`weather/`](weather/)) :50055 — monitorowanie, alerty, auto-park (samodzielna)
+- **GPS** ([`gps/`](gps/)) :50059 — samodzielna usługa odbiornika GPS
 - **Zasilanie** ([`power/`](power/)) :50056 — monitorowanie baterii, przełączanie wyjść (samodzielna)
 - **Sekwencer** ([`sequencer/`](sequencer/)) :50057 — plany obserwacji (samodzielna)
 - **Baza obiektów** ([`db/`](db/)) :50052 — katalog SQLite (samodzielna)

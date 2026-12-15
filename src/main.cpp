@@ -42,6 +42,7 @@
 #include "proto/weather.grpc.pb.h"
 #include "proto/power.grpc.pb.h"
 #include "controllers/weather_client.h"
+#include "controllers/gps_client.h"
 
 using namespace astro_mount;
 
@@ -64,6 +65,7 @@ std::unique_ptr<astro_pidcal::PidCalibrationServiceImpl> pid_calibration_service
 
 // External service gRPC stubs (weather, power remain external processes)
 std::unique_ptr<controllers::WeatherClient> weather_client;
+std::unique_ptr<controllers::GpsClient> gps_client;
 std::unique_ptr<PowerService::Stub> power_stub;
 
 // Integration config
@@ -776,6 +778,18 @@ int main(int argc, char* argv[]) {
                 logger->warn("Failed to create weather client: {}", e.what());
             }
         }
+
+        // GPS receiver service integration (independent of the weather service)
+        if (ext_config.gps_enabled) {
+            try {
+                gps_client = std::make_unique<controllers::GpsClient>(
+                    ext_config.gps_address);
+                logger->info("GPS integration enabled — connected to {}",
+                             ext_config.gps_address);
+            } catch (const std::exception& e) {
+                logger->warn("Failed to create GPS client: {}", e.what());
+            }
+        }
         
         // Power service integration
         if (ext_config.power_enabled) {
@@ -872,16 +886,16 @@ int main(int argc, char* argv[]) {
             }
             
             // ── GPS-driven site location ────────────────────────────────────
-            // When a GPS receiver is attached to the weather service, keep the
-            // mount's latitude/longitude/altitude in sync with the live fix.
+            // When the standalone GPS service (astro_gps_server) reports a
+            // valid fix, keep the mount's latitude/longitude/altitude in sync.
             // Invalid fixes (no receiver / no satellites) are ignored, so the
             // configured site coordinates remain the fallback.
-            if (weather_client && ext_config.weather_enabled) {
+            if (gps_client && ext_config.gps_enabled) {
                 auto gps_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     now - last_gps_update).count();
-                if (gps_elapsed_ms >= std::max(1000, ext_config.weather_poll_interval_ms)) {
+                if (gps_elapsed_ms >= std::max(1000, ext_config.gps_poll_interval_ms)) {
                     astro_mount::GpsPosition gps;
-                    if (weather_client->getGpsPosition(&gps) && gps.fix_valid()) {
+                    if (gps_client->getGpsPosition(&gps) && gps.fix_valid()) {
                         const double lat = gps.latitude();
                         const double lon = gps.longitude();
                         const double alt = gps.altitude_m();
@@ -1067,6 +1081,11 @@ int main(int argc, char* argv[]) {
         pulley_service_impl.reset();
         pid_calibration_service_impl.reset();
 
+        // Stop external gRPC clients (weather, GPS, power).
+        weather_client.reset();
+        gps_client.reset();
+        power_stub.reset();
+
         // Stop the notification engine and release its gRPC service.
         notification_service_impl.reset();
         if (notification_engine) { notification_engine->stop(); notification_engine.reset(); }
@@ -1117,6 +1136,7 @@ int main(int argc, char* argv[]) {
         pulley_service_impl.reset();
         pid_calibration_service_impl.reset();
         weather_client.reset();
+        gps_client.reset();
         power_stub.reset();
         notification_service_impl.reset();
         if (notification_engine) { notification_engine->stop(); notification_engine.reset(); }

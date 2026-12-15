@@ -270,7 +270,11 @@ const App = (() => {
       const config = await resp.json();
       Object.keys(EXT_SERVICE_TABS).forEach(key => {
         const ids = EXT_SERVICE_TABS[key];
-        const enabled = config[key] === true;
+        // The GPS service lives in the Weather tab, so keep that tab visible
+        // when either weather or GPS is enabled.
+        const enabled = key === 'weather'
+          ? (config.weather === true || config.gps === true)
+          : config[key] === true;
         // Hide/show the tab button
         const btn = document.querySelector(ids.btn);
         if (btn) btn.style.display = enabled ? '' : 'none';

@@ -104,15 +104,6 @@ Integrację konfiguruje się w pliku JSON kontrolera montażu pod kluczem `exter
     "wind": { "enabled": false, "gpio_pin": -1, "calibration_factor": 1.0 },
     "cloud": { "enabled": false, "device": "/dev/i2c-1", "address": 90 }
   },
-  "gps": {
-    "enabled": false,
-    "driver": "simulated",
-    "device": "/dev/ttyUSB0",
-    "baud_rate": 9600,
-    "latitude": 52.0,
-    "longitude": 21.0,
-    "altitude_m": 100.0
-  },
   "api_source": {
     "provider": "",
     "api_key": "",
@@ -150,41 +141,48 @@ Integrację konfiguruje się w pliku JSON kontrolera montażu pod kluczem `exter
 | **Wiatr** | `gpio_pin`, `calibration_factor` | Pin GPIO + współczynnik kalibracji |
 | **Chmury** | `device`, `address` | Urządzenie I²C (np. `/dev/i2c-1`) i adres czujnika (np. 0x5A) |
 
-### 2.3.1 Odbiornik GPS (opcjonalny)
+### 2.3.1 Odbiornik GPS — osobna usługa (`astro_gps_server`, port 50059)
 
-Sekcja `gps` włącza odbiornik NMEA 0183 (UART/USB) albo symulator. Pozycję
-geograficzną można pobrać przez RPC `WeatherService.GetGpsPosition` (a przez
-web proxy — `GET /api/weather/gps`); gdy odbiornik nie jest podłączony,
-zwracany jest `fix_valid = false` z zerowymi współrzędnymi. Przed uzyskaniem
-pierwszego fixa odbiornik nadal raportuje `satellites_visible`,
-`satellites_in_view` (GSV), `hdop`, `fix_quality` oraz `timestamp` ostatniej
-sentencji — UI może więc pokazywać postęp akwizycji satelitów.
+GPS został wydzielony z serwisu pogodowego do **niezależnego procesu**
+`astro_gps_server` (domyślny port gRPC **50059**) z własnym plikiem
+[`config/gps/gps_config.json`](../../config/gps/gps_config.json) i protokołem
+[`proto/gps.proto`](../../proto/gps.proto) (`GpsService/GetGpsPosition`,
+`GpsService/SubscribeGpsPosition`). Serwer rejestruje też generyczny
+`ServiceConfigService` (usługa `gps`).
 
-Gdy sterownik montażu jest uruchomiony z włączoną integracją pogodową
-(`weather_enabled`), poprawny fix GPS jest automatycznie stosowany jako
-pozycja obserwatorium: szerokość, długość i wysokość montażu są aktualizowane
-na bieżąco (wraz z konfiguracją zapisywaną na dysk). W web UI zakładka
-**Weather** zawiera dedykowaną kartę **GPS Receiver** z bieżącym fixem.
+Pozycja jest dostępna przez web proxy pod `GET /api/gps` (alias
+`/api/gps/position`); gdy odbiornik nie jest podłączony, zwracany jest
+`fix_valid = false` z zerowymi współrzędnymi. Przed uzyskaniem pierwszego fixa
+raportowane są `satellites_visible`, `satellites_in_view` (GSV), `hdop`,
+`fix_quality` oraz `timestamp` ostatniej sentencji.
+
+Sterownik montażu łączy się z usługą GPS niezależnie od pogody
+(`external_services.gps` w pliku montażu: `enabled`, `address`,
+`poll_interval_ms`). Gdy `gps_enabled` jest włączone, poprawny fix jest
+automatycznie stosowany jako pozycja obserwatorium (szerokość, długość i
+wysokość montażu są aktualizowane i zapisywane). W web UI zakładka **Weather**
+zawiera kartę **GPS Receiver** korzystającą z `/api/gps`.
 
 | Pole | Typ | Domyślnie | Opis |
 |------|------|-----------|-------------|
-| `enabled` | bool | `false` | Włącza odbiornik GPS |
-| `driver` | string | `simulated` | `nmea` (NMEA 0183 po porcie szeregowym) lub `simulated` |
-| `device` | string | `/dev/ttyUSB0` | Urządzenie szeregowe (tylko `nmea`) |
+| `enabled` | bool | `true` (w `gps_config.json`) | Włącza odbiornik GPS |
+| `driver` | string | `nmea` | `nmea` (NMEA 0183 po porcie szeregowym) lub `simulated` |
+| `device` | string | `/dev/ttyACM0` | Urządzenie szeregowe (tylko `nmea`) |
 | `baud_rate` | int | `9600` | Prędkość transmisji (tylko `nmea`) |
 | `latitude` | double | `52.0` | Szerokość geograficzna dla symulatora |
 | `longitude` | double | `21.0` | Długość geograficzna dla symulatora |
 | `altitude_m` | double | `100.0` | Wysokość n.p.m. dla symulatora [m] |
+| `poll_interval_seconds` | int | `1` | Interwał strumienia `SubscribeGpsPosition` [s] |
 
 #### Konfiguracja odbiornika USB widocznego jako `/dev/ttyACM0`
 
 Odbiorniki z natywnym USB (np. moduły **u-blox**) enumerują się jako port
 CDC-ACM `/dev/ttyACM0` (przy kilku takich urządzeniach — `/dev/ttyACM1` itd.).
-Usługa pogody otwiera port bezpośrednio ([`NmeaGpsReceiver`](../../src/weather/sensors/gps_receiver.cpp:92)),
-więc wymagana jest tylko poprawna sekcja `gps`:
+Usługa GPS otwiera port bezpośrednio ([`NmeaGpsReceiver`](../../src/weather/sensors/gps_receiver.cpp:92)),
+więc wymagana jest tylko poprawna konfiguracja w `config/gps/gps_config.json`:
 
 ```json
-"gps": {
+{
     "enabled": true,
     "driver": "nmea",
     "device": "/dev/ttyACM0",
@@ -235,11 +233,11 @@ Po zastosowaniu reguły ustaw `"device": "/dev/gps"`. VID odczytasz przez
 
 Uwagi:
 
-- Jeśli działa `gpsd`, zatrzymaj go (`sudo systemctl disable --now gpsd gpsd.socket`) — usługa pogody otwiera port bezpośrednio.
+- Jeśli działa `gpsd`, zatrzymaj go (`sudo systemctl disable --now gpsd gpsd.socket`) — usługa GPS otwiera port bezpośrednio.
 - `ENV{ID_MM_DEVICE_IGNORE}="1"` w regule udev wyłącza sondowanie portu przez ModemManager (źródło losowych przerw w odczycie NMEA).
-- Po zmianie `/etc/astro-mount/weather_config.json` zrestartuj usługę i sprawdź log: `sudo systemctl restart astro-weather-server && journalctl -u astro-weather-server -n 50`. Brak portu kończy się komunikatem `GPS driver 'nmea' failed to initialise on '/dev/ttyACM0'`.
-- Poprawność fixu sprawdzisz przez gRPC `astro_mount.WeatherService/GetGpsPosition` (`grpcurl -plaintext localhost:50055 astro_mount.WeatherService/GetGpsPosition`) lub `GET /api/weather/gps` na proxy web (domyślnie port 8080).
-- Automatyczne stosowanie pozycji GPS jako współrzędnych obserwatorium wymaga `weather_enabled: true` w konfiguracji sterownika montażu.
+- Po zmianie `/etc/astro-mount/gps_config.json` zrestartuj usługę i sprawdź log: `sudo systemctl restart astro-gps-server && journalctl -u astro-gps-server -n 50`. Brak portu kończy się komunikatem o nieudanej inicjalizacji odbiornika.
+- Poprawność fixu sprawdzisz przez gRPC `astro_mount.GpsService/GetGpsPosition` (`grpcurl -plaintext localhost:50059 astro_mount.GpsService/GetGpsPosition`) lub `GET /api/gps` na proxy web (domyślnie port 8080).
+- Automatyczne stosowanie pozycji GPS jako współrzędnych obserwatorium wymaga `external_services.gps.enabled: true` w konfiguracji sterownika montażu.
 
 ### 2.4 Źródła API
 

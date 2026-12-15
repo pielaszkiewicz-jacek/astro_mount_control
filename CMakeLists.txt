@@ -268,6 +268,7 @@ set(ST4_SOURCES
 set(CONTROLLER_SOURCES
     src/controllers/mount_controller.cpp
     src/controllers/weather_client.cpp
+    src/controllers/gps_client.cpp
     src/controllers/lx200_server.cpp
 )
 
@@ -476,6 +477,35 @@ target_link_libraries(astro_power_server
 
 add_dependencies(astro_power_server generate_proto)
 install(TARGETS astro_power_server
+    RUNTIME DESTINATION bin
+)
+
+# ============================================
+# GPS server
+# ============================================
+set(GPS_SERVER_SOURCES
+    gps/src/main.cpp
+    gps/src/gps_server.cpp
+    gps/src/gps_service_impl.cpp
+)
+
+add_executable(astro_gps_server
+    ${GPS_SERVER_SOURCES}
+    ${PROTO_SRCS}
+)
+
+target_include_directories(astro_gps_server PRIVATE
+    ${CMAKE_SOURCE_DIR}
+)
+
+target_link_libraries(astro_gps_server
+    astro_mount_core
+    gRPC::grpc++
+    protobuf::libprotobuf
+)
+
+add_dependencies(astro_gps_server generate_proto)
+install(TARGETS astro_gps_server
     RUNTIME DESTINATION bin
 )
 

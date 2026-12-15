@@ -40,6 +40,7 @@ Każdy z procesów rejestruje `ServiceConfigService` dla własnego pliku:
 
 - `weather` → `config/weather/weather_config.json` (port 50055; zmiana reguł
   przez `SetWeatherRules` jest teraz zapisywana do pliku),
+- `gps` → `config/gps/gps_config.json` (port 50059; niezależny serwer GPS),
 - `power` → `config/power/power_config.json` (port 50056),
 - `sequencer` → `config/sequencer/sequencer_config.json` (port 50057; zmiana
   parametrów połączenia wymaga restartu procesu).

@@ -483,6 +483,11 @@
             "address": "127.0.0.1:50055",
             "poll_interval_ms": 10000
         },
+        "gps": {
+            "enabled": false,
+            "address": "127.0.0.1:50059",
+            "poll_interval_ms": 10000
+        },
         "power": {
             "enabled": false,
             "address": "127.0.0.1:50056",

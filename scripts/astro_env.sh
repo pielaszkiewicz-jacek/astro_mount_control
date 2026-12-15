@@ -10,6 +10,7 @@
 #   mount       astro_mount_controller          (gRPC 50051, konfiguracja STM)
 #   db          astro_object_database_server    (gRPC 50052)
 #   weather     astro_weather_server            (gRPC 50055)
+#   gps         astro_gps_server                (gRPC 50059)
 #   power       astro_power_server              (gRPC 50056)
 #   sequencer   astro_sequencer_server          (gRPC 50057)
 #   derotator   astro_derotator_server          (gRPC 50054, opcjonalny — domyślnie WYŁĄCZONY,
@@ -51,6 +52,7 @@
 #                           (domyślnie: config/mount/canopen_stm42m.json;
 #                           opcja --config ma pierwszeństwo)
 #   ASTRO_WEATHER_CONFIG    plik konfiguracyjny serwera pogodowego
+#   ASTRO_GPS_CONFIG        plik konfiguracyjny serwera GPS
 #   ASTRO_POWER_CONFIG      plik konfiguracyjny serwera zasilania
 #   ASTRO_SEQUENCER_CONFIG  plik konfiguracyjny sekwensera
 #   ASTRO_DEROTATOR_CONFIG  plik konfiguracyjny derotatora
@@ -105,6 +107,7 @@ MOUNT_CONFIG="${ASTRO_MOUNT_CONFIG:-${DEFAULT_MOUNT_CONFIG}}"
 # Pliki konfiguracyjne pozostałych komponentów (można nadpisać zmiennymi
 # środowiskowymi — patrz nagłówek skryptu).
 WEATHER_CONFIG="${ASTRO_WEATHER_CONFIG:-${CONFIG_DIR}/weather/weather_config.json}"
+GPS_CONFIG="${ASTRO_GPS_CONFIG:-${CONFIG_DIR}/gps/gps_config.json}"
 POWER_CONFIG="${ASTRO_POWER_CONFIG:-${CONFIG_DIR}/power/power_config.json}"
 SEQUENCER_CONFIG="${ASTRO_SEQUENCER_CONFIG:-${CONFIG_DIR}/sequencer/sequencer_config.json}"
 DEROTATOR_CONFIG="${ASTRO_DEROTATOR_CONFIG:-${CONFIG_DIR}/derotator/derotator_config.json}"
@@ -124,15 +127,15 @@ case "${WEB_PROXY_DIR}" in
 esac
 
 # Kolejność startu.
-COMPONENT_ORDER=(mount db weather power sequencer derotator web)
+COMPONENT_ORDER=(mount db weather gps power sequencer derotator web)
 
 # Kolejność zatrzymywania — najpierw klienci, potem serwery od których zależą.
-# Dzięki temu gRPC Shutdown() serwerów (weather/power) nie czeka na klienta
+# Dzięki temu gRPC Shutdown() serwerów (weather/gps/power) nie czeka na klienta
 # sterownika montażu.
-STOP_ORDER=(web sequencer mount power weather derotator db)
+STOP_ORDER=(web sequencer mount power weather gps derotator db)
 
 # Komponenty uruchamiane domyślnie (całe środowisko bez samodzielnego derotatora).
-DEFAULT_COMPONENTS=(mount db weather power sequencer web)
+DEFAULT_COMPONENTS=(mount db weather gps power sequencer web)
 
 # --- Kolory ---
 RED='\033[0;31m'
@@ -147,7 +150,7 @@ warn()  { echo -e "${YELLOW}${*}${NC}" >&2; }
 error() { echo -e "${RED}${*}${NC}" >&2; }
 
 usage() {
-    sed -n '2,47p' "$0" | sed 's/^# \?//'
+    awk 'NR>1 { if ($0 ~ /^# =====/) exit; sub(/^# ?/, ""); print }' "$0"
     exit 0
 }
 
@@ -163,6 +166,7 @@ component_description() {
         mount)     echo "sterownik montażu (gRPC 50051)" ;;
         db)        echo "baza obiektów astronomicznych (gRPC 50052)" ;;
         weather)   echo "serwer pogodowy (gRPC 50055)" ;;
+        gps)       echo "serwer GPS (gRPC 50059)" ;;
         power)     echo "serwer zasilania (gRPC 50056)" ;;
         sequencer) echo "sekwenser obserwacji (gRPC 50057)" ;;
         derotator) echo "derotator — proces samodzielny (gRPC 50054)" ;;
@@ -290,6 +294,11 @@ start_component() {
             cmd=("${BIN_DIR}/astro_weather_server"
                  --address "0.0.0.0:50055"
                  --config "${WEATHER_CONFIG}")
+            ;;
+        gps)
+            cmd=("${BIN_DIR}/astro_gps_server"
+                 --address "0.0.0.0:50059"
+                 --config "${GPS_CONFIG}")
             ;;
         power)
             cmd=("${BIN_DIR}/astro_power_server"

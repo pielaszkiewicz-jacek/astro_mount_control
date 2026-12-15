@@ -193,6 +193,7 @@ The mount controller hosts most subsystems **in-process** on the unified gRPC po
 - **PID Calibration** ([`pidcal/`](pidcal/)) :50051 (unified) — PID loop tuning (in-process)
 - **Notifications** ([`src/notifications/`](src/notifications/)) :50051 (unified) — email/webhook/MQTT/log (in-process)
 - **Weather** ([`weather/`](weather/)) :50055 — monitoring, alerts, auto-park (stand-alone)
+- **GPS** ([`gps/`](gps/)) :50059 — GPS receiver service (stand-alone)
 - **Power** ([`power/`](power/)) :50056 — battery monitoring, output switching (stand-alone)
 - **Sequencer** ([`sequencer/`](sequencer/)) :50057 — observation plans (stand-alone)
 - **Object Database** ([`db/`](db/)) :50052 — SQLite catalog (stand-alone)

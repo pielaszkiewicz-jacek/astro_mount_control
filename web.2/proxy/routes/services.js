@@ -18,6 +18,7 @@ const router = express.Router();
 const {
   serviceConfigGrpcCall,
   weatherConfigGrpcCall,
+  gpsConfigGrpcCall,
   powerConfigGrpcCall,
   sequencerConfigGrpcCall,
 } = require('../grpc/client');
@@ -25,6 +26,7 @@ const { errorResponse } = require('../grpc/converters');
 
 const EXTERNAL_SERVICES = {
   weather:   { call: weatherConfigGrpcCall,   hot_reload: true,  description: 'Weather monitoring service' },
+  gps:       { call: gpsConfigGrpcCall,       hot_reload: true,  description: 'GPS receiver service' },
   power:     { call: powerConfigGrpcCall,     hot_reload: true,  description: 'Power management service' },
   sequencer: { call: sequencerConfigGrpcCall, hot_reload: false, description: 'Observation sequencer' },
 };

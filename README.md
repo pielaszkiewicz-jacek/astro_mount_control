@@ -69,10 +69,11 @@ A high-precision astronomical mount controller with sub-arcsecond tracking accur
   - **Notifications** ([`src/notifications/`](src/notifications/)) — email/webhook/MQTT/log channels on the unified port **50051**
 - **Stand-alone services** (separate processes):
   - **Weather service** ([`weather/`](weather/)) — gRPC weather monitoring on port **50055**, rain/wind/cloud sensors, OpenWeatherMap/Weather.gov/IMGW API sources, auto-park on dangerous conditions, notification engine integration
+  - **GPS service** ([`gps/`](gps/)) — standalone gRPC GPS receiver service on port **50059** (NMEA serial or simulated), independent of the weather service
   - **Power service** ([`power/`](power/)) — gRPC power management on port **50056**, battery voltage/current monitoring, low-battery auto-park
   - **Sequencer** ([`sequencer/`](sequencer/)) — observation plans on port **50057**
   - **Object database** ([`db/`](db/)) — SQLite catalog on port **50052**
-- **Configuration:** in-process subsystems are controlled via `ExternalIntegrationConfig` in `config/mount/default.json` (dome/derotator/focuser/ST4/PEC are `"enabled": false` by default; camera/pulley/PID/notifications are always hosted). Weather, power, sequencer and object database are separate processes.
+- **Configuration:** in-process subsystems are controlled via `ExternalIntegrationConfig` in `config/mount/default.json` (dome/derotator/focuser/ST4/PEC are `"enabled": false` by default; camera/pulley/PID/notifications are always hosted). Weather, GPS, power, sequencer and object database are separate processes.
 
 ### 🛡️ Safety & Reliability
 - **11 NaN/Inf propagation guards** in tracking loop
@@ -363,6 +364,7 @@ flowchart TB
 │   └── weather/
 ├── tests/             # Test suites (24 test executables)
 ├── weather/           # Stand-alone weather monitoring gRPC service (port 50055)
+├── gps/               # Stand-alone GPS receiver gRPC service (port 50059)
 │   ├── include/
 │   └── src/
 ├── web.2/             # Web UI 2.0 (TailAdmin shell + SPA) — default web dashboard

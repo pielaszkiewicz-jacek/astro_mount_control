@@ -301,6 +301,11 @@ public:
         std::string weather_address{"127.0.0.1:50055"};
         int weather_poll_interval_ms{10000};
 
+        // Standalone GPS receiver service (independent of weather).
+        bool gps_enabled{false};
+        std::string gps_address{"127.0.0.1:50059"};
+        int gps_poll_interval_ms{10000};
+
         bool power_enabled{false};
         std::string power_address{"127.0.0.1:50056"};
         int power_poll_interval_ms{10000};

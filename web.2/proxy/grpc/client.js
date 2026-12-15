@@ -281,6 +281,7 @@ function derotatorGrpcCall(method, request = {}, timeoutSeconds = 5) {
 const EXT_PROTO_PATH = {
   service_config: path.join(__dirname, '../../../proto/service_config.proto'),
   weather:      path.join(__dirname, '../../../proto/weather.proto'),
+  gps:          path.join(__dirname, '../../../proto/gps.proto'),
   power:        path.join(__dirname, '../../../proto/power.proto'),
   sequencer:    path.join(__dirname, '../../../proto/sequencer.proto'),
   focuser:      path.join(__dirname, '../../../proto/focuser.proto'),
@@ -349,6 +350,10 @@ const weatherClient = makeServiceClient(
   'Weather', EXT_PROTO_PATH.weather, 'WeatherService',
   `${config.weather.host}:${config.weather.port}`);
 
+const gpsClient = makeServiceClient(
+  'Gps', EXT_PROTO_PATH.gps, 'GpsService',
+  `${config.gps.host}:${config.gps.port}`);
+
 const powerClient = makeServiceClient(
   'Power', EXT_PROTO_PATH.power, 'PowerService',
   `${config.power.host}:${config.power.port}`);
@@ -403,6 +408,10 @@ const weatherConfigClient = makeServiceClient(
   'WeatherConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
   `${config.weather.host}:${config.weather.port}`);
 
+const gpsConfigClient = makeServiceClient(
+  'GpsConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
+  `${config.gps.host}:${config.gps.port}`);
+
 const powerConfigClient = makeServiceClient(
   'PowerConfig', EXT_PROTO_PATH.service_config, 'ServiceConfigService',
   `${config.power.host}:${config.power.port}`);
@@ -427,6 +436,9 @@ module.exports = {
   createWeatherGrpcClient: weatherClient.create,
   getWeatherGrpcClient: weatherClient.get,
   weatherGrpcCall: weatherClient.call,
+  createGpsGrpcClient: gpsClient.create,
+  getGpsGrpcClient: gpsClient.get,
+  gpsGrpcCall: gpsClient.call,
   createPowerGrpcClient: powerClient.create,
   getPowerGrpcClient: powerClient.get,
   powerGrpcCall: powerClient.call,
@@ -460,6 +472,9 @@ module.exports = {
   createWeatherConfigGrpcClient: weatherConfigClient.create,
   getWeatherConfigGrpcClient: weatherConfigClient.get,
   weatherConfigGrpcCall: weatherConfigClient.call,
+  createGpsConfigGrpcClient: gpsConfigClient.create,
+  getGpsConfigGrpcClient: gpsConfigClient.get,
+  gpsConfigGrpcCall: gpsConfigClient.call,
   createPowerConfigGrpcClient: powerConfigClient.create,
   getPowerConfigGrpcClient: powerConfigClient.get,
   powerConfigGrpcCall: powerConfigClient.call,

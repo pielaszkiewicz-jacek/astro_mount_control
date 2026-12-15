@@ -10,9 +10,14 @@
         "auto_track_after_slew": true
     },
     "external_services": {
-        "_comment": "Weather integration enabled so the mount controller receives live environmental conditions (temperature/pressure/humidity) and auto-park alerts from astro_weather_server on 50055.",
+        "_comment": "Weather (astro_weather_server, 50055) and GPS (astro_gps_server, 50059) are independent services; the mount controller receives live weather conditions/auto-park alerts and applies a valid GPS fix to the site location.",
         "weather": {
             "address": "127.0.0.1:50055",
+            "enabled": true,
+            "poll_interval_ms": 10000
+        },
+        "gps": {
+            "address": "127.0.0.1:50059",
             "enabled": true,
             "poll_interval_ms": 10000
         },

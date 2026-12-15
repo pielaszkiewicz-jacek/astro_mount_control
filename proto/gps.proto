@@ -1,0 +1,33 @@
+/**
+ * GPS receiver service protobuf definition.
+ *
+ * Standalone service (astro_gps_server, default port 50059) that owns the GPS
+ * receiver (NMEA serial or simulated). Independent of the weather service.
+ */
+syntax = "proto3";
+
+package astro_mount;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+service GpsService {
+    /** Read the latest GPS position/fix telemetry. */
+    rpc GetGpsPosition(google.protobuf.Empty) returns (GpsPosition);
+
+    /** Push the latest GPS position once per second. */
+    rpc SubscribeGpsPosition(google.protobuf.Empty) returns (stream GpsPosition);
+}
+
+/** GPS position data */
+message GpsPosition {
+    double latitude = 1;
+    double longitude = 2;
+    double altitude_m = 3;
+    google.protobuf.Timestamp timestamp = 4;  // Last NMEA sentence (even without a fix)
+    int32 satellites_visible = 5;              // Satellites used in the solution (GGA)
+    double hdop = 6;                    // Horizontal dilution of precision
+    bool fix_valid = 7;
+    int32 satellites_in_view = 8;       // Satellites in view (GSV); valid without a fix
+    int32 fix_quality = 9;              // GGA fix quality (0 = no fix, 1 = GPS, 2 = DGPS, 4/5 = RTK)
+}

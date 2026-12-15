@@ -2,9 +2,7 @@
 #include "weather/sensors/rain_sensor.h"
 #include "weather/sensors/wind_sensor.h"
 #include "weather/sensors/cloud_sensor.h"
-#include "weather/sensors/gps_receiver.h"
 #include "weather/sources/weather_api_source.h"
-#include <google/protobuf/util/time_util.h>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -33,11 +31,6 @@ void WeatherMonitor::setWindSensor(std::unique_ptr<WindSensor> sensor) {
 void WeatherMonitor::setCloudSensor(std::unique_ptr<CloudSensor> sensor) {
     std::lock_guard<std::mutex> lock(mutex_);
     cloud_sensor_ = std::move(sensor);
-}
-
-void WeatherMonitor::setGpsReceiver(std::unique_ptr<GpsReceiver> gps) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    gps_receiver_ = std::move(gps);
 }
 
 void WeatherMonitor::setWeatherApiSource(std::unique_ptr<WeatherApiSource> api_source) {
@@ -142,32 +135,6 @@ void WeatherMonitor::forceRead() {
     readAllSensors();
     calculateDerived();
     evaluateRules();
-}
-
-astro_mount::GpsPosition WeatherMonitor::getGpsPosition() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-
-    astro_mount::GpsPosition pos;
-    if (gps_receiver_) {
-        auto gps_data = gps_receiver_->readPosition();
-        pos.set_latitude(gps_data.latitude);
-        pos.set_longitude(gps_data.longitude);
-        pos.set_altitude_m(gps_data.altitude_m);
-        pos.set_satellites_visible(gps_data.satellites_visible);
-        pos.set_satellites_in_view(gps_data.satellites_in_view);
-        pos.set_fix_quality(gps_data.fix_quality);
-        pos.set_hdop(gps_data.hdop);
-        pos.set_fix_valid(gps_data.fix_valid);
-        // Publish the last-sentence timestamp even without a fix: it tells the
-        // UI that the receiver is alive and how stale the telemetry is.
-        if (gps_data.timestamp.time_since_epoch().count() != 0) {
-            auto ts = google::protobuf::util::TimeUtil::SecondsToTimestamp(
-                std::chrono::duration_cast<std::chrono::seconds>(
-                    gps_data.timestamp.time_since_epoch()).count());
-            *pos.mutable_timestamp() = ts;
-        }
-    }
-    return pos;
 }
 
 // ─── Private Methods ─────────────────────────────────────────────────────────

@@ -86,6 +86,7 @@ flowchart TB
 | `astro_mount_controller` | [`src/`](src/main.cpp) | **50051** (zunifikowane API) | Centralny kontroler montażu (maszyna stanów, śledzenie, kalibracja) **plus podsystemy kopuły, derotatora, focusera, kamery, ST4, PEC, pulley, kalibracji PID i powiadomień w procesie** |
 | `astro_object_database_server` | [`db/`](db/src/main.cpp) | 50052 | Katalog obiektów astronomicznych oparty na SQLite |
 | `astro_weather_server` | [`weather/`](weather/src/main.cpp) | 50055 | Monitorowanie pogody, alerty, auto-park |
+| `astro_gps_server` | [`gps/`](gps/src/main.cpp) | 50059 | Samodzielna usługa odbiornika GPS |
 | `astro_power_server` | [`power/`](power/src/main.cpp) | 50056 | Monitorowanie baterii/zasilania, przełączanie wyjść |
 | `astro_sequencer_server` | [`sequencer/`](sequencer/src/main.cpp) | 50057 | Zarządzanie sekwencjami obserwacji |
 | Proxy webowe | [`web.2/proxy/`](web.2/proxy/server.js) | 8080 (HTTP) | Most HTTP/JSON ↔ gRPC + hosting SPA |
@@ -308,7 +309,8 @@ Kopuła, derotator, focuser, kamera, ST4, PEC, pulley, kalibracja PID i powiadom
 - Odbiór pozycji montażu: kontroler montażu przekazuje `setMountPosition()` bezpośrednio w procesie do automatycznej derotacji pola
 
 #### 9.3 Usługa pogody ([`weather/`](weather/), samodzielna)
-- `GetWeatherStatus`, `GetGpsPosition`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
+- `GetWeatherStatus`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
+- `GpsService`: `GetGpsPosition`, `SubscribeGpsPosition` (serwer `astro_gps_server`, port 50059)
 - Lokalne czujniki (deszcz, wiatr, chmury, GPS) i źródła API (OpenWeatherMap, Weather.gov, IMGW)
 - Poziomy alertów (CLEAR/CAUTION/WARNING/DANGER), `safe_to_observe`, auto-park przy zagrożeniu
 

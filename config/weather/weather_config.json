@@ -37,15 +37,6 @@
             "cloudy_delta_c": 5.0
         }
     },
-    "gps": {
-        "enabled": true,
-        "driver": "nmea",
-        "device": "/dev/ttyACM0",
-        "baud_rate": 9600,
-        "latitude": 52.0,
-        "longitude": 21.0,
-        "altitude_m": 100.0
-    },
     "api_source": {
         "provider": "imgw",
         "api_key": "5fe7efe70a34041c9749b5d1c430a208",

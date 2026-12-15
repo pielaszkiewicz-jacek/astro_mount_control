@@ -1,8 +1,8 @@
 /**
  * GPS Receiver Panel Component
  *
- * Dedicated card for the weather service's GPS receiver. Polls
- * /api/weather/gps while the Weather tab is visible and shows the live fix.
+ * Dedicated card for the standalone GPS receiver service. Polls /api/gps
+ * while the Weather tab is visible and shows the live fix.
  * When the fix is valid the mount controller automatically applies the
  * receiver's latitude/longitude/altitude as the observing-site location.
  *
@@ -88,7 +88,7 @@ const GPSComponent = (() => {
   }
 
   function refresh() {
-    return Api.get('/api/weather/gps').then(data => {
+    return Api.get('/api/gps').then(data => {
       const hasFix = !!data.fix_valid;
       // Any NMEA sentence (GGA/RMC/GSV) updates the timestamp, so a non-zero
       // timestamp means the receiver is alive even without a fix.
@@ -146,10 +146,10 @@ const GPSComponent = (() => {
         }
       }
     }).catch(() => {
-      App.showServiceUnavailable('panel-weather', 'Weather service (GPS)');
+      App.showServiceUnavailable('panel-weather', 'GPS service');
       const status = document.getElementById('gps-status');
       if (status) {
-        status.textContent = '⚠️ GPS data unavailable — weather service unreachable';
+        status.textContent = '⚠️ GPS data unavailable — GPS service unreachable';
         status.style.background = 'var(--color-danger-bg, rgba(244,67,54,0.1))';
         status.style.color = 'var(--color-danger)';
       }

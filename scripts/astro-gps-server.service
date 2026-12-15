@@ -1,0 +1,17 @@
+[Unit]
+Description=Astro Mount GPS Receiver Server
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=astro
+Group=astro
+ExecStart=/usr/local/bin/astro_gps_server \
+    --address 0.0.0.0:50059 \
+    --config /etc/astro-mount/gps_config.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -24,6 +24,7 @@ const {
   createDomeGrpcClient,
   createDerotatorGrpcClient,
   createWeatherGrpcClient,
+  createGpsGrpcClient,
   createPowerGrpcClient,
   createSequencerGrpcClient,
   createFocuserGrpcClient,
@@ -128,6 +129,7 @@ app.use('/api/camera', require('./routes/camera'));
 app.use('/api/focuser', require('./routes/focuser'));
 app.use('/api/dome', require('./routes/dome'));
 app.use('/api/weather', require('./routes/weather'));
+app.use('/api/gps', require('./routes/gps'));
 app.use('/api/pulley', require('./routes/pulley'));
 app.use('/api/pidcal', require('./routes/pidCalibration'));
 app.use('/api/lx200', require('./routes/lx200'));
@@ -148,6 +150,7 @@ if (require.main === module) {
   createDomeGrpcClient();
   createDerotatorGrpcClient();
   createWeatherGrpcClient();
+  createGpsGrpcClient();
   createPowerGrpcClient();
   createSequencerGrpcClient();
   createFocuserGrpcClient();
@@ -168,6 +171,7 @@ if (require.main === module) {
 ║   Dome gRPC:       ${config.dome.host}:${config.dome.port}                  ║
 ║   Derotator gRPC:  ${config.derotator.host}:${config.derotator.port}        ║
 ║   Weather gRPC:    ${config.weather.host}:${config.weather.port}            ║
+║   GPS gRPC:        ${config.gps.host}:${config.gps.port}                    ║
 ║   Power gRPC:      ${config.power.host}:${config.power.port}                ║
 ║   Sequencer gRPC:  ${config.sequencer.host}:${config.sequencer.port}        ║
 ║   Focuser gRPC:    ${config.focuser.host}:${config.focuser.port}            ║
@@ -193,6 +197,7 @@ process.on('SIGINT', () => {
     try { gClient.getDomeGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getDerotatorGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getWeatherGrpcClient().close(); } catch (e) { /* not initialized */ }
+    try { gClient.getGpsGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getPowerGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getSequencerGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getFocuserGrpcClient().close(); } catch (e) { /* not initialized */ }
@@ -217,6 +222,7 @@ process.on('SIGTERM', () => {
     try { gClient.getDomeGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getDerotatorGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getWeatherGrpcClient().close(); } catch (e) { /* not initialized */ }
+    try { gClient.getGpsGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getPowerGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getSequencerGrpcClient().close(); } catch (e) { /* not initialized */ }
     try { gClient.getFocuserGrpcClient().close(); } catch (e) { /* not initialized */ }

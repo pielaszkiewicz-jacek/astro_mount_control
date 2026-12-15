@@ -280,6 +280,7 @@ function derotatorGrpcCall(method, request = {}, timeoutSeconds = 5) {
 // the method exists, so a route wired to the wrong service fails loudly.
 const EXT_PROTO_PATH = {
   weather:      path.join(__dirname, '../../../proto/weather.proto'),
+  gps:          path.join(__dirname, '../../../proto/gps.proto'),
   power:        path.join(__dirname, '../../../proto/power.proto'),
   sequencer:    path.join(__dirname, '../../../proto/sequencer.proto'),
   focuser:      path.join(__dirname, '../../../proto/focuser.proto'),
@@ -348,6 +349,10 @@ const weatherClient = makeServiceClient(
   'Weather', EXT_PROTO_PATH.weather, 'WeatherService',
   `${config.weather.host}:${config.weather.port}`);
 
+const gpsClient = makeServiceClient(
+  'Gps', EXT_PROTO_PATH.gps, 'GpsService',
+  `${config.gps.host}:${config.gps.port}`);
+
 const powerClient = makeServiceClient(
   'Power', EXT_PROTO_PATH.power, 'PowerService',
   `${config.power.host}:${config.power.port}`);
@@ -407,6 +412,9 @@ module.exports = {
   createWeatherGrpcClient: weatherClient.create,
   getWeatherGrpcClient: weatherClient.get,
   weatherGrpcCall: weatherClient.call,
+  createGpsGrpcClient: gpsClient.create,
+  getGpsGrpcClient: gpsClient.get,
+  gpsGrpcCall: gpsClient.call,
   createPowerGrpcClient: powerClient.create,
   getPowerGrpcClient: powerClient.get,
   powerGrpcCall: powerClient.call,

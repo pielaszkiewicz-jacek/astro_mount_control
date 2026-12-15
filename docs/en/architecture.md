@@ -86,6 +86,7 @@ flowchart TB
 | `astro_mount_controller` | [`src/`](src/main.cpp) | **50051** (unified API) | Central mount controller (state machine, tracking, calibration) **plus in-process dome, derotator, focuser, camera, ST4, PEC, pulley, PID-calibration and notification services** |
 | `astro_object_database_server` | [`db/`](db/src/main.cpp) | 50052 | SQLite-backed astronomical object catalog |
 | `astro_weather_server` | [`weather/`](weather/src/main.cpp) | 50055 | Weather monitoring, alerts, auto-park |
+| `astro_gps_server` | [`gps/`](gps/src/main.cpp) | 50059 | Standalone GPS receiver service |
 | `astro_power_server` | [`power/`](power/src/main.cpp) | 50056 | Battery/power monitoring, output switching |
 | `astro_sequencer_server` | [`sequencer/`](sequencer/src/main.cpp) | 50057 | Observation sequence management |
 | Web proxy | [`web.2/proxy/`](web.2/proxy/server.js) | 8080 (HTTP) | HTTP/JSON ↔ gRPC bridge + SPA hosting |
@@ -308,7 +309,8 @@ Dome, derotator, focuser, camera, ST4 guider, PEC, pulley, PID calibration and n
 - Receives mount position updates: the mount controller feeds `setMountPosition()` directly in-process for automatic field derotation
 
 #### 9.3 Weather Service ([`weather/`](weather/), stand-alone)
-- `GetWeatherStatus`, `GetGpsPosition`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
+- `GetWeatherStatus`, `GetWeatherHistory`, `SetWeatherRules`, `SubscribeWeatherAlerts`
+- `GpsService`: `GetGpsPosition`, `SubscribeGpsPosition` (standalone `astro_gps_server`, port 50059)
 - Local sensors (rain, wind, cloud, GPS) and API sources (OpenWeatherMap, Weather.gov, IMGW)
 - Alert levels (CLEAR/CAUTION/WARNING/DANGER), `safe_to_observe`, auto-park on danger
 

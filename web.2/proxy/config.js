@@ -41,6 +41,11 @@ const config = {
     host: process.env.WEATHER_GRPC_HOST || '127.0.0.1',
     port: parseInt(process.env.WEATHER_GRPC_PORT, 10) || 50055,
   },
+  gps: {
+    // Separate process — astro_gps_server (default 50059).
+    host: process.env.GPS_GRPC_HOST || '127.0.0.1',
+    port: parseInt(process.env.GPS_GRPC_PORT, 10) || 50059,
+  },
   power: {
     // Separate process — astro_power_server (default 50056).
     host: process.env.POWER_GRPC_HOST || '127.0.0.1',
@@ -117,6 +122,7 @@ config.external_services = {
   dome:       process.env.EXT_SERVICE_DOME === 'true',
   derotator:  process.env.EXT_SERVICE_DEROTATOR !== 'false',   // in-process, enabled by default
   weather:    process.env.EXT_SERVICE_WEATHER !== 'false',      // enabled by default
+  gps:        process.env.EXT_SERVICE_GPS !== 'false',          // enabled by default (separate GPS service)
   power:      process.env.EXT_SERVICE_POWER === 'true',
   sequencer:  process.env.EXT_SERVICE_SEQUENCER === 'true',
   focuser:    process.env.EXT_SERVICE_FOCUSER !== 'false',     // in-process, enabled by default

@@ -19,7 +19,6 @@ namespace weather {
 class RainSensor;
 class WindSensor;
 class CloudSensor;
-class GpsReceiver;
 class WeatherApiSource;
 
 /**
@@ -99,7 +98,6 @@ public:
     void setRainSensor(std::unique_ptr<RainSensor> sensor);
     void setWindSensor(std::unique_ptr<WindSensor> sensor);
     void setCloudSensor(std::unique_ptr<CloudSensor> sensor);
-    void setGpsReceiver(std::unique_ptr<GpsReceiver> gps);
 
     /**
      * @brief Register an external weather API source
@@ -154,11 +152,6 @@ public:
      */
     void forceRead();
 
-    /**
-     * @brief Get GPS position
-     */
-    astro_mount::GpsPosition getGpsPosition() const;
-
 private:
     // Main monitoring loop
     void monitoringLoop();
@@ -179,7 +172,6 @@ private:
     std::unique_ptr<RainSensor> rain_sensor_;
     std::unique_ptr<WindSensor> wind_sensor_;
     std::unique_ptr<CloudSensor> cloud_sensor_;
-    std::unique_ptr<GpsReceiver> gps_receiver_;
 
     // External weather API source (e.g. OpenWeatherMap, Weather.gov, IMGW)
     std::unique_ptr<WeatherApiSource> api_source_;

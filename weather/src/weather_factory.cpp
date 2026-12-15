@@ -7,7 +7,6 @@
 #include "weather/sensors/rain_sensor.h"
 #include "weather/sensors/wind_sensor.h"
 #include "weather/sensors/cloud_sensor.h"
-#include "weather/sensors/gps_receiver.h"
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -21,7 +20,6 @@ using astro_mount::weather::WeatherApiSource;
 using astro_mount::weather::OpenWeatherMapSource;
 using astro_mount::weather::WeatherGovSource;
 using astro_mount::weather::ImgwSource;
-using astro_mount::weather::SimulatedGpsReceiver;
 
 std::unique_ptr<WeatherMonitor>
 createWeatherMonitorFromConfig(const std::string& config_path) {
@@ -120,32 +118,6 @@ createWeatherMonitorFromConfig(const std::string& config_path) {
                           << "' failed to initialise on '" << device
                           << "' — no cloud sensor attached\n";
             }
-        }
-    }
-
-    // GPS receiver driver selection. Supported drivers:
-    //   - "nmea"      — NMEA 0183 serial GPS (UART/USB)
-    //   - "simulated" / unspecified — fixed test position
-    if (config.contains("gps") && config["gps"].value("enabled", false)) {
-        std::string driver = config["gps"].value("driver", "simulated");
-        std::string device = config["gps"].value("device", "/dev/ttyUSB0");
-        int baud = config["gps"].value("baud_rate", 9600);
-
-        std::unique_ptr<astro_mount::weather::GpsReceiver> gps;
-        if (driver == "nmea") {
-            gps = std::make_unique<astro_mount::weather::NmeaGpsReceiver>(device, baud);
-        } else {
-            double lat = config["gps"].value("latitude", 52.0);
-            double lon = config["gps"].value("longitude", 21.0);
-            double alt = config["gps"].value("altitude_m", 100.0);
-            gps = std::make_unique<SimulatedGpsReceiver>(lat, lon, alt);
-        }
-        if (gps->initialize()) {
-            monitor->setGpsReceiver(std::move(gps));
-        } else {
-            std::cerr << "[WeatherFactory] GPS driver '" << driver
-                      << "' failed to initialise on '" << device
-                      << "' — no GPS receiver attached\n";
         }
     }
 

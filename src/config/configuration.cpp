@@ -202,6 +202,7 @@ public:
             check_interval("dome", "update_interval_ms", 1000);
             check_interval("derotator", "update_interval_ms", 1000);
             check_interval("weather", "poll_interval_ms", 10000);
+            check_interval("gps", "poll_interval_ms", 10000);
             check_interval("power", "poll_interval_ms", 10000);
             check_interval("sequencer", "poll_interval_ms", 5000);
             check_interval("focuser", "poll_interval_ms", 5000);
@@ -848,6 +849,11 @@ public:
         config.weather_enabled = weather_cfg.value("enabled", false);
         config.weather_address = weather_cfg.value("address", "127.0.0.1:50055");
         config.weather_poll_interval_ms = weather_cfg.value("poll_interval_ms", 10000);
+
+        auto gps_cfg = ext.value("gps", json::object());
+        config.gps_enabled = gps_cfg.value("enabled", false);
+        config.gps_address = gps_cfg.value("address", "127.0.0.1:50059");
+        config.gps_poll_interval_ms = gps_cfg.value("poll_interval_ms", 10000);
 
         auto power_cfg = ext.value("power", json::object());
         config.power_enabled = power_cfg.value("enabled", false);

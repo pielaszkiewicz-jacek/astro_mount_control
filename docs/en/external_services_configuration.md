@@ -90,15 +90,6 @@ Integration is configured in the mount controller's JSON config file under the `
     "wind": { "enabled": false, "gpio_pin": -1, "calibration_factor": 1.0 },
     "cloud": { "enabled": false, "device": "/dev/i2c-1", "address": 90 }
   },
-  "gps": {
-    "enabled": false,
-    "driver": "simulated",
-    "device": "/dev/ttyUSB0",
-    "baud_rate": 9600,
-    "latitude": 52.0,
-    "longitude": 21.0,
-    "altitude_m": 100.0
-  },
   "api_source": {
     "provider": "",
     "api_key": "",
@@ -136,31 +127,37 @@ Integration is configured in the mount controller's JSON config file under the `
 | **Wind** | `gpio_pin`, `calibration_factor` | GPIO pin + calibration multiplier |
 | **Cloud** | `device`, `address` | I²C device (e.g. `/dev/i2c-1`) and sensor address (e.g. 0x5A) |
 
-### 2.3.1 GPS Receiver (optional)
+### 2.3.1 GPS Receiver — separate service (`astro_gps_server`, port 50059)
 
-The `gps` section enables an NMEA 0183 receiver (UART/USB) or a simulated
-receiver. The fix is available through the `WeatherService.GetGpsPosition`
-RPC (and `GET /api/weather/gps` on the web proxy); when no receiver is attached
-it returns `fix_valid = false` with zero coordinates. Before the first fix the
-receiver still reports `satellites_visible`, `satellites_in_view` (GSV),
-`hdop`, `fix_quality` and the last-sentence `timestamp`, so the UI can show
-satellite acquisition progress.
+GPS is a **standalone process** `astro_gps_server` (default gRPC port **50059**)
+with its own config [`config/gps/gps_config.json`](../../config/gps/gps_config.json)
+and proto [`proto/gps.proto`](../../proto/gps.proto) (`GpsService/GetGpsPosition`,
+`GpsService/SubscribeGpsPosition`). The server also registers the generic
+`ServiceConfigService` under the `gps` service name.
 
-When the mount controller runs with weather integration enabled
-(`weather_enabled`), a valid GPS fix is applied automatically as the observing
-site: the mount's latitude, longitude and altitude are kept up to date (and
-persisted to the active config file). The **Weather** tab in the web UI shows a
-dedicated **GPS Receiver** card with the live fix.
+The fix is served by the web proxy at `GET /api/gps` (alias `/api/gps/position`);
+when no receiver is attached it returns `fix_valid = false` with zero
+coordinates. Before the first fix the receiver still reports
+`satellites_visible`, `satellites_in_view` (GSV), `hdop`, `fix_quality` and the
+last-sentence `timestamp`.
+
+The mount controller connects to the GPS service independently of weather
+(`external_services.gps` in the mount config: `enabled`, `address`,
+`poll_interval_ms`). When `gps_enabled` is set, a valid fix is applied
+automatically as the observing site (latitude, longitude and altitude are
+updated and persisted). The web UI **Weather** tab hosts the **GPS Receiver**
+card which polls `/api/gps`.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `enabled` | bool | `false` | Enable the GPS receiver |
-| `driver` | string | `simulated` | `nmea` (NMEA 0183 over serial) or `simulated` |
-| `device` | string | `/dev/ttyUSB0` | Serial device (NMEA only) |
+| `enabled` | bool | `true` (in `gps_config.json`) | Enable the GPS receiver |
+| `driver` | string | `nmea` | `nmea` (NMEA 0183 over serial) or `simulated` |
+| `device` | string | `/dev/ttyACM0` | Serial device (NMEA only) |
 | `baud_rate` | int | `9600` | Serial baud rate (NMEA only) |
 | `latitude` | double | `52.0` | Simulated latitude |
 | `longitude` | double | `21.0` | Simulated longitude |
 | `altitude_m` | double | `100.0` | Simulated altitude [m] |
+| `poll_interval_seconds` | int | `1` | `SubscribeGpsPosition` stream interval [s] |
 
 ### 2.4 API Sources
 

@@ -25,9 +25,9 @@ can still have their JSON edited; the response then reports
 
 ## Standalone servers
 
-`weather` (50055), `power` (50056) and `sequencer` (50057) each register a
-single-entry `ServiceConfigService` for their own config file. Weather rules
-updated through `SetWeatherRules` are persisted to `weather_config.json`.
+`weather` (50055), `gps` (50059), `power` (50056) and `sequencer` (50057) each
+register a single-entry `ServiceConfigService` for their own config file. Weather
+rules updated through `SetWeatherRules` are persisted to `weather_config.json`.
 
 ## HTTP API (web.2 proxy)
 
