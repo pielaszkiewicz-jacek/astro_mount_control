@@ -271,7 +271,11 @@ const App = (() => {
       const config = await resp.json();
       Object.keys(EXT_SERVICE_TABS).forEach(key => {
         const ids = EXT_SERVICE_TABS[key];
-        const enabled = config[key] === true;
+        // GPS defaults to enabled unless explicitly disabled, so an older
+        // proxy that omits the new `gps` flag does not hide the GPS tab.
+        const enabled = key === 'gps'
+          ? (config.gps !== false)
+          : config[key] === true;
         // Hide/show the tab button
         const btn = document.querySelector(ids.btn);
         if (btn) btn.style.display = enabled ? '' : 'none';
