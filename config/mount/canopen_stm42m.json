@@ -209,7 +209,7 @@
                 "9": "mode_cycle"
             },
             "deadzone": 0.15,
-            "device_path": "",
+            "device_path": "/dev/input/js0",
             "gamepad_mode": 1,
             "invert_axis1": false,
             "invert_axis2": false,
