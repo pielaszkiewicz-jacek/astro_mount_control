@@ -145,8 +145,8 @@ The mount controller connects to the GPS service independently of weather
 (`external_services.gps` in the mount config: `enabled`, `address`,
 `poll_interval_ms`). When `gps_enabled` is set, a valid fix is applied
 automatically as the observing site (latitude, longitude and altitude are
-updated and persisted). The web UI **Weather** tab hosts the **GPS Receiver**
-card which polls `/api/gps`.
+updated and persisted). The web UI has a dedicated **GPS** tab with the
+**GPS Receiver** card which polls `/api/gps`.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

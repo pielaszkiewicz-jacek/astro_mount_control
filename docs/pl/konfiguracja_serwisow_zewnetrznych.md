@@ -160,8 +160,8 @@ Sterownik montażu łączy się z usługą GPS niezależnie od pogody
 (`external_services.gps` w pliku montażu: `enabled`, `address`,
 `poll_interval_ms`). Gdy `gps_enabled` jest włączone, poprawny fix jest
 automatycznie stosowany jako pozycja obserwatorium (szerokość, długość i
-wysokość montażu są aktualizowane i zapisywane). W web UI zakładka **Weather**
-zawiera kartę **GPS Receiver** korzystającą z `/api/gps`.
+wysokość montażu są aktualizowane i zapisywane). W web UI GPS ma dedykowaną
+zakładkę **GPS** (karta **GPS Receiver**), która korzysta z `/api/gps`.
 
 | Pole | Typ | Domyślnie | Opis |
 |------|------|-----------|-------------|

@@ -1,8 +1,8 @@
 /**
  * GPS Receiver Panel Component
  *
- * Dedicated card for the standalone GPS receiver service. Polls /api/gps
- * while the Weather tab is visible and shows the live fix.
+ * Dedicated GPS tab for the standalone GPS receiver service. Polls /api/gps
+ * while the GPS tab is visible and shows the live fix.
  * When the fix is valid the mount controller automatically applies the
  * receiver's latitude/longitude/altitude as the observing-site location.
  *
@@ -146,7 +146,7 @@ const GPSComponent = (() => {
         }
       }
     }).catch(() => {
-      App.showServiceUnavailable('panel-weather', 'GPS service');
+      App.showServiceUnavailable('panel-gps', 'GPS service');
       const status = document.getElementById('gps-status');
       if (status) {
         status.textContent = '⚠️ GPS data unavailable — GPS service unreachable';
@@ -156,7 +156,7 @@ const GPSComponent = (() => {
     });
   }
 
-  /** Start live polling (called when the Weather tab becomes visible). */
+  /** Start live polling (called when the GPS tab becomes visible). */
   function start() {
     stop();
     refresh();

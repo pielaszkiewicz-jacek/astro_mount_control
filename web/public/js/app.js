@@ -247,6 +247,7 @@ const App = (() => {
     power:     { tab: 'tab-power',     panel: 'panel-power',     btn: '.tab-btn[data-tab="power"]' },
     sequencer: { tab: 'tab-sequencer', panel: 'panel-sequencer', btn: '.tab-btn[data-tab="sequencer"]' },
     weather:   { tab: 'tab-weather',   panel: 'panel-weather',   btn: '.tab-btn[data-tab="weather"]' },
+    gps:       { tab: 'tab-gps',       panel: 'panel-gps',       btn: '.tab-btn[data-tab="gps"]' },
     dome:      { tab: 'tab-dome',      panel: 'panel-dome',      btn: '.tab-btn[data-tab="dome"]' },
     derotator: { tab: 'tab-derotator', panel: 'panel-derotator', btn: '.tab-btn[data-tab="derotator"]' },
     focuser:   { tab: 'tab-focuser',   panel: 'panel-focuser',   btn: '.tab-btn[data-tab="focuser"]' },
@@ -270,11 +271,7 @@ const App = (() => {
       const config = await resp.json();
       Object.keys(EXT_SERVICE_TABS).forEach(key => {
         const ids = EXT_SERVICE_TABS[key];
-        // The GPS service lives in the Weather tab, so keep that tab visible
-        // when either weather or GPS is enabled.
-        const enabled = key === 'weather'
-          ? (config.weather === true || config.gps === true)
-          : config[key] === true;
+        const enabled = config[key] === true;
         // Hide/show the tab button
         const btn = document.querySelector(ids.btn);
         if (btn) btn.style.display = enabled ? '' : 'none';
@@ -478,9 +475,11 @@ const App = (() => {
         }
         if (tabName === 'weather') {
           WeatherComponent.refresh();
+        }
+        if (tabName === 'gps') {
           GPSComponent.start();
         } else {
-          // Stop GPS polling as soon as the Weather tab is left.
+          // Stop GPS polling as soon as another tab is selected.
           GPSComponent.stop();
         }
         if (tabName === 'pulley') {
