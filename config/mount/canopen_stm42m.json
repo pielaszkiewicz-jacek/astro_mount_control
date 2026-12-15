@@ -23,6 +23,9 @@
         },
         "st4_guider": {
             "enabled": true
+        },
+        "pec": {
+            "enabled": true
         }
     },
     "field_rotation": {
