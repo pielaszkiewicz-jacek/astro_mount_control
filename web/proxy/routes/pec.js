@@ -13,6 +13,27 @@ const router = express.Router();
 const { getPecGrpcClient, pecGrpcCall } = require('../grpc/client');
 const { errorResponse } = require('../grpc/converters');
 
+function mapProgress(msg) {
+  return {
+    progress_percent: msg.progress_percent,
+    elapsed_seconds: msg.elapsed_seconds,
+    remaining_seconds: msg.remaining_seconds,
+    current_error_arcsec: msg.current_error_arcsec,
+    peak_error_arcsec: msg.peak_error_arcsec,
+    rms_error_arcsec: msg.rms_error_arcsec,
+    status: msg.status,
+  };
+}
+
+function buildTrainingRequest(body) {
+  const b = body || {};
+  return {
+    worm_cycle_seconds: b.worm_cycle_seconds || 638,
+    num_harmonics: b.num_harmonics || 8,
+    duration_cycles: b.duration_cycles || 3,
+  };
+}
+
 /**
  * GET /api/pec/status
  * Returns current PEC status.
@@ -61,12 +82,7 @@ router.post('/enable', async (req, res) => {
  * Body: { worm_cycle_seconds, num_harmonics, duration_cycles }
  */
 router.post('/train/start', async (req, res) => {
-  const { worm_cycle_seconds, num_harmonics } = req.body;
-  const request = {
-    worm_cycle_seconds: worm_cycle_seconds || 638,
-    num_harmonics: num_harmonics || 8,
-    duration_cycles: 3,
-  };
+  const request = buildTrainingRequest(req.body);
 
   const progress = [];
   try {
@@ -75,17 +91,7 @@ router.post('/train/start', async (req, res) => {
       deadline: new Date(Date.now() + 300000), // 5 minutes
     });
     await new Promise((resolve, reject) => {
-      stream.on('data', (msg) => {
-        progress.push({
-          progress_percent: msg.progress_percent,
-          elapsed_seconds: msg.elapsed_seconds,
-          remaining_seconds: msg.remaining_seconds,
-          current_error_arcsec: msg.current_error_arcsec,
-          peak_error_arcsec: msg.peak_error_arcsec,
-          rms_error_arcsec: msg.rms_error_arcsec,
-          status: msg.status,
-        });
-      });
+      stream.on('data', (msg) => progress.push(mapProgress(msg)));
       stream.on('end', resolve);
       stream.on('error', reject);
     });
@@ -98,6 +104,61 @@ router.post('/train/start', async (req, res) => {
   } catch (err) {
     errorResponse(res, 503, 'PEC service unavailable', err.message);
   }
+});
+
+/**
+ * POST /api/pec/train/start-stream
+ * Same as /train/start but forwards gRPC progress as newline-delimited JSON
+ * (application/x-ndjson) so the web UI can update the progress bar live.
+ * Body: { worm_cycle_seconds, num_harmonics, duration_cycles }
+ */
+router.post('/train/start-stream', (req, res) => {
+  const request = buildTrainingRequest(req.body);
+
+  res.status(200);
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (!res.writableEnded) res.end();
+  };
+  const writeLine = (obj) => {
+    if (finished || res.writableEnded) return;
+    res.write(JSON.stringify(obj) + '\n');
+  };
+
+  let stream;
+  try {
+    const client = getPecGrpcClient();
+    stream = client.startTraining(request, {
+      deadline: new Date(Date.now() + 300000), // 5 minutes
+    });
+  } catch (err) {
+    writeLine({ error: 'PEC service unavailable', details: err.message });
+    finish();
+    return;
+  }
+
+  res.on('close', () => {
+    if (!finished) {
+      finished = true;
+      try {
+        if (stream && typeof stream.cancel === 'function') stream.cancel();
+      } catch (_) { /* ignore */ }
+    }
+  });
+
+  stream.on('data', (msg) => writeLine(mapProgress(msg)));
+  stream.on('error', (err) => {
+    writeLine({ error: 'PEC service unavailable', details: err.message });
+    finish();
+  });
+  stream.on('end', finish);
 });
 
 /**
