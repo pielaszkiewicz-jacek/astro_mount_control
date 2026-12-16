@@ -52,6 +52,7 @@ The service provides a comprehensive gRPC API defined in `proto/object_database.
 ### Database Operations
 - `GetDatabaseStats`: Database statistics
 - `BackupDatabase` / `RestoreDatabase`: Database maintenance
+- `InitializeDatabase`: Drop all tables and recreate an empty schema
 - `ImportCatalog` / `ExportCatalog`: Catalog operations
 
 ## Building and Running

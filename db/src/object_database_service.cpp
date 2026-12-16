@@ -1065,6 +1065,44 @@ grpc::Status ObjectDatabaseServiceImpl::RestoreDatabase(grpc::ServerContext* con
     return grpc::Status::OK;
 }
 
+grpc::Status ObjectDatabaseServiceImpl::InitializeDatabase(grpc::ServerContext* context,
+                                                           const google::protobuf::Empty* request,
+                                                           google::protobuf::Empty* response) {
+    std::lock_guard<std::mutex> lock(db_mutex_);
+
+    // Drop child tables before the parent table so foreign key constraints
+    // are satisfied, then recreate the schema from scratch. The result is a
+    // valid but completely empty database.
+    const std::vector<std::string> drop_statements = {
+        "DROP TABLE IF EXISTS ephemeris_data",
+        "DROP TABLE IF EXISTS object_categories",
+        "DROP TABLE IF EXISTS favorites",
+        "DROP TABLE IF EXISTS categories",
+        "DROP TABLE IF EXISTS astronomical_objects"
+    };
+    for (const auto& sql : drop_statements) {
+        if (!ExecuteQuery(sql)) {
+            return grpc::Status(grpc::StatusCode::INTERNAL,
+                                std::string("Failed to initialize database: ") + sqlite3_errmsg(db_));
+        }
+    }
+
+    if (!CreateTables()) {
+        return grpc::Status(grpc::StatusCode::INTERNAL,
+                            std::string("Failed to create database tables: ") + sqlite3_errmsg(db_));
+    }
+
+    if (!CreateIndexes()) {
+        return grpc::Status(grpc::StatusCode::INTERNAL,
+                            std::string("Failed to create database indexes: ") + sqlite3_errmsg(db_));
+    }
+
+    // Compact the database file so pages freed by the dropped tables are reused.
+    ExecuteQuery("VACUUM");
+
+    return grpc::Status::OK;
+}
+
 // Internal helper methods
 
 bool ObjectDatabaseServiceImpl::InsertObject(const AstronomicalObject& object, std::string* id, std::string* error_msg) {

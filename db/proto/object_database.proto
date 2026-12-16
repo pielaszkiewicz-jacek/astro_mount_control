@@ -39,6 +39,10 @@ service ObjectDatabaseService {
     rpc GetDatabaseStats (google.protobuf.Empty) returns (DatabaseStats);
     rpc BackupDatabase (BackupRequest) returns (BackupResult);
     rpc RestoreDatabase (RestoreRequest) returns (google.protobuf.Empty);
+
+    // Database maintenance
+    // Drops all tables and recreates an empty database schema.
+    rpc InitializeDatabase (google.protobuf.Empty) returns (google.protobuf.Empty);
 }
 
 // Basic object identifiers

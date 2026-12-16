@@ -1060,6 +1060,22 @@
             </div>
           </div>
 
+          <!-- Database Initialization Card (full width) -->
+          <div id="card-db-initialize" class="card full-width">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="card.db_initialize">Database Initialization</h2>
+            </div>
+            <div class="card-body">
+              <p style="margin:0 0 12px 0; font-size:0.9em; opacity:0.85;" data-i18n="db.init_description">
+                Initialize a clean, empty database. This permanently deletes all objects, favorites, categories and ephemeris data.
+              </p>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button id="btn-db-initialize" class="btn btn-danger" data-i18n="db.init_button">Initialize Database</button>
+                <span id="db-init-status" class="import-status"></span>
+              </div>
+            </div>
+          </div>
+
           <!-- Search & Filter Card (full width) -->
           <div id="card-db-search" class="card full-width">
             <div class="card-header">

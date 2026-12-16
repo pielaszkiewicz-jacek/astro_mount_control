@@ -34,6 +34,52 @@ async function getMountLocation() {
 }
 
 /**
+ * Convert a query-string timestamp (ISO-8601, epoch seconds or epoch ms)
+ * to a protobuf Timestamp object. Returns null for empty/invalid input.
+ */
+function parseTimestampQuery(value) {
+  if (value === undefined || value === null || value === '') return null;
+  let ms;
+  if (typeof value === 'object') {
+    if (value.seconds !== undefined) {
+      return {
+        seconds: Math.floor(Number(value.seconds) || 0),
+        nanos: Math.floor(Number(value.nanos) || 0),
+      };
+    }
+    return null;
+  }
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) {
+    // Heuristic: values below 1e12 are epoch seconds, otherwise milliseconds.
+    ms = numeric < 1e12 ? numeric * 1000 : numeric;
+  } else {
+    const parsed = Date.parse(String(value));
+    if (Number.isNaN(parsed)) return null;
+    ms = parsed;
+  }
+  return {
+    seconds: Math.floor(ms / 1000),
+    nanos: Math.floor((ms % 1000) * 1000000),
+  };
+}
+
+/**
+ * Convert a protobuf Timestamp (possibly with string seconds from protobufjs)
+ * to epoch milliseconds.
+ */
+function timestampToMs(ts) {
+  if (!ts) return null;
+  if (typeof ts === 'number') {
+    return ts < 1e12 ? ts * 1000 : ts;
+  }
+  const seconds = Number(ts.seconds || 0);
+  const nanos = Number(ts.nanos || 0);
+  if (seconds === 0 && nanos === 0) return null;
+  return seconds * 1000 + nanos / 1e6;
+}
+
+/**
  * GET /api/status
  * Returns the current mount controller state.
  */
@@ -52,6 +98,39 @@ router.get('/status', async (req, res) => {
     res.json(formatted);
   } catch (err) {
     errorResponse(res, 503, 'Mount controller unreachable', err.message);
+  }
+});
+
+/**
+ * GET /api/mount/velocity-history
+ * Returns controller-side status-derived velocity samples for a time range.
+ * Query: start_time?, end_time? (ISO-8601, epoch seconds or epoch ms).
+ * Omitted bounds default to the full in-memory retained window / now.
+ */
+router.get('/mount/velocity-history', async (req, res) => {
+  try {
+    const request = {};
+    const start = parseTimestampQuery(req.query.start_time);
+    const end = parseTimestampQuery(req.query.end_time);
+    if (start) request.start_time = start;
+    if (end) request.end_time = end;
+
+    const history = await grpcCall('GetVelocityHistory', request, 5);
+    const samples = (history.samples || []).map(sample => ({
+      timestamp: timestampToMs(sample.timestamp),
+      actual_rate_axis1: Number(sample.actual_rate_axis1) || 0,
+      actual_rate_axis2: Number(sample.actual_rate_axis2) || 0,
+    })).filter(sample => sample.timestamp !== null);
+
+    res.json({
+      samples,
+      window_start: timestampToMs(history.window_start),
+      window_end: timestampToMs(history.window_end),
+      retention_minutes: Number(history.retention_minutes) || 10,
+      sample_interval_ms: Number(history.sample_interval_ms) || 1000,
+    });
+  } catch (err) {
+    errorResponse(res, 502, 'Failed to get velocity history', err.message);
   }
 });
 

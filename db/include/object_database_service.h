@@ -70,6 +70,10 @@ public:
     grpc::Status RestoreDatabase(grpc::ServerContext* context, const RestoreRequest* request,
                                  google::protobuf::Empty* response) override;
 
+    // Database maintenance — reset to an empty schema
+    grpc::Status InitializeDatabase(grpc::ServerContext* context, const google::protobuf::Empty* request,
+                                    google::protobuf::Empty* response) override;
+
 private:
     sqlite3* db_;
     std::mutex db_mutex_;

@@ -77,6 +77,10 @@ public:
     grpc::Status WatchState(grpc::ServerContext* context,
                             const google::protobuf::Empty* request,
                             grpc::ServerWriter<astro_mount::ControllerState>* writer) override;
+
+    grpc::Status GetVelocityHistory(grpc::ServerContext* context,
+                                    const astro_mount::VelocityHistoryRequest* request,
+                                    astro_mount::VelocityHistoryResponse* response) override;
     
     grpc::Status SaveState(grpc::ServerContext* context,
                            const astro_mount::StateSaveRequest* request,

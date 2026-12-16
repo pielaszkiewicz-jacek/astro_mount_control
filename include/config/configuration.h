@@ -169,6 +169,12 @@ public:
         std::string tracking_log_directory{"/var/log/astro-mount/tracking"};
         int tracking_log_interval_ms{500};
 
+        // In-memory status/velocity history used by the web UI chart.
+        // The controller samples its status at the configured interval and
+        // retains the last N minutes of actual axis rates.
+        int velocity_history_duration_minutes{10};
+        int velocity_history_sample_interval_ms{1000};
+
         // Position-mode tracking tuning:
         //   tracking_pos_velocity_factor — profile velocity multiplier over the
         //     sidereal servo rate (1.0 = exact sidereal, continuous motion;

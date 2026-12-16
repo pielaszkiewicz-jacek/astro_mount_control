@@ -27,6 +27,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <Eigen/Dense>
 #include <shared_mutex>
 #include "hal/gamepad_hal/gamepad_input_evdev.h"
@@ -565,6 +566,7 @@ public:
         // (mutexes, HAL, config) is destroyed.  shutdown() already does this in
         // the normal path; this is the last-resort guard for partially
         // constructed / test-only lifetimes.
+        stopVelocityHistorySampler();
         stopSupervisor();
         tracking_csv_logger_.stop();
         stopLx200();
@@ -626,6 +628,109 @@ public:
             sample.object_name = tracking_log_object_name_;
         }
         return sample;
+    }
+
+    // ── In-memory velocity history sampled from controller status ───────
+    static constexpr int kDefaultVelocityHistoryMinutes = 10;
+    static constexpr int kDefaultVelocityHistoryIntervalMs = 1000;
+
+    void configureVelocityHistory() {
+        std::lock_guard<std::mutex> lock(velocity_history_mutex_);
+        int minutes = config_.velocity_history_duration_minutes;
+        if (minutes <= 0) minutes = kDefaultVelocityHistoryMinutes;
+        int interval_ms = config_.velocity_history_sample_interval_ms;
+        if (interval_ms < 100) interval_ms = kDefaultVelocityHistoryIntervalMs;
+        velocity_history_retention_minutes_ = minutes;
+        velocity_history_sample_interval_ms_ = interval_ms;
+        ++velocity_history_config_generation_;
+        trimVelocityHistoryLocked(std::chrono::system_clock::now());
+        velocity_history_cv_.notify_all();
+    }
+
+    void trimVelocityHistoryLocked(const std::chrono::system_clock::time_point& now) {
+        if (velocity_history_retention_minutes_ <= 0) return;
+        const auto cutoff =
+            now - std::chrono::minutes(velocity_history_retention_minutes_);
+        while (!velocity_history_.empty() &&
+               velocity_history_.front().timestamp < cutoff) {
+            velocity_history_.pop_front();
+        }
+        const int interval = std::max(100, velocity_history_sample_interval_ms_);
+        const size_t max_samples =
+            static_cast<size_t>(velocity_history_retention_minutes_) * 60ULL * 1000ULL /
+                static_cast<size_t>(interval) + 4ULL;
+        while (velocity_history_.size() > max_samples) {
+            velocity_history_.pop_front();
+        }
+    }
+
+    void startVelocityHistorySampler() {
+        if (velocity_history_running_.exchange(true)) return;
+        velocity_history_thread_ =
+            std::thread([this]() { velocityHistoryLoop(); });
+    }
+
+    void stopVelocityHistorySampler() {
+        if (!velocity_history_running_.exchange(false)) return;
+        velocity_history_cv_.notify_all();
+        if (velocity_history_thread_.joinable() &&
+            velocity_history_thread_.get_id() != std::this_thread::get_id()) {
+            velocity_history_thread_.join();
+        }
+    }
+
+    void velocityHistoryLoop() {
+        std::unique_lock<std::mutex> lock(velocity_history_mutex_);
+        while (velocity_history_running_.load()) {
+            const uint64_t generation = velocity_history_config_generation_;
+            const int interval_ms = std::max(100, velocity_history_sample_interval_ms_);
+            lock.unlock();
+
+            const MountStatus st = getStatus();
+            const auto now = std::chrono::system_clock::now();
+
+            lock.lock();
+            VelocityHistorySample sample;
+            sample.timestamp = now;
+            sample.actual_rate_axis1 = st.actual_axis1_rate;
+            sample.actual_rate_axis2 = st.actual_axis2_rate;
+            velocity_history_.push_back(sample);
+            trimVelocityHistoryLocked(now);
+            velocity_history_cv_.wait_for(
+                lock, std::chrono::milliseconds(interval_ms),
+                [this, generation]() {
+                    return !velocity_history_running_.load() ||
+                           velocity_history_config_generation_ != generation;
+                });
+        }
+    }
+
+    VelocityHistoryResult getVelocityHistory(
+        const std::chrono::system_clock::time_point& start,
+        const std::chrono::system_clock::time_point& end) const {
+        VelocityHistoryResult result;
+        std::lock_guard<std::mutex> lock(velocity_history_mutex_);
+        result.retention_minutes = velocity_history_retention_minutes_;
+        result.sample_interval_ms = velocity_history_sample_interval_ms_;
+        const auto now = std::chrono::system_clock::now();
+        result.window_end = now;
+        result.window_start =
+            now - std::chrono::minutes(std::max(1, result.retention_minutes));
+
+        const bool have_start = start.time_since_epoch().count() > 0;
+        const bool have_end = end.time_since_epoch().count() > 0;
+        const auto effective_start =
+            have_start ? std::max(start, result.window_start) : result.window_start;
+        const auto effective_end = have_end ? std::min(end, now) : now;
+        if (effective_end < effective_start) {
+            return result;
+        }
+        for (const auto& sample : velocity_history_) {
+            if (sample.timestamp < effective_start) continue;
+            if (sample.timestamp > effective_end) break;
+            result.samples.push_back(sample);
+        }
+        return result;
     }
     
     bool initialize(const ControllerConfig& config) {
@@ -985,11 +1090,16 @@ public:
         // Start the tracking/guiding CSV logger (no-op while disabled).
         startTrackingCsvLogger();
 
+        // Start the in-memory velocity history sampler (status-derived).
+        configureVelocityHistory();
+        startVelocityHistorySampler();
+
         return true;
     }
     
     void shutdown() {
         tracking_csv_logger_.stop();
+        stopVelocityHistorySampler();
         // Idempotency guard: if already UNINITIALIZED, return immediately.
         // Prevents double-shutdown issues such as hal_interface_->shutdown()
         // being called twice, or redundant joinWorkThread()/HAL teardown.
@@ -8380,6 +8490,7 @@ public:
 
         // Apply the tracking CSV logger settings at runtime.
         configureTrackingCsvLogger();
+        configureVelocityHistory();
 
         // Persist to disk if a config file path has been set
         if (!config_file_path_.empty()) {
@@ -8533,6 +8644,12 @@ public:
             }
             if (config_.tracking_log_interval_ms > 0) {
                 m["tracking_log_interval_ms"] = config_.tracking_log_interval_ms;
+            }
+            if (config_.velocity_history_duration_minutes > 0) {
+                m["velocity_history_duration_minutes"] = config_.velocity_history_duration_minutes;
+            }
+            if (config_.velocity_history_sample_interval_ms > 0) {
+                m["velocity_history_sample_interval_ms"] = config_.velocity_history_sample_interval_ms;
             }
             if (config_.mount_config.slew_acceleration != 0.0) m["slew_acceleration"] = config_.mount_config.slew_acceleration;
             if (config_.mount_config.tracking_acceleration != 0.0) m["tracking_acceleration"] = config_.mount_config.tracking_acceleration;
@@ -11474,6 +11591,16 @@ private:
     bool encoders_active_;
     bool guider_active_;
 
+    // In-memory velocity history (status-derived, used by the web UI chart).
+    mutable std::mutex velocity_history_mutex_;
+    std::condition_variable velocity_history_cv_;
+    std::deque<VelocityHistorySample> velocity_history_;
+    std::thread velocity_history_thread_;
+    std::atomic<bool> velocity_history_running_{false};
+    int velocity_history_retention_minutes_{10};
+    int velocity_history_sample_interval_ms_{1000};
+    uint64_t velocity_history_config_generation_{0};
+
     // Tracking/guiding CSV telemetry logger.
     logging::TrackingCsvLogger tracking_csv_logger_;
     mutable std::mutex tracking_log_object_mutex_;
@@ -12370,6 +12497,12 @@ void MountController::clearErrors() {
 
 MountController::MountStatus MountController::getStatus() const {
     return pimpl->getStatus();
+}
+
+MountController::VelocityHistoryResult MountController::getVelocityHistory(
+    const std::chrono::system_clock::time_point& start,
+    const std::chrono::system_clock::time_point& end) const {
+    return pimpl->getVelocityHistory(start, end);
 }
 
 void MountController::refreshPositions() {

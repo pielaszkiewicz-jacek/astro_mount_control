@@ -312,6 +312,29 @@ message ControllerState {
     double axis1_winding_margin = 50;
 }
 
+// One velocity measurement sampled from the controller status.
+message VelocityHistorySample {
+    google.protobuf.Timestamp timestamp = 1;
+    double actual_rate_axis1 = 2;  // Actual axis1 motor velocity [deg/s]
+    double actual_rate_axis2 = 3;  // Actual axis2 motor velocity [deg/s]
+}
+
+// Request a time range from the controller's in-memory velocity history.
+// An unset/zero start_time means "from the oldest retained sample";
+// an unset/zero end_time means "up to now".
+message VelocityHistoryRequest {
+    google.protobuf.Timestamp start_time = 1;
+    google.protobuf.Timestamp end_time = 2;
+}
+
+message VelocityHistoryResponse {
+    repeated VelocityHistorySample samples = 1;
+    google.protobuf.Timestamp window_start = 2;  // Earliest retained time (server now - retention)
+    google.protobuf.Timestamp window_end = 3;    // Server time when response was generated
+    int32 retention_minutes = 4;
+    int32 sample_interval_ms = 5;
+}
+
 // Pole position
 message PolePosition {
     double latitude = 1;
@@ -396,6 +419,7 @@ service MountControllerService {
     // State management
     rpc GetState(google.protobuf.Empty) returns (ControllerState);
     rpc WatchState(google.protobuf.Empty) returns (stream ControllerState);
+    rpc GetVelocityHistory(VelocityHistoryRequest) returns (VelocityHistoryResponse);
     rpc SaveState(StateSaveRequest) returns (StateSaveResponse);
     rpc LoadState(StateLoadRequest) returns (google.protobuf.Empty);
     rpc ClearErrors(google.protobuf.Empty) returns (google.protobuf.Empty);
@@ -842,6 +866,10 @@ message Configuration {
     optional bool tracking_log_enabled = 113;
     string tracking_log_directory = 114;
     int32 tracking_log_interval_ms = 115;
+
+    // In-memory velocity history for the Web UI chart.
+    int32 velocity_history_duration_minutes = 121;
+    int32 velocity_history_sample_interval_ms = 122;
 }
 
 // Health check messages

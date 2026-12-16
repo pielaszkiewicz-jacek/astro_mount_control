@@ -29,6 +29,28 @@ namespace api {
 using google::protobuf::util::TimeUtil;
 using json = nlohmann::json;
 
+namespace {
+std::chrono::system_clock::time_point velocityHistoryTimestampToTimePoint(
+    const google::protobuf::Timestamp& ts) {
+    const auto seconds = std::chrono::seconds(ts.seconds());
+    const auto nanos = std::chrono::nanoseconds(ts.nanos());
+    return std::chrono::system_clock::time_point(
+        std::chrono::duration_cast<std::chrono::system_clock::duration>(seconds + nanos));
+}
+
+google::protobuf::Timestamp velocityHistoryTimePointToTimestamp(
+    const std::chrono::system_clock::time_point& tp) {
+    const auto duration = tp.time_since_epoch();
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(duration);
+    const auto nanos =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(duration - seconds);
+    google::protobuf::Timestamp ts;
+    ts.set_seconds(seconds.count());
+    ts.set_nanos(static_cast<int32_t>(nanos.count()));
+    return ts;
+}
+}  // namespace
+
 MountControllerServiceImpl::MountControllerServiceImpl(controllers::MountController& controller)
     : controller_(controller) {}
 
@@ -416,6 +438,44 @@ grpc::Status MountControllerServiceImpl::WatchState(grpc::ServerContext* context
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         
+        return grpc::Status::OK;
+    } catch (const std::exception& e) {
+        return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
+    }
+}
+
+grpc::Status MountControllerServiceImpl::GetVelocityHistory(
+    grpc::ServerContext* context,
+    const astro_mount::VelocityHistoryRequest* request,
+    astro_mount::VelocityHistoryResponse* response) {
+    try {
+        std::chrono::system_clock::time_point start{};
+        std::chrono::system_clock::time_point end{};
+
+        if (request->has_start_time() &&
+            (request->start_time().seconds() != 0 || request->start_time().nanos() != 0)) {
+            start = velocityHistoryTimestampToTimePoint(request->start_time());
+        }
+        if (request->has_end_time() &&
+            (request->end_time().seconds() != 0 || request->end_time().nanos() != 0)) {
+            end = velocityHistoryTimestampToTimePoint(request->end_time());
+        }
+
+        const auto history = controller_.getVelocityHistory(start, end);
+        response->set_retention_minutes(history.retention_minutes);
+        response->set_sample_interval_ms(history.sample_interval_ms);
+        *response->mutable_window_start() =
+            velocityHistoryTimePointToTimestamp(history.window_start);
+        *response->mutable_window_end() =
+            velocityHistoryTimePointToTimestamp(history.window_end);
+
+        for (const auto& sample : history.samples) {
+            auto* out = response->add_samples();
+            *out->mutable_timestamp() =
+                velocityHistoryTimePointToTimestamp(sample.timestamp);
+            out->set_actual_rate_axis1(sample.actual_rate_axis1);
+            out->set_actual_rate_axis2(sample.actual_rate_axis2);
+        }
         return grpc::Status::OK;
     } catch (const std::exception& e) {
         return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
@@ -1126,6 +1186,12 @@ grpc::Status MountControllerServiceImpl::SendGuiderCorrection(grpc::ServerContex
         response->set_tracking_log_directory(config.tracking_log_directory);
         response->set_tracking_log_interval_ms(config.tracking_log_interval_ms);
 
+        // In-memory velocity history
+        response->set_velocity_history_duration_minutes(
+            config.velocity_history_duration_minutes);
+        response->set_velocity_history_sample_interval_ms(
+            config.velocity_history_sample_interval_ms);
+
         // Position/rate tolerances for slew operations
         response->set_position_tolerance(config.mount_config.position_tolerance);
         response->set_rate_tolerance(config.mount_config.rate_tolerance);
@@ -1322,6 +1388,15 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
     if (request->has_tracking_log_enabled()) config.tracking_log_enabled = request->tracking_log_enabled();
     if (!request->tracking_log_directory().empty()) config.tracking_log_directory = request->tracking_log_directory();
     if (request->tracking_log_interval_ms() != 0) config.tracking_log_interval_ms = request->tracking_log_interval_ms();
+
+    // ── In-memory velocity history ────────────────────────────────
+    if (request->velocity_history_duration_minutes() != 0) {
+        config.velocity_history_duration_minutes = request->velocity_history_duration_minutes();
+    }
+    if (request->velocity_history_sample_interval_ms() != 0) {
+        config.velocity_history_sample_interval_ms =
+            request->velocity_history_sample_interval_ms();
+    }
     
     // ── Guider configuration ─────────────────────────────────────
     if (request->has_enable_guider()) config.tracking_config.enable_guider = request->enable_guider();

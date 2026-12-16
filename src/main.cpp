@@ -288,6 +288,8 @@ int main(int argc, char* argv[]) {
         controller_config.tracking_log_enabled = cfg_mount.tracking_log_enabled;
         controller_config.tracking_log_directory = cfg_mount.tracking_log_directory;
         controller_config.tracking_log_interval_ms = cfg_mount.tracking_log_interval_ms;
+        controller_config.velocity_history_duration_minutes = cfg_mount.velocity_history_duration_minutes;
+        controller_config.velocity_history_sample_interval_ms = cfg_mount.velocity_history_sample_interval_ms;
         mount_cfg.position_tolerance = cfg_mount.position_tolerance;
         mount_cfg.rate_tolerance = cfg_mount.rate_tolerance;
         mount_cfg.slew_verify_tolerance_servo_deg = cfg_mount.slew_verify_tolerance_servo_deg;

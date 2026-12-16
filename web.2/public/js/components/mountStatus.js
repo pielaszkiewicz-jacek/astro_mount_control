@@ -16,12 +16,21 @@ const MountStatusComponent = (() => {
   let _lastTrackedName = null;
 
   // ─── Velocity Chart State ──────────────────────────────────────────────
-  const CHART_MAX_POINTS = 60; // Rolling window: ~60 seconds at 1 Hz poll
-  let _velDataAxis1 = [];       // Array of { time: Date, value: number }
+  // The chart is a view of the controller's in-memory status-derived history.
+  // The controller samples its status (default 1 Hz) and retains the last N
+  // minutes; the UI fetches that range instead of accumulating its own buffer.
+  let _velDataAxis1 = [];       // Array of { time: ms, value: number }
   let _velDataAxis2 = [];
   let _chartInitialized = false;
   let _lockedYMin = -1.0;       // Locked Y-axis scale
   let _lockedYMax = 1.0;
+  let _velocityHistoryLoaded = false;
+  let _velocityHistoryLoading = false;
+  let _velocityHistoryLastFetchMs = 0;
+  let _velocityHistoryLastSampleMs = 0;
+  let _velocityHistoryRetentionMinutes = 10;
+  let _velocityHistorySampleIntervalMs = 1000;
+  let _velocityHistoryWindowStartMs = 0;
 
   /**
    * Initialize the velocity chart canvas and data buffers.
@@ -104,33 +113,76 @@ const MountStatusComponent = (() => {
   }
 
   /**
-   * Append velocity readings to the rolling buffer and render the chart.
-   * Uses actual motor axis rates (deg/s from CANopen hardware) to show
-   * real-time motor rotational speed.
-   * @param {number} rate1 - Axis 1 actual velocity (deg/s)
-   * @param {number} rate2 - Axis 2 actual velocity (deg/s)
+   * Fetch the controller-side velocity history and merge new samples into the
+   * chart buffers. The first fetch retrieves the entire retained window; later
+   * fetches request only the range after the newest sample (incremental).
    */
-  function updateVelocityChart(rate1, rate2) {
+  async function refreshVelocityHistory(force = false) {
+    if (!_chartInitialized) initChart();
+
+    const nowMs = Date.now();
+    if (!force && _velocityHistoryLastFetchMs &&
+        (nowMs - _velocityHistoryLastFetchMs) < 900) {
+      return;
+    }
+    if (_velocityHistoryLoading) return;
+    _velocityHistoryLoading = true;
+
+    try {
+      const params = {};
+      if (_velocityHistoryLoaded && _velocityHistoryLastSampleMs > 0) {
+        params.start_time = _velocityHistoryLastSampleMs + 1;
+      }
+      const result = await Api.getVelocityHistory(params);
+      const incoming = Array.isArray(result && result.samples) ? result.samples : [];
+
+      _velocityHistoryRetentionMinutes =
+        Number(result && result.retention_minutes) || _velocityHistoryRetentionMinutes || 10;
+      _velocityHistorySampleIntervalMs =
+        Number(result && result.sample_interval_ms) || _velocityHistorySampleIntervalMs || 1000;
+
+      if (!_velocityHistoryLoaded) {
+        _velDataAxis1 = [];
+        _velDataAxis2 = [];
+        _velocityHistoryLoaded = true;
+      }
+
+      for (const sample of incoming) {
+        const ts = Number(sample.timestamp);
+        if (!Number.isFinite(ts) || ts <= _velocityHistoryLastSampleMs) continue;
+        _velDataAxis1.push({ time: ts, value: Number(sample.actual_rate_axis1) || 0 });
+        _velDataAxis2.push({ time: ts, value: Number(sample.actual_rate_axis2) || 0 });
+        _velocityHistoryLastSampleMs = ts;
+      }
+
+      const windowStart = Number(result && result.window_start);
+      if (Number.isFinite(windowStart) && windowStart > 0) {
+        _velocityHistoryWindowStartMs = windowStart;
+      }
+      const retentionMs = Math.max(1, _velocityHistoryRetentionMinutes) * 60 * 1000;
+      const cutoff = _velocityHistoryWindowStartMs > 0
+        ? _velocityHistoryWindowStartMs
+        : (_velocityHistoryLastSampleMs - retentionMs);
+      while (_velDataAxis1.length > 0 && _velDataAxis1[0].time < cutoff) _velDataAxis1.shift();
+      while (_velDataAxis2.length > 0 && _velDataAxis2[0].time < cutoff) _velDataAxis2.shift();
+
+      renderVelocityChart();
+    } catch (err) {
+      console.warn('[VelChart] history fetch error:', err.message);
+    } finally {
+      _velocityHistoryLoading = false;
+      _velocityHistoryLastFetchMs = Date.now();
+    }
+  }
+
+  /**
+   * Draw the current velocity history buffers onto the chart canvas.
+   */
+  function renderVelocityChart() {
     const canvas = $('#velocity-canvas');
     const container = $('#velocity-chart-content');
     if (!canvas || !container) return;
 
-    // Initialize if first call
-    if (!_chartInitialized) initChart();
-
-    const now = Date.now();
-
-    // Append new data points
-    _velDataAxis1.push({ time: now, value: rate1 ?? 0 });
-    _velDataAxis2.push({ time: now, value: rate2 ?? 0 });
-
-    // Trim to rolling window
-    while (_velDataAxis1.length > CHART_MAX_POINTS) _velDataAxis1.shift();
-    while (_velDataAxis2.length > CHART_MAX_POINTS) _velDataAxis2.shift();
-
-    // Always draw the chart, even with zero data — the drawChart function
-    // handles empty/single-point datasets gracefully. Also removes the
-    // "Waiting for data..." placeholder so the canvas is visible.
     const placeholder = container.querySelector('.status-placeholder');
     if (placeholder) placeholder.style.display = 'none';
     container.classList.remove('empty');
@@ -317,7 +369,9 @@ const MountStatusComponent = (() => {
 
     // Compute X range from timestamps
     const now = Date.now();
-    const xMin = now - (CHART_MAX_POINTS - 1) * 1000; // approximate
+    const fallbackWindowMs =
+      Math.max(1000, (_velocityHistoryRetentionMinutes || 10) * 60 * 1000);
+    const xMin = now - fallbackWindowMs;
     // Use actual data range
     const tMin = smoothAxis1.length > 0 ? smoothAxis1[0].time : xMin;
     const tMax = smoothAxis1.length > 0 ? smoothAxis1[smoothAxis1.length - 1].time : now;
@@ -576,13 +630,10 @@ const MountStatusComponent = (() => {
       return;
     }
 
-    // Update velocity chart with actual motor axis rates (deg/s from CANopen).
-    // Exponential moving average smoothing in drawChart handles the inherent
-    // flicker of position-mode velocity readings (0 ↔ small values).
-    updateVelocityChart(
-      state.actual_rate_axis1 ?? 0,
-      state.actual_rate_axis2 ?? 0
-    );
+    // Refresh the chart from the controller's status-derived velocity history.
+    // The controller owns the measurement buffer, so reloading or reconnecting
+    // the page no longer starts with an incomplete chart.
+    refreshVelocityHistory();
 
     // Update status badge
     const badge = $('#status-badge');

@@ -26,28 +26,37 @@ router.get('/stats', async (req, res) => {
   res.json(result);
 });
 
+/**
+ * POST /api/db/initialize
+ * Drops all database tables and recreates an empty schema.
+ * After initialization the object database contains no objects.
+ */
+router.post('/initialize', async (req, res) => {
+  try {
+    await dbGrpcCall('InitializeDatabase', {}, 30);
+    res.json({
+      success: true,
+      message: 'Database initialized — database is now empty',
+      total_objects: 0
+    });
+  } catch (err) {
+    errorResponse(res, 502, 'Failed to initialize database', err.message);
+  }
+});
+
 // ─── Objects CRUD ───────────────────────────────────────────────────────
 
 /**
  * GET /api/db/objects
  * List / search astronomical objects with pagination.
  */
-// Helper: perform a db gRPC call with a short timeout, returning fallback on failure
-// For list/search RPCs (ListObjects, SearchObjects): if gRPC succeeds but returns
-// an empty object list, the fallback is used instead — this ensures the built-in
-// catalog always provides results even when the real database has no matching data.
-// For other RPCs (GetDatabaseStats, etc.): the raw gRPC response is returned as-is.
+// Helper: perform a db gRPC call with a short timeout, returning the
+// built-in catalog only when the gRPC database service is unreachable.
+// A successful gRPC response is returned as-is even when it contains zero
+// objects — an initialized/empty database must stay empty in the UI.
 async function dbCallOrFallback(method, request, timeoutSeconds = 3, fallback) {
   try {
-    const result = await dbGrpcCall(method, request, timeoutSeconds);
-    // Only apply the empty-result fallback for list/search RPCs
-    if (method === 'ListObjects' || method === 'SearchObjects') {
-      if (result && result.objects && result.objects.length > 0) {
-        return result;
-      }
-      return fallback;
-    }
-    return result;
+    return await dbGrpcCall(method, request, timeoutSeconds);
   } catch (err) {
     return fallback;
   }

@@ -116,6 +116,10 @@ public:
         bool tracking_log_enabled{false};
         std::string tracking_log_directory{"/var/log/astro-mount/tracking"};
         int tracking_log_interval_ms{500};
+
+        // In-memory status/velocity history for the web UI chart.
+        int velocity_history_duration_minutes{10};
+        int velocity_history_sample_interval_ms{1000};
     };
 
     struct MountStatus {
@@ -212,6 +216,32 @@ public:
         std::chrono::system_clock::time_point timestamp;
         std::string error_message;
     };
+
+    /// One velocity measurement sampled from the controller status.
+    struct VelocityHistorySample {
+        std::chrono::system_clock::time_point timestamp;
+        double actual_rate_axis1{0.0};  ///< Actual axis1 velocity [deg/s]
+        double actual_rate_axis2{0.0};  ///< Actual axis2 velocity [deg/s]
+    };
+
+    /// Result of a requested velocity history range.
+    struct VelocityHistoryResult {
+        std::vector<VelocityHistorySample> samples;
+        std::chrono::system_clock::time_point window_start;
+        std::chrono::system_clock::time_point window_end;
+        int retention_minutes{10};
+        int sample_interval_ms{1000};
+    };
+
+    /**
+     * @brief Query the controller's in-memory velocity history.
+     *
+     * A default-constructed (epoch) start means "from the oldest retained
+     * sample"; a default-constructed end means "up to now".
+     */
+    VelocityHistoryResult getVelocityHistory(
+        const std::chrono::system_clock::time_point& start,
+        const std::chrono::system_clock::time_point& end) const;
 
     MountController();
     explicit MountController(std::unique_ptr<hal::HALInterface> hal_interface);

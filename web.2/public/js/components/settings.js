@@ -365,6 +365,15 @@ const SettingsComponent = (() => {
       ],
     },
     {
+      id: 'velocity_history',
+      label: 'Velocity History',
+      restartRequired: false,
+      fields: [
+        { key: 'velocity_history_duration_minutes', label: 'History Duration (minutes)', type: 'number', min: 1, max: 1440, step: 1, help: 'How many recent minutes of controller-side velocity measurements are kept in memory for the Web UI chart. Default 10 minutes.' },
+        { key: 'velocity_history_sample_interval_ms', label: 'Sample Interval (ms)', type: 'number', min: 100, max: 60000, step: 100, help: 'Interval between status-derived velocity samples stored by the controller. Default 1000 ms (1 Hz).' },
+      ],
+    },
+    {
       id: 'split_tracking_loop',
       label: 'Split Tracking Loop & PDO',
       restartRequired: true,
@@ -521,6 +530,7 @@ const SettingsComponent = (() => {
     field_rotation:      'advanced',
     servo_init:          'advanced',
     tracking_log:        'advanced',
+    velocity_history:    'advanced',
     split_tracking_loop: 'advanced',
     loop_timing:         'advanced',
     guider:              'advanced',
@@ -638,6 +648,7 @@ const SettingsComponent = (() => {
     kalman:           '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
     tpoint:           '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/><line x1="12" y1="2" x2="12" y2="12"/><line x1="12" y1="12" x2="16" y2="16"/></svg>',
     loop_timing:      '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+    velocity_history: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
     field_rotation:   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
     servo_init:       '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg>',
     hal:              '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="4" x2="9" y2="9"/><line x1="15" y1="4" x2="15" y2="9"/><line x1="9" y1="15" x2="9" y2="20"/><line x1="15" y1="15" x2="15" y2="20"/><line x1="4" y1="9" x2="9" y2="9"/><line x1="15" y1="9" x2="20" y2="9"/></svg>',
@@ -683,6 +694,7 @@ const SettingsComponent = (() => {
     tpoint: 'Model TPoint do korekcji b\u0142\u0119dów systematycznych monta\u017cu: aktywne terminy, pomiary, residua.',
     loop_timing: 'Czasy p\u0119tli g\u0142ównej sterownika: interwa\u0142 odpytywania CANopen i cz\u0119stotliwo\u015b\u0107 aktualizacji trackingu.',
     tracking_log: 'Rejestracja telemetrii \u015bledzenia do pliku CSV: pozycja monta\u017cu, pozycje osi, pr\u0119dko\u015bci, b\u0142\u0119dy \u015bledzenia i znaczniki czasu UTC. Zapis odbywa si\u0119 tylko podczas \u015bledzenia lub guidowania; zmiana obiektu tworzy nowy plik.',
+    velocity_history: 'Bufor w pami\u0119ci sterownika z pr\u00f3bkami pr\u0119dko\u015bci osi pochodz\u0105cymi z odczyt\u00f3w statusu, wy\u015bwietlany na wykresie w WEB UI. Sterownik przechowuje ostatnie N minut pr\u00f3bek.',
     split_tracking_loop: 'Podzia\u0142 p\u0119tli \u015bledzenia na w\u0105tek obliczeniowy (calc) oraz w\u0105tki komunikacyjne io (writer/reader) wraz z asynchroniczn\u0105 \u015bcie\u017ck\u0105 PDO (TPDO1/RPDO2).',
     servo_init: 'Sekwencja inicjalizacyjna SDO dla serwonap\u0119dów: w\u0142\u0105czenie/wy\u0142\u0105czenie oraz lista wpisów JSON ({axis, index, subindex, value, description}) wysy\u0142anych podczas startu.',
     mount_tracking_mode: 'Tryb \u015bledzenia dla monta\u017cu paralaktycznego. "Position Mode" (domy\u015blny) wysy\u0142a bezwzgl\u0119dne pozycje docelowe do nap\u0119du, co zapewnia stabilne dzia\u0142anie. "Velocity Mode" korzysta z wewn\u0119trznego regulatora PID nap\u0119du, mo\u017ce by\u0107 mniej niezawodny przy niekt\u00f3rych sterownikach (problem z odczytem pr\u0119dko\u015bci 0x606C).',
@@ -1228,6 +1240,20 @@ const SettingsComponent = (() => {
       defaultValue: '500',
       type: 'integer',
       range: '50 – 60000',
+    },
+
+    // ── Velocity History ──
+    velocity_history_duration_minutes: {
+      description: 'Jak d\u0142ugo sterownik przechowuje w pami\u0119ci pr\u00f3bki pr\u0119dko\u015bci osi z odczyt\u00f3w statusu (w minutach). Wykres WEB UI pobiera z tego bufora wskazany przedzia\u0142.',
+      defaultValue: '10',
+      type: 'integer',
+      range: '1 – 1440',
+    },
+    velocity_history_sample_interval_ms: {
+      description: 'Interwa\u0142 mi\u0119dzy pr\u00f3bkami historii pr\u0119dko\u015bci w milisekundach. Domy\u015blnie 1000 ms (1 Hz).',
+      defaultValue: '1000',
+      type: 'integer',
+      range: '100 – 60000',
     },
 
     // ── Split Tracking Loop + PDO Fast Path ──

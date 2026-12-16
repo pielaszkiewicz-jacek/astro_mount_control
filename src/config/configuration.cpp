@@ -366,6 +366,16 @@ public:
         config.tracking_log_enabled = mount.value("tracking_log_enabled", false);
         config.tracking_log_directory = mount.value("tracking_log_directory", "/var/log/astro-mount/tracking");
         config.tracking_log_interval_ms = mount.value("tracking_log_interval_ms", 500);
+        config.velocity_history_duration_minutes =
+            mount.value("velocity_history_duration_minutes", 10);
+        if (config.velocity_history_duration_minutes <= 0) {
+            config.velocity_history_duration_minutes = 10;
+        }
+        config.velocity_history_sample_interval_ms =
+            mount.value("velocity_history_sample_interval_ms", 1000);
+        if (config.velocity_history_sample_interval_ms < 100) {
+            config.velocity_history_sample_interval_ms = 1000;
+        }
         
         // Load environmental defaults from JSON
         config.default_temperature = mount.value("default_temperature", 15.0);
@@ -678,6 +688,8 @@ public:
         mount["tracking_log_enabled"] = config.tracking_log_enabled;
         mount["tracking_log_directory"] = config.tracking_log_directory;
         mount["tracking_log_interval_ms"] = config.tracking_log_interval_ms;
+        mount["velocity_history_duration_minutes"] = config.velocity_history_duration_minutes;
+        mount["velocity_history_sample_interval_ms"] = config.velocity_history_sample_interval_ms;
 
         // Mount orientation quaternion
         mount["orientation_quaternion"] = {config.orientation_quaternion[0],
@@ -1088,6 +1100,8 @@ private:
         mount_default.tracking_log_enabled = false;
         mount_default.tracking_log_directory = "/var/log/astro-mount/tracking";
         mount_default.tracking_log_interval_ms = 500;
+        mount_default.velocity_history_duration_minutes = 10;
+        mount_default.velocity_history_sample_interval_ms = 1000;
         
         // Mount orientation quaternion (default unit quaternion for standard mounts)
         mount_default.orientation_quaternion = {0.0, 0.0, 0.0, 1.0};

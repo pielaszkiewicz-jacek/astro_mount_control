@@ -109,6 +109,26 @@ const Api = (() => {
   }
 
   /**
+   * Get controller-side velocity history for a time range.
+   * GET /api/mount/velocity-history
+   * @param {object} [params]
+   * @param {number|string} [params.start_time] - ISO-8601, epoch seconds or epoch ms
+   * @param {number|string} [params.end_time] - ISO-8601, epoch seconds or epoch ms
+   * @returns {Promise<object>}
+   */
+  async function getVelocityHistory(params = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.start_time !== undefined && params.start_time !== null && params.start_time !== '') {
+      searchParams.set('start_time', params.start_time);
+    }
+    if (params.end_time !== undefined && params.end_time !== null && params.end_time !== '') {
+      searchParams.set('end_time', params.end_time);
+    }
+    const qs = searchParams.toString();
+    return request(`/mount/velocity-history${qs ? '?' + qs : ''}`, { timeout: 5000 });
+  }
+
+  /**
    * Slew to equatorial coordinates.
    * POST /api/slew
    * @param {number} ra - Right ascension in hours
@@ -501,6 +521,15 @@ const Api = (() => {
    */
   async function getDbStats() {
     return request('/db/stats');
+  }
+
+  /**
+   * Initialize the database to an empty schema.
+   * POST /api/db/initialize
+   * @returns {Promise<object>}
+   */
+  async function initializeDatabase() {
+    return request('/db/initialize', { method: 'POST', timeout: 60000 });
   }
 
   /**
@@ -1025,6 +1054,7 @@ const Api = (() => {
     post,
     get,
     getStatus,
+    getVelocityHistory,
     slewToCoordinates,
     trackObject,
     slewHorizontal,
@@ -1055,6 +1085,7 @@ const Api = (() => {
     // Database methods
     checkDbHealth,
     getDbStats,
+    initializeDatabase,
     listObjects,
     searchObjects,
     getObject,

@@ -182,6 +182,10 @@ function flattenConfig(proto) {
     tracking_log_directory:       proto.tracking_log_directory || '/var/log/astro-mount/tracking',
     tracking_log_interval_ms:     proto.tracking_log_interval_ms || 500,
 
+    // In-memory velocity history (web UI chart)
+    velocity_history_duration_minutes:  proto.velocity_history_duration_minutes || 10,
+    velocity_history_sample_interval_ms: proto.velocity_history_sample_interval_ms || 1000,
+
     // Loop timing
     controller_poll_ms:           proto.controller_poll_ms || 0,
     tracking_update_ms:           proto.tracking_update_ms || 0,

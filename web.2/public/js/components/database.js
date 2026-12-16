@@ -145,6 +145,12 @@ const DatabaseComponent = (() => {
     // Collapse/expand "Database Stats" panel
     $('#btn-db-stats-toggle').addEventListener('click', toggleStatsPanel);
 
+    // Initialize database (drop all data, recreate empty schema)
+    const btnDbInitialize = $('#btn-db-initialize');
+    if (btnDbInitialize) {
+      btnDbInitialize.addEventListener('click', handleInitializeDatabase);
+    }
+
     // ── Import Events ──
     const importToggle = $('#btn-db-import-toggle');
     if (importToggle) {
@@ -190,6 +196,52 @@ const DatabaseComponent = (() => {
         badge.className = 'status-badge error';
       }
     }
+  }
+
+  // ─── Initialize Database ──────────────────────────────────────────────
+
+  async function handleInitializeDatabase() {
+    const t = I18n.t.bind(I18n);
+    const statusEl = $('#db-init-status');
+    const btn = $('#btn-db-initialize');
+
+    if (!confirm(t('db.init_confirm'))) return;
+
+    if (btn) btn.disabled = true;
+    if (statusEl) statusEl.textContent = t('db.init_in_progress');
+
+    try {
+      await Api.initializeDatabase();
+    } catch (err) {
+      const msg = t('db.init_failed', { message: err.message });
+      if (statusEl) statusEl.textContent = msg;
+      App.showToast(msg, 'error');
+      console.error('Database initialization error:', err);
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    // Clear filters and selection so the now-empty database is shown.
+    closeDetail();
+    const setValue = (sel, value) => { const el = $(sel); if (el) el.value = value; };
+    const setChecked = (sel, value) => { const el = $(sel); if (el) el.checked = value; };
+    setValue('#db-search-input', '');
+    setValue('#db-type-filter', '');
+    setValue('#db-mag-max', '');
+    setValue('#db-mag-min', '');
+    setValue('#db-sort-by', 'name');
+    setValue('#db-catalogs', '');
+    setValue('#db-constellation', '');
+    setChecked('#db-sort-desc', false);
+    setChecked('#db-fav-only', false);
+    setChecked('#db-visible-only', false);
+
+    await handleSearch();
+    await loadStats();
+
+    if (statusEl) statusEl.textContent = t('db.init_success');
+    App.showToast(t('db.init_success'), 'success');
+    if (btn) btn.disabled = false;
   }
 
   // Map numeric ObjectType enum values to readable enum name strings.
