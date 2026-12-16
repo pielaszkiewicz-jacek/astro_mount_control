@@ -31,6 +31,12 @@ const MountStatusComponent = (() => {
   let _velocityHistoryRetentionMinutes = 10;
   let _velocityHistorySampleIntervalMs = 1000;
   let _velocityHistoryWindowStartMs = 0;
+  // Fallback to live status sampling if the controller/proxy does not yet
+  // expose the history endpoint (e.g. one component not restarted).
+  let _velocityHistoryFallback = false;
+  let _velocityHistoryEmptyFetches = 0;
+  let _lastLiveSampleMs = 0;
+  let _latestLiveRates = { axis1: 0, axis2: 0 };
 
   /**
    * Initialize the velocity chart canvas and data buffers.
@@ -113,16 +119,50 @@ const MountStatusComponent = (() => {
   }
 
   /**
+   * Append one live status reading to the chart buffers (fallback mode only).
+   */
+  function appendLiveVelocitySample(rate1, rate2) {
+    if (!_chartInitialized) initChart();
+    const now = Date.now();
+    if (_lastLiveSampleMs && (now - _lastLiveSampleMs) < 800) return;
+    _lastLiveSampleMs = now;
+    _velDataAxis1.push({ time: now, value: Number(rate1) || 0 });
+    _velDataAxis2.push({ time: now, value: Number(rate2) || 0 });
+
+    const retentionMs = Math.max(1, _velocityHistoryRetentionMinutes || 10) * 60 * 1000;
+    const cutoff = now - retentionMs;
+    while (_velDataAxis1.length > 0 && _velDataAxis1[0].time < cutoff) _velDataAxis1.shift();
+    while (_velDataAxis2.length > 0 && _velDataAxis2[0].time < cutoff) _velDataAxis2.shift();
+    renderVelocityChart();
+  }
+
+  function enableVelocityHistoryFallback() {
+    if (_velocityHistoryFallback) return;
+    _velocityHistoryFallback = true;
+    _velocityHistoryLoaded = false;
+    _velocityHistoryEmptyFetches = 0;
+    _velocityHistoryLastSampleMs = 0;
+    _velocityHistoryWindowStartMs = 0;
+    _lastLiveSampleMs = 0;
+    _velDataAxis1 = [];
+    _velDataAxis2 = [];
+    appendLiveVelocitySample(_latestLiveRates.axis1, _latestLiveRates.axis2);
+  }
+
+  /**
    * Fetch the controller-side velocity history and merge new samples into the
    * chart buffers. The first fetch retrieves the entire retained window; later
    * fetches request only the range after the newest sample (incremental).
+   * If the endpoint is unavailable the chart falls back to live status samples
+   * and periodically retries the history endpoint.
    */
   async function refreshVelocityHistory(force = false) {
     if (!_chartInitialized) initChart();
 
     const nowMs = Date.now();
+    const minIntervalMs = _velocityHistoryFallback ? 5000 : 900;
     if (!force && _velocityHistoryLastFetchMs &&
-        (nowMs - _velocityHistoryLastFetchMs) < 900) {
+        (nowMs - _velocityHistoryLastFetchMs) < minIntervalMs) {
       return;
     }
     if (_velocityHistoryLoading) return;
@@ -130,7 +170,8 @@ const MountStatusComponent = (() => {
 
     try {
       const params = {};
-      if (_velocityHistoryLoaded && _velocityHistoryLastSampleMs > 0) {
+      if (!_velocityHistoryFallback && _velocityHistoryLoaded &&
+          _velocityHistoryLastSampleMs > 0) {
         params.start_time = _velocityHistoryLastSampleMs + 1;
       }
       const result = await Api.getVelocityHistory(params);
@@ -141,10 +182,34 @@ const MountStatusComponent = (() => {
       _velocityHistorySampleIntervalMs =
         Number(result && result.sample_interval_ms) || _velocityHistorySampleIntervalMs || 1000;
 
+      if (_velocityHistoryFallback) {
+        if (incoming.length === 0) {
+          // Still unavailable/empty — keep live fallback samples.
+          return;
+        }
+        // History recovered: replace live fallback data with controller history.
+        _velocityHistoryFallback = false;
+        _velocityHistoryLoaded = true;
+        _velocityHistoryLastSampleMs = 0;
+        _velocityHistoryWindowStartMs = 0;
+        _velDataAxis1 = [];
+        _velDataAxis2 = [];
+      }
+
       if (!_velocityHistoryLoaded) {
         _velDataAxis1 = [];
         _velDataAxis2 = [];
         _velocityHistoryLoaded = true;
+      }
+
+      if (incoming.length === 0 && _velocityHistoryLastSampleMs === 0) {
+        _velocityHistoryEmptyFetches += 1;
+        if (_velocityHistoryEmptyFetches >= 3) {
+          enableVelocityHistoryFallback();
+          return;
+        }
+      } else {
+        _velocityHistoryEmptyFetches = 0;
       }
 
       for (const sample of incoming) {
@@ -169,6 +234,7 @@ const MountStatusComponent = (() => {
       renderVelocityChart();
     } catch (err) {
       console.warn('[VelChart] history fetch error:', err.message);
+      enableVelocityHistoryFallback();
     } finally {
       _velocityHistoryLoading = false;
       _velocityHistoryLastFetchMs = Date.now();
@@ -631,8 +697,15 @@ const MountStatusComponent = (() => {
     }
 
     // Refresh the chart from the controller's status-derived velocity history.
-    // The controller owns the measurement buffer, so reloading or reconnecting
-    // the page no longer starts with an incomplete chart.
+    // If the history endpoint is not available, append live status readings
+    // until it recovers so the chart is never left empty.
+    _latestLiveRates = {
+      axis1: state.actual_rate_axis1 ?? 0,
+      axis2: state.actual_rate_axis2 ?? 0,
+    };
+    if (_velocityHistoryFallback) {
+      appendLiveVelocitySample(_latestLiveRates.axis1, _latestLiveRates.axis2);
+    }
     refreshVelocityHistory();
 
     // Update status badge
