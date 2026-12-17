@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# setup_mount_service.sh — Pełna konfiguracja kontrolera montażu jako usług systemd.
+# setup_mount_service.sh — Pełna konfiguracja środowiska Astro Mount jako usług systemd.
 #
 # Skrypt wykonuje (idempotentnie):
 #   1. Instalację zależności budowania (apt, opcjonalnie — patrz --skip-deps).
@@ -11,9 +11,16 @@
 #   5. Wdrożenie plików kontrolera do ~/astro-mount-controller (jak make localuser).
 #   6. Zbudowanie i zainstalowanie sterowników INDI (astro_mount_indi_driver,
 #      astro_mount_ccd) do /usr/bin + /usr/share/indi.
-#   7. Zainstalowanie dwóch usług systemd uruchamianych przy starcie systemu:
-#        - astro-mount.service    (kontroler montażu, gRPC 50051)
-#        - indiserver.service     (INDI server ze sterownikami)
+#   7. Zainstalowanie usług systemd dla pełnego stosu uruchamianych przy
+#      starcie systemu (kolejność analogiczna do scripts/astro_env.sh):
+#        - astro-mount.service     (kontroler montażu, gRPC 50051)
+#        - astro-db.service        (baza obiektów, gRPC 50052)
+#        - astro-weather.service   (pogoda, gRPC 50055)
+#        - astro-gps.service       (GPS, gRPC 50059)
+#        - astro-power.service     (zasilanie, gRPC 50056)
+#        - astro-sequencer.service (sekwenser, gRPC 50057)
+#        - astro-web.service       (proxy WWW, HTTP 8080)
+#        - indiserver.service      (INDI server ze sterownikami)
 #
 # Użycie:
 #   sudo ./scripts/setup_mount_service.sh [opcje]
@@ -30,7 +37,9 @@
 #   --help              Wyświetl tę pomoc
 #
 # Zmienne środowiskowe (alternatywnie do opcji):
-#   ASTRO_USER, ASTRO_HOME, ASTRO_REPO_URL, ASTRO_MOUNT_CONFIG_REL
+#   ASTRO_USER, ASTRO_HOME, ASTRO_REPO_URL, ASTRO_MOUNT_CONFIG_REL,
+#   ASTRO_WEATHER_CONFIG_REL, ASTRO_GPS_CONFIG_REL, ASTRO_POWER_CONFIG_REL,
+#   ASTRO_SEQUENCER_CONFIG_REL, ASTRO_DB_FILE_REL
 # ============================================================================
 
 set -euo pipefail
@@ -40,6 +49,11 @@ ASTRO_USER="${ASTRO_USER:-astro_mount_controller}"
 ASTRO_HOME="${ASTRO_HOME:-/home/${ASTRO_USER}}"
 REPO_URL="${ASTRO_REPO_URL:-https://github.com/pielaszkiewicz-jacek/astro_mount_control.git}"
 MOUNT_CONFIG_REL="${ASTRO_MOUNT_CONFIG_REL:-config/mount/canopen_stm42m.json}"
+WEATHER_CONFIG_REL="${ASTRO_WEATHER_CONFIG_REL:-config/weather/weather_config.json}"
+GPS_CONFIG_REL="${ASTRO_GPS_CONFIG_REL:-config/gps/gps_config.json}"
+POWER_CONFIG_REL="${ASTRO_POWER_CONFIG_REL:-config/power/power_config.json}"
+SEQUENCER_CONFIG_REL="${ASTRO_SEQUENCER_CONFIG_REL:-config/sequencer/sequencer_config.json}"
+DB_FILE_REL="${ASTRO_DB_FILE_REL:-data/astronomy_objects.db}"
 
 CTRL_DIR="${ASTRO_HOME}/astro-mount-controller"
 DEV_DIR="${ASTRO_HOME}/development"
@@ -95,6 +109,7 @@ CTRL_DIR="${ASTRO_HOME}/astro-mount-controller"
 DEV_DIR="${ASTRO_HOME}/development"
 REPO_DIR="${DEV_DIR}/astro_mount_control"
 BINARY="${CTRL_DIR}/bin/astro_mount_controller"
+WEB_PROXY_DIR="${CTRL_DIR}/web.2/proxy"
 
 # --- Wymagania wstępne ----------------------------------------------------
 [ "$(id -u)" -eq 0 ] || die "Skrypt musi być uruchomiony jako root (sudo)."
@@ -119,7 +134,8 @@ if [ "$INSTALL_DEPS" = true ] && command -v apt-get >/dev/null 2>&1; then
         libsqlite3-dev libcurl4-openssl-dev uuid-dev \
         libspdlog-dev libfmt-dev libgtest-dev \
         libindi-dev libnova-dev libcfitsio-dev \
-        can-utils
+        can-utils \
+        nodejs npm
     ok "Zależności zainstalowane."
 elif [ "$INSTALL_DEPS" = true ]; then
     warn "Nie znaleziono apt-get — pomijam instalację zależności."
@@ -199,6 +215,22 @@ runuser -u "$ASTRO_USER" -- bash -lc "
 [ -x "$BINARY" ] || die "Po wdrożeniu nie znaleziono ${BINARY}."
 ok "Pliki kontrolera wdrożone do ${CTRL_DIR}."
 
+# Zależności proxy WWW (web.2/proxy) — katalog jest wdrażany przez make localuser
+# bez node_modules, więc instalujemy je tutaj (analogicznie do wymagań astro_env.sh).
+if [ -f "${WEB_PROXY_DIR}/package.json" ]; then
+    if command -v npm >/dev/null 2>&1; then
+        info "Instalowanie zależności proxy WWW (npm install)..."
+        runuser -u "$ASTRO_USER" -- bash -lc "
+            set -euo pipefail
+            cd '${WEB_PROXY_DIR}'
+            npm install --omit=dev
+        "
+        ok "Zależności proxy WWW zainstalowane."
+    else
+        warn "Brak npm — pomijam instalację zależności proxy WWW."
+    fi
+fi
+
 # --- 6. Sterowniki INDI ----------------------------------------------------
 if [ "$DO_BUILD" = true ]; then
     info "[6/7] Budowanie sterowników INDI (astro_mount_indi_driver, astro_mount_ccd)..."
@@ -217,9 +249,36 @@ info "Instalowanie sterowników INDI do /usr/bin + /usr/share/indi..."
 cmake --install "${REPO_DIR}/indi/build"
 ok "Sterowniki INDI zainstalowane."
 
-# --- 7. Usługi systemd -----------------------------------------------------
-info "[7/7] Instalowanie usług systemd..."
+# --- 7. Usługi systemd (pełny stos) ----------------------------------------
+info "[7/7] Instalowanie usług systemd (pełny stos)..."
 
+# Generator prostych jednostek (db/weather/gps/power/sequencer/web).
+gen_service() {
+    local unit="$1" desc="$2" after="$3" wd="$4" exec_start="$5"
+    cat > "/etc/systemd/system/${unit}" <<EOF
+[Unit]
+Description=${desc}
+After=${after}
+Wants=network.target
+
+[Service]
+Type=simple
+User=${ASTRO_USER}
+Group=${ASTRO_USER}
+WorkingDirectory=${wd}
+ExecStart=${exec_start}
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${unit%.service}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# Kontroler montażu — z real-time schedulingiem i dostępem do gniazda CAN.
 cat > /etc/systemd/system/astro-mount.service <<EOF
 [Unit]
 Description=Astronomical Mount Controller
@@ -252,6 +311,42 @@ SyslogIdentifier=astro-mount
 WantedBy=multi-user.target
 EOF
 
+gen_service astro-db.service \
+    "Astro Mount Object Database" \
+    "network.target" \
+    "${CTRL_DIR}" \
+    "${CTRL_DIR}/bin/astro_object_database_server --address 0.0.0.0:50052 --db ${DB_FILE_REL}"
+
+gen_service astro-weather.service \
+    "Astro Mount Weather Server" \
+    "network.target" \
+    "${CTRL_DIR}" \
+    "${CTRL_DIR}/bin/astro_weather_server --address 0.0.0.0:50055 --config ${WEATHER_CONFIG_REL}"
+
+gen_service astro-gps.service \
+    "Astro Mount GPS Server" \
+    "network.target" \
+    "${CTRL_DIR}" \
+    "${CTRL_DIR}/bin/astro_gps_server --address 0.0.0.0:50059 --config ${GPS_CONFIG_REL}"
+
+gen_service astro-power.service \
+    "Astro Mount Power Server" \
+    "network.target" \
+    "${CTRL_DIR}" \
+    "${CTRL_DIR}/bin/astro_power_server --address 0.0.0.0:50056 --config ${POWER_CONFIG_REL}"
+
+gen_service astro-sequencer.service \
+    "Astro Mount Sequencer Server" \
+    "network.target" \
+    "${CTRL_DIR}" \
+    "${CTRL_DIR}/bin/astro_sequencer_server --address 0.0.0.0:50057 --config ${SEQUENCER_CONFIG_REL}"
+
+gen_service astro-web.service \
+    "Astro Mount Web Proxy" \
+    "network.target astro-mount.service" \
+    "${WEB_PROXY_DIR}" \
+    "/usr/bin/node server.js"
+
 cat > /etc/systemd/system/indiserver.service <<EOF
 [Unit]
 Description=INDI Server (AstroMount drivers)
@@ -273,15 +368,19 @@ SyslogIdentifier=indiserver
 WantedBy=multi-user.target
 EOF
 
+SERVICES=(astro-mount astro-db astro-weather astro-gps astro-power astro-sequencer astro-web indiserver)
+
 systemctl daemon-reload
-systemctl enable --now astro-mount.service
-systemctl enable --now indiserver.service
+for svc in "${SERVICES[@]}"; do
+    systemctl enable --now "${svc}.service"
+done
 
 ok "Usługi zainstalowane i uruchomione (startują też przy starcie systemu)."
 echo ""
 info "Sprawdzenie statusu:"
-info "  systemctl status astro-mount.service"
-info "  systemctl status indiserver.service"
-info "Logi:"
+for svc in "${SERVICES[@]}"; do
+    info "  systemctl status ${svc}.service"
+done
+info "Logi (przykład):"
 info "  journalctl -u astro-mount.service -f"
 info "  journalctl -u indiserver.service -f"
