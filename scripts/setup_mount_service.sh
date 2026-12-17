@@ -4,7 +4,7 @@
 #
 # Skrypt wykonuje (idempotentnie):
 #   1. Instalację zależności budowania (apt, opcjonalnie — patrz --skip-deps).
-#   2. Utworzenie użytkownika systemowego (domyślnie: astro_mount) wraz z
+#   2. Utworzenie użytkownika systemowego (domyślnie: astro_mount_controller) wraz z
 #      katalogiem domowym, jeśli jeszcze nie istnieje.
 #   3. Utworzenie katalogu ~/development i sklonowanie repozytorium projektu.
 #   4. Zbudowanie projektu (astro_mount_controller oraz pozostałe serwery gRPC).
@@ -19,7 +19,7 @@
 #   sudo ./scripts/setup_mount_service.sh [opcje]
 #
 # Opcje:
-#   --user NAZWA        Użytkownik usługi (domyślnie: astro_mount)
+#   --user NAZWA        Użytkownik usługi (domyślnie: astro_mount_controller)
 #   --home KATALOG      Katalog domowy użytkownika (domyślnie: /home/<user>)
 #   --repo URL          Adres repozytorium git do sklonowania
 #   --mount-config FILE Konfiguracja montażu względem ~/astro-mount-controller
@@ -35,7 +35,7 @@
 set -euo pipefail
 
 # --- Konfiguracja domyślna ------------------------------------------------
-ASTRO_USER="${ASTRO_USER:-astro_mount}"
+ASTRO_USER="${ASTRO_USER:-astro_mount_controller}"
 ASTRO_HOME="${ASTRO_HOME:-/home/${ASTRO_USER}}"
 REPO_URL="${ASTRO_REPO_URL:-git@github.com:pielaszkiewicz-jacek/astro_mount_control.git}"
 MOUNT_CONFIG_REL="${ASTRO_MOUNT_CONFIG_REL:-config/mount/canopen_stm42m.json}"
