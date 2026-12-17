@@ -344,16 +344,27 @@ int AstroMountCCD::SetTemperature(double temperature)
     try
     {
         auto status = m_client->setCooler(temperature, true);
+#if INDI_VERSION_MAJOR >= 2
         TemperatureNP[0].value = status.current_c;
         TemperatureNP.setState(IPS_BUSY);
         TemperatureNP.apply();
+#else
+        TemperatureNP.np[0].value = status.current_c;
+        TemperatureNP.s = IPS_BUSY;
+        IDSetNumber(&TemperatureNP, nullptr);
+#endif
         return 0;  // async — TimerHit() keeps polling until target reached
     }
     catch (const std::exception& e)
     {
         LOGF_ERROR("SetTemperature failed: %s", e.what());
+#if INDI_VERSION_MAJOR >= 2
         TemperatureNP.setState(IPS_ALERT);
         TemperatureNP.apply();
+#else
+        TemperatureNP.s = IPS_ALERT;
+        IDSetNumber(&TemperatureNP, nullptr);
+#endif
         return -1;
     }
 }
@@ -388,6 +399,7 @@ void AstroMountCCD::TimerHit()
         try
         {
             auto status = m_client->getCoolerStatus();
+#if INDI_VERSION_MAJOR >= 2
             const double old = TemperatureNP[0].value;
             if (std::abs(status.current_c - old) > 0.05)
             {
@@ -399,6 +411,19 @@ void AstroMountCCD::TimerHit()
                 TemperatureNP.setState(IPS_OK);
                 TemperatureNP.apply();
             }
+#else
+            const double old = TemperatureNP.np[0].value;
+            if (std::abs(status.current_c - old) > 0.05)
+            {
+                TemperatureNP.np[0].value = status.current_c;
+                IDSetNumber(&TemperatureNP, nullptr);
+            }
+            if (status.reached_target && TemperatureNP.s != IPS_OK)
+            {
+                TemperatureNP.s = IPS_OK;
+                IDSetNumber(&TemperatureNP, nullptr);
+            }
+#endif
         }
         catch (const std::exception&)
         {
