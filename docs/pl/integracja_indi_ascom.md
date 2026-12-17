@@ -72,7 +72,7 @@ flowchart LR
 
 Kompletna instalacja zależności na Debian/Ubuntu:
 ```bash
-sudo apt install libindi-dev libnova-dev \
+sudo apt install libindi-dev libnova-dev indiserver \
   protobuf-compiler libprotobuf-dev libgrpc-dev libgrpc++-dev protobuf-compiler-grpc \
   cmake build-essential
 ```

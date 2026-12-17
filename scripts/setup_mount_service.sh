@@ -126,6 +126,11 @@ info "Repozytorium: ${REPO_URL}"
 if [ "$INSTALL_DEPS" = true ] && command -v apt-get >/dev/null 2>&1; then
     info "[1/7] Instalowanie zależności systemowych (apt)..."
     export DEBIAN_FRONTEND=noninteractive
+    # indiserver/libindi-dev/indi-* znajdują się w repozytorium 'universe',
+    # którego często brakuje w obrazach ARM (np. Orange Pi 4 Pro).
+    if command -v add-apt-repository >/dev/null 2>&1; then
+        add-apt-repository -y universe || warn "Nie udało się dodać repozytorium universe."
+    fi
     apt-get update -y
     apt-get install -y \
         build-essential cmake git pkg-config \
@@ -134,6 +139,7 @@ if [ "$INSTALL_DEPS" = true ] && command -v apt-get >/dev/null 2>&1; then
         libsqlite3-dev libcurl4-openssl-dev uuid-dev \
         libspdlog-dev libfmt-dev libgtest-dev \
         libindi-dev libnova-dev libcfitsio-dev \
+        indiserver \
         can-utils \
         nodejs npm
     ok "Zależności zainstalowane."

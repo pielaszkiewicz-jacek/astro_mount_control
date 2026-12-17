@@ -247,7 +247,8 @@ sudo apt install -y \
     nlohmann-json3-dev libgrpc++-dev libprotobuf-dev \
     protobuf-compiler protobuf-compiler-grpc \
     libsqlite3-dev libcurl4-openssl-dev uuid-dev \
-    libspdlog-dev libfmt-dev libgtest-dev libindi-dev
+    libspdlog-dev libfmt-dev libgtest-dev libindi-dev \
+    indiserver
 
 # CAN tools (SocketCAN)
 sudo apt install -y can-utils
