@@ -38,7 +38,7 @@ set -euo pipefail
 # --- Konfiguracja domyślna ------------------------------------------------
 ASTRO_USER="${ASTRO_USER:-astro_mount_controller}"
 ASTRO_HOME="${ASTRO_HOME:-/home/${ASTRO_USER}}"
-REPO_URL="${ASTRO_REPO_URL:-git@github.com:pielaszkiewicz-jacek/astro_mount_control.git}"
+REPO_URL="${ASTRO_REPO_URL:-https://github.com/pielaszkiewicz-jacek/astro_mount_control.git}"
 MOUNT_CONFIG_REL="${ASTRO_MOUNT_CONFIG_REL:-config/mount/canopen_stm42m.json}"
 
 CTRL_DIR="${ASTRO_HOME}/astro-mount-controller"
