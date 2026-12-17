@@ -243,6 +243,8 @@ Konwersja: [`canopen_interface.cpp::setVelocityTarget()`](src/controllers/canope
 | `use_encoders` | boolean | `true`, `false` | `true` | Czy używać enkoderów do sprzężenia zwrotnego |
 | `encoders_absolute` | boolean | `true`, `false` | `true` | Czy enkodery są absolutne (true) czy inkrementalne (false) |
 | `encoder_resolution` | integer | 1–2³² | `16384` | Rozdzielczość enkoderów (counts/obrót) |
+| `velocity_history_duration_minutes` | integer | ≥ 1 | `10` | Ile minut próbek prędkości osi (z odczytów statusu) trzyma sterownik w pamięci dla wykresu Web UI |
+| `velocity_history_sample_interval_ms` | integer | ≥ 100 | `1000` | Interwał próbkowania statusu do historii prędkości [ms] (minimum 100) |
 
 ### 6.2 Parametry ruchu
 

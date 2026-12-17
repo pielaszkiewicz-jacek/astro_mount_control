@@ -59,6 +59,7 @@ Legenda:
 | `invert_axis1`, `invert_axis2` | TAK | Restart | TAK |
 | `controller_poll_ms` | TAK | Restart | TAK |
 | `tracking_update_ms` | TAK | Restart | TAK |
+| `velocity_history_duration_minutes`, `velocity_history_sample_interval_ms` | TAK (wykres Web UI) | **Runtime** | TAK |
 | `calc_update_hz` | TAK | Restart | TAK |
 | `io_update_hz` | TAK | Restart | TAK |
 | `telemetry_decimation` | TAK | Runtime | TAK |
@@ -177,6 +178,7 @@ lecz wyznaczana z pozycji — patrz [`hal_layer.md`](hal_layer.md).
 `max_slew_rate`, `max_tracking_rate`, `slew_acceleration`, `tracking_acceleration`,
 `position_tolerance`, `soft_limit_*`, `park_position_*`, `meridian_flip_*`,
 `enable_refraction_correction`, `auto_track_after_goto`, `tracking_pos_*`,
+`velocity_history_duration_minutes`, `velocity_history_sample_interval_ms`,
 `log_level`, `log_console_output`, `gamepad.max_velocity_deg_s`.
 
 **Wymagają restartu (cache'owane przy starcie):**

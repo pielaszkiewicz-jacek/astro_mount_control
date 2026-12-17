@@ -29,6 +29,29 @@ funkcji** co stare.
   kolumny przez `.full-width`, `.ta-col-span-2` lub `.ta-col-span-all`.
   Poniżej 1024 px siatki przechodzą w jedną kolumnę.
 
+## Nowości względem starego UI
+
+- **Historia prędkości z kontrolera** — wykres w panelu Status korzysta z
+  `GET /api/mount/velocity-history` (`MountController.GetVelocityHistory`),
+  więc po przeładowaniu strony lub reconnectcie pokazuje pełne okno retencji.
+  Bufor jest konfigurowany przez `velocity_history_duration_minutes`
+  (domyślnie 10) i `velocity_history_sample_interval_ms` (domyślnie 1000 ms)
+  w grupie **Velocity History** ustawień. Gdy endpoint nie jest dostępny,
+  wykres awaryjnie korzysta z bieżących próbek statusu i wraca do historii
+  kontrolera, gdy tylko zacznie odpowiadać.
+- **Reset bazy obiektów** — karta **Database Initialization** i przycisk
+  **Initialize Database** wywołują `POST /api/db/initialize`
+  (`ObjectDatabaseService.InitializeDatabase`), przywracając pusty schemat.
+  Pusta baza pozostaje pusta w UI — wbudowany katalog jest fallbackiem tylko
+  przy niedostępnym serwisie gRPC.
+- **Postęp szkolenia PEC na żywo** — panel PEC korzysta ze streamingu NDJSON z
+  `POST /api/pec/train/start-stream`, pokazuje postęp i błąd chwilowy,
+  wyświetla peak/RMS po zakończeniu, blokuje przyciski w trakcie i odświeża
+  status.
+- **Dedykowana zakładka GPS** — pozostaje widoczna także przy starszym proxy,
+  które nie zwraca flagi `gps` w konfiguracji (GPS jest domyślnie włączony,
+  dopóki nie jest jawnie wyłączony).
+
 ## Szybki start
 
 Domyślnie (przez `astro_env.sh start`) uruchamiany jest właśnie ten katalog:
@@ -121,7 +144,7 @@ web.2/
 
 ## Backend
 
-Kopia proxy w `web.2/proxy` zawiera drobne poprawki zgodności (dotyczą tylko
+Kopia proxy w `web.2/proxy` zawiera poprawki i rozszerzenia (dotyczą tylko
 nowej kopii):
 
 - `GET /api/db/health` używa `GetDatabaseStats` zamiast nieistniejącego
@@ -129,7 +152,16 @@ nowej kopii):
 - ulubione korzystają z `AddToFavorites` / `RemoveFromFavorites`, a
   „Tonight best” z `GetTonightBestObjects`;
 - dodano `POST /api/axis/slew-horizontal` (`SlewToHorizontal`) wymagany przez
-  testowy slew horyzontalny w zakładce Tests.
+  testowy slew horyzontalny w zakładce Tests;
+- dodano `GET /api/mount/velocity-history` (`GetVelocityHistory`, parametry
+  `start_time` / `end_time`) zwracający próbki prędkości z bufora kontrolera;
+- dodano `POST /api/db/initialize` (`InitializeDatabase`) resetujący bazę do
+  pustego schematu (operacja nieodwracalna);
+- dodano `POST /api/pec/train/start-stream` — strumień NDJSON z postępem
+  szkolenia PEC (`StartTraining`) na żywo;
+- fallback do wbudowanego katalogu w `/api/db/*` jest używany wyłącznie przy
+  niedostępnym serwisie gRPC — poprawna odpowiedź z pustą listą obiektów jest
+  zwracana bez zmian, dzięki czemu po resecie baza pozostaje pusta.
 
 ## Uwagi
 

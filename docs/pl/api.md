@@ -239,6 +239,13 @@ message Configuration {
 }
 ```
 
+Pola historii prędkości dla wykresu Web UI (numery pól w protobufie):
+
+| Pole | Numer | Opis |
+|---|---|---|
+| `velocity_history_duration_minutes` | 121 | Retencja próbek prędkości w pamięci sterownika [min] (domyślnie `10`) |
+| `velocity_history_sample_interval_ms` | 122 | Interwał próbkowania statusu [ms] (domyślnie `1000`, minimum `100`) |
+
 ## Metody API
 
 ### Podstawowe sterowanie montażem
@@ -403,6 +410,45 @@ message ControllerState {
     double mount_vibration = 24;     // Mount vibration [arcsec RMS]
 }
 ```
+
+#### GetVelocityHistory
+
+Pobranie historii prędkości osi z bufora w pamięci kontrolera (próbki statusu).
+
+```protobuf
+rpc GetVelocityHistory(VelocityHistoryRequest) returns (VelocityHistoryResponse);
+```
+
+**Parametry:**
+```protobuf
+message VelocityHistoryRequest {
+    google.protobuf.Timestamp start_time = 1;  // Puste/zero = od najstarszej próbki
+    google.protobuf.Timestamp end_time = 2;    // Puste/zero = do teraz
+}
+```
+
+**Zwraca:**
+```protobuf
+message VelocityHistorySample {
+    google.protobuf.Timestamp timestamp = 1;
+    double actual_rate_axis1 = 2;  // Rzeczywista prędkość osi 1 [deg/s]
+    double actual_rate_axis2 = 3;  // Rzeczywista prędkość osi 2 [deg/s]
+}
+
+message VelocityHistoryResponse {
+    repeated VelocityHistorySample samples = 1;
+    google.protobuf.Timestamp window_start = 2;  // Początek okna retencji
+    google.protobuf.Timestamp window_end = 3;    // Czas wygenerowania odpowiedzi
+    int32 retention_minutes = 4;
+    int32 sample_interval_ms = 5;
+}
+```
+
+Bufor jest próbkowany w tle z okresem `velocity_history_sample_interval_ms`
+(domyślnie 1000 ms), a próbki starsze niż `velocity_history_duration_minutes`
+minut (domyślnie 10) są usuwane. Zakres żądania jest ograniczany do bieżącego
+okna retencji. Wykres w Web UI korzysta z tego RPC przez
+`GET /api/mount/velocity-history`.
 
 #### SaveState
 
@@ -1100,8 +1146,18 @@ service ObjectDatabaseService {
     rpc GetDatabaseStats (google.protobuf.Empty) returns (DatabaseStats);
     rpc BackupDatabase (BackupRequest) returns (BackupResult);
     rpc RestoreDatabase (RestoreRequest) returns (google.protobuf.Empty);
+
+    // Reset bazy do pustego schematu
+    rpc InitializeDatabase (google.protobuf.Empty) returns (google.protobuf.Empty);
 }
 ```
+
+#### InitializeDatabase
+
+Usuwa wszystkie tabele (w kolejności spełniającej klucze obce), tworzy od nowa
+pusty schemat i indeksy oraz wykonuje `VACUUM`. Operacja jest **nieodwracalna** —
+usuwa obiekty, ulubione, kategorie i efemerydy. W Web UI odpowiada jej przycisk
+**Initialize Database** (`POST /api/db/initialize`).
 
 ### Główne struktury danych
 

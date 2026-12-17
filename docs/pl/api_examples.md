@@ -111,6 +111,26 @@ def get_mount_state():
     return state
 ```
 
+#### GetVelocityHistory - Historia prędkości osi
+```python
+def get_velocity_history(seconds=600):
+    """Pobranie próbek prędkości osi z bufora kontrolera (ostatnie N sekund)."""
+    import time
+    request = proto.VelocityHistoryRequest()
+    now = time.time()
+    request.start_time.seconds = int(now - seconds)
+    request.end_time.seconds = int(now)
+
+    response = stub.GetVelocityHistory(request)
+    print(f"Retencja: {response.retention_minutes} min, "
+          f"interwał: {response.sample_interval_ms} ms")
+    for sample in response.samples[-5:]:
+        print(f"t={sample.timestamp.seconds} "
+              f"axis1={sample.actual_rate_axis1:.4f} deg/s "
+              f"axis2={sample.actual_rate_axis2:.4f} deg/s")
+    return response
+```
+
 #### SaveState/LoadState - Zapis/wczytanie stanu
 ```python
 def save_system_state(filename="mount_state.bin"):

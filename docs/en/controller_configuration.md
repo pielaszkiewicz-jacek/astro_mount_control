@@ -238,6 +238,8 @@ read: [`Configuration::getCanOpenConfig()`](src/config/configuration.cpp:302).
 | `use_encoders` | boolean | `true`, `false` | `true` | Whether to use encoders for feedback |
 | `encoders_absolute` | boolean | `true`, `false` | `true` | Whether encoders are absolute (true) or incremental (false) |
 | `encoder_resolution` | integer | 1–2³² | `16384` | Encoder resolution (counts/revolution) |
+| `velocity_history_duration_minutes` | integer | ≥ 1 | `10` | How many minutes of status-sampled axis velocity history the controller keeps in memory for the Web UI chart |
+| `velocity_history_sample_interval_ms` | integer | ≥ 100 | `1000` | Status sampling interval for the velocity history [ms] (minimum 100) |
 
 ### 6.2 Motion Parameters
 

@@ -243,6 +243,13 @@ message Configuration {
 }
 ```
 
+Additional velocity-history fields used by the Web UI chart:
+
+| Field | Number | Description |
+|---|---|---|
+| `velocity_history_duration_minutes` | 121 | Retention of in-memory velocity samples [min] (default `10`) |
+| `velocity_history_sample_interval_ms` | 122 | Status sampling interval [ms] (default `1000`, minimum `100`) |
+
 ## API Methods
 
 ### Basic Mount Control
@@ -380,6 +387,45 @@ message ControllerState {
     double mount_vibration = 24;     // Mount vibration [arcsec RMS]
 }
 ```
+
+#### GetVelocityHistory
+
+Get axis velocity history from the controller's in-memory status-sampled buffer.
+
+```protobuf
+rpc GetVelocityHistory(VelocityHistoryRequest) returns (VelocityHistoryResponse);
+```
+
+**Parameters:**
+```protobuf
+message VelocityHistoryRequest {
+    google.protobuf.Timestamp start_time = 1;  // Empty/zero = from the oldest sample
+    google.protobuf.Timestamp end_time = 2;    // Empty/zero = up to now
+}
+```
+
+**Returns:**
+```protobuf
+message VelocityHistorySample {
+    google.protobuf.Timestamp timestamp = 1;
+    double actual_rate_axis1 = 2;  // Actual axis1 motor velocity [deg/s]
+    double actual_rate_axis2 = 3;  // Actual axis2 motor velocity [deg/s]
+}
+
+message VelocityHistoryResponse {
+    repeated VelocityHistorySample samples = 1;
+    google.protobuf.Timestamp window_start = 2;  // Earliest retained time
+    google.protobuf.Timestamp window_end = 3;    // Server time of the response
+    int32 retention_minutes = 4;
+    int32 sample_interval_ms = 5;
+}
+```
+
+The buffer is sampled in the background every `velocity_history_sample_interval_ms`
+(default 1000 ms), and samples older than `velocity_history_duration_minutes`
+minutes (default 10) are discarded. Requested ranges are clamped to the current
+retention window. The Web UI chart uses this RPC via
+`GET /api/mount/velocity-history`.
 
 #### SaveState
 
@@ -1017,8 +1063,18 @@ service ObjectDatabaseService {
     rpc GetDatabaseStats (google.protobuf.Empty) returns (DatabaseStats);
     rpc BackupDatabase (BackupRequest) returns (BackupResult);
     rpc RestoreDatabase (RestoreRequest) returns (google.protobuf.Empty);
+
+    // Reset the database to an empty schema
+    rpc InitializeDatabase (google.protobuf.Empty) returns (google.protobuf.Empty);
 }
 ```
+
+#### InitializeDatabase
+
+Drops all tables (in foreign-key-safe order), recreates an empty schema and
+indexes, and runs `VACUUM`. The operation is **irreversible** — it removes all
+objects, favorites, categories and ephemeris data. In the Web UI it is exposed
+as the **Initialize Database** button (`POST /api/db/initialize`).
 
 ### Data Structures
 

@@ -4,24 +4,30 @@
 
 The mount controller supports auxiliary subsystems that are enabled via the `external_services` configuration section:
 
-- **Dome, derotator and focuser** are hosted **in-process** inside `astro_mount_controller` — no separate process is needed. The `address` field is the gRPC listening address exposed to clients.
-- **Weather and power** run as stand-alone processes (`astro_weather_server`, `astro_power_server`) and communicate via gRPC.
+- **Dome, derotator, focuser, ST4 guider and PEC** are hosted **in-process** inside `astro_mount_controller` — no separate process is needed. The `address` field is the gRPC listening address exposed to clients.
+- **Weather, power, sequencer and GPS** run as stand-alone processes (`astro_weather_server`, `astro_power_server`, `astro_sequencer_server`, `astro_gps_server`) and communicate via gRPC.
 
 | Service | Hosting | Default Port | Purpose |
 |---------|---------|-------------|---------|
 | **Dome** | in-process (`astro_mount_controller`) | 50051 (unified) | Dome shutter control, rotation, auto-sync with mount |
 | **Derotator** | in-process (`astro_mount_controller`) | 50051 (unified) | Field derotation compensation |
 | **Focuser** | in-process (`astro_mount_controller`) | 50051 (unified) | Focuser control and auto-focus |
+| **ST4 guider** | in-process (`astro_mount_controller`) | 50051 (unified) | Guider calibration and ST4 pulses |
+| **PEC** | in-process (`astro_mount_controller`) | 50051 (unified) | Periodic error correction |
 | **Weather** | stand-alone (`astro_weather_server`) | 50055 | Weather monitoring, alerts, auto-park |
 | **Power** | stand-alone (`astro_power_server`) | 50056 | Battery/power monitoring, low-voltage auto-park |
+| **Sequencer** | stand-alone (`astro_sequencer_server`) | 50057 | Observation plans and sequencing |
+| **GPS** | stand-alone (`astro_gps_server`) | 50059 | NMEA/simulated GPS receiver and site updates |
 
-All integrations are **disabled by default**. Each must be explicitly enabled in the mount controller's configuration file (`config/mount/default.json`) under the `external_services` section.
+Default enables are synchronized with the web proxy: **derotator, focuser, ST4 guider and PEC — enabled** (in-process); **dome, weather, power and sequencer — disabled**. Enable/disable them in the mount controller's configuration file (`config/mount/default.json`) under the `external_services` section.
+
+> The CANopen STM42 profile ([`config/mount/canopen_stm42m.json`](../../config/mount/canopen_stm42m.json)) explicitly sets `external_services.pec.enabled = true` (alongside `st4_guider`), matching the default profile.
 
 ---
 
 ## 1. Mount Controller Integration
 
-Integration is configured in the mount controller's JSON config file under the `external_services` key. The **dome, derotator and focuser** subsystems are served in-process on the **unified gRPC port 50051** (no separate address is needed). For **weather and power** (stand-alone processes) `address` is the endpoint the mount controller connects to:
+Integration is configured in the mount controller's JSON config file under the `external_services` key. The **dome, derotator, focuser, ST4 guider and PEC** subsystems are served in-process on the **unified gRPC port 50051** (no separate address is needed). For **weather, power, sequencer and GPS** (stand-alone processes) `address` is the endpoint the mount controller connects to:
 
 ```json
 {
@@ -31,12 +37,18 @@ Integration is configured in the mount controller's JSON config file under the `
       "update_interval_ms": 1000
     },
     "derotator": {
-      "enabled": false,
+      "enabled": true,
       "update_interval_ms": 1000
     },
     "focuser": {
-      "enabled": false,
+      "enabled": true,
       "poll_interval_ms": 5000
+    },
+    "st4_guider": {
+      "enabled": true
+    },
+    "pec": {
+      "enabled": true
     },
     "weather": {
       "enabled": false,
@@ -47,6 +59,16 @@ Integration is configured in the mount controller's JSON config file under the `
       "enabled": false,
       "address": "127.0.0.1:50056",
       "poll_interval_ms": 10000
+    },
+    "sequencer": {
+      "enabled": false,
+      "address": "127.0.0.1:50057",
+      "poll_interval_ms": 5000
+    },
+    "gps": {
+      "enabled": false,
+      "address": "127.0.0.1:50059",
+      "poll_interval_ms": 1000
     }
   }
 }
@@ -57,9 +79,9 @@ Integration is configured in the mount controller's JSON config file under the `
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `enabled` | bool | `false` | Enable this integration (in-process subsystem or external client) |
-| `address` | string | `127.0.0.1:500xx` | Dome/derotator/focuser: gRPC listening address exposed to clients. Weather/power: gRPC address of the external process |
+| `address` | string | `127.0.0.1:500xx` | In-process subsystems: gRPC listening address exposed to clients. Stand-alone services: gRPC address of the external process |
 | `update_interval_ms` | int | `1000` | How often to feed mount position updates to dome/derotator (in-process) |
-| `poll_interval_ms` | int | `10000` | How often to poll status (weather, power, focuser) |
+| `poll_interval_ms` | int | `10000` | How often to poll status (weather, power, focuser, sequencer, GPS) |
 
 ---
 

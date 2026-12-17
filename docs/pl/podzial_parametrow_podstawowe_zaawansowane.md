@@ -64,6 +64,8 @@ kalibracyjne i tuningowe trafiają do sekcji zaawansowanej.
 | `tpoint` | Kalibracja TPOINT | terminy, minima pomiarów, residua |
 | `field_rotation` | Rotacja pola | w tym pola runtime nadpisywane przez kontroler |
 | `servo_init` | Inicjalizacja Servo (SDO) | sekwencja JSON SDO |
+| `tracking_log` | Rejestracja CSV śledzenia | `tracking_log_enabled`, `tracking_log_directory`, `tracking_log_interval_ms` |
+| `velocity_history` | Historia prędkości | `velocity_history_duration_minutes`, `velocity_history_sample_interval_ms` |
 | `hal` | HAL — ogólne | typ interfejsu, CAN, heartbeat, mapowanie PDO |
 | `hal_mf7025v2` | HAL — MF7025v2 | protokół LingKong, PID adaptacyjny, trace CAN |
 | `hal_pid_params` | HAL — regulator PID | Kp, Ki, Kd, limity, anti-windup |
@@ -89,7 +91,7 @@ kalibracyjne i tuningowe trafiają do sekcji zaawansowanej.
 | Poziom | Grupy w całości | Grupy mieszane (widoczne pola) |
 |---|---|---|
 | Podstawowe | 12 | 4 (tylko wybrane pola) |
-| Zaawansowane | 16 | 4 (pozostałe pola) |
+| Zaawansowane | 18 | 4 (pozostałe pola) |
 
 Łącznie wszystkie obecne grupy z [`CONFIG_GROUPS`](../../web.2/public/js/components/settings.js:18)
 zostają zachowane — zmienia się wyłącznie sposób ich prezentacji.

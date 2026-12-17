@@ -192,6 +192,27 @@ def get_mount_state():
     return state
 ```
 
+#### GetVelocityHistory - Axis Velocity History
+
+```python
+def get_velocity_history(seconds=600):
+    """Get axis velocity samples from the controller buffer (last N seconds)."""
+    import time
+    request = proto.VelocityHistoryRequest()
+    now = time.time()
+    request.start_time.seconds = int(now - seconds)
+    request.end_time.seconds = int(now)
+
+    response = stub.GetVelocityHistory(request)
+    print(f"Retention: {response.retention_minutes} min, "
+          f"interval: {response.sample_interval_ms} ms")
+    for sample in response.samples[-5:]:
+        print(f"t={sample.timestamp.seconds} "
+              f"axis1={sample.actual_rate_axis1:.4f} deg/s "
+              f"axis2={sample.actual_rate_axis2:.4f} deg/s")
+    return response
+```
+
 #### SaveState/LoadState - Save/Load State
 
 ```python

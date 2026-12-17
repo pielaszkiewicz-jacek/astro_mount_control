@@ -20,6 +20,8 @@ Kontroler montażu obsługuje podsystemy pomocnicze włączane przez sekcję `ex
 
 Domyślne włączenia są zsynchronizowane z web proxy: **derotator, focuser, ST4 guider i PEC — włączone** (w procesie); **kopuła, pogoda, zasilanie i sekwencer — wyłączone**. Włączanie/wyłączanie w pliku konfiguracyjnym kontrolera montażu (`config/mount/default.json`) w sekcji `external_services`.
 
+> W profilu CANopen STM42 ([`config/mount/canopen_stm42m.json`](../../config/mount/canopen_stm42m.json)) `external_services.pec.enabled` jest jawnie ustawione na `true` (obok `st4_guider`), zgodnie z domyślnym profilem.
+
 ---
 
 ## 1. Integracja z Kontrolerem Montażu
