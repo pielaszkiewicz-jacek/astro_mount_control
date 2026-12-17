@@ -22,6 +22,7 @@
 #   --user NAZWA        Użytkownik usługi (domyślnie: astro_mount_controller)
 #   --home KATALOG      Katalog domowy użytkownika (domyślnie: /home/<user>)
 #   --repo URL          Adres repozytorium git do sklonowania
+#                       (przy adresie SSH następuje automatyczny fallback do HTTPS)
 #   --mount-config FILE Konfiguracja montażu względem ~/astro-mount-controller
 #                       (domyślnie: config/mount/canopen_stm42m.json)
 #   --skip-deps         Nie instaluj zależności systemowych (apt)
@@ -139,16 +140,38 @@ else
 fi
 
 # --- 3. Klonowanie repozytorium -------------------------------------------
+# Klonowanie/pull bez interaktywnych promptów: akceptujemy klucz hosta
+# (StrictHostKeyChecking=accept-new), wyłączamy pytania o hasło (BatchMode,
+# GIT_TERMINAL_PROMPT=0). Gdy adres SSH zawiedzie (np. brak klucza na
+# urządzeniu), automatycznie próbujemy publicznego adresu HTTPS.
+git_env() {
+    runuser -u "$ASTRO_USER" -- env \
+        GIT_TERMINAL_PROMPT=0 \
+        GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes" \
+        "$@"
+}
+
 info "[3/7] Katalog development: ${DEV_DIR}"
 install -d -o "$ASTRO_USER" -g "$(id -gn "$ASTRO_USER")" "$DEV_DIR"
 
 if [ ! -d "$REPO_DIR/.git" ]; then
     info "Klonuję repozytorium do ${REPO_DIR}..."
-    runuser -u "$ASTRO_USER" -- git clone "$REPO_URL" "$REPO_DIR"
+    if ! git_env git clone "$REPO_URL" "$REPO_DIR"; then
+        warn "Klonowanie nie powiodło się (${REPO_URL})."
+        HTTPS_URL="$(printf '%s' "$REPO_URL" | sed -e 's#^git@github.com:#https://github.com/#')"
+        if [ "$HTTPS_URL" != "$REPO_URL" ]; then
+            warn "Próbuję przez HTTPS: ${HTTPS_URL}"
+            git_env git clone "$HTTPS_URL" "$REPO_DIR" \
+                || die "Klonowanie repozytorium nie powiodło się. Podaj działający adres przez --repo."
+        else
+            die "Klonowanie repozytorium nie powiodło się. Podaj działający adres przez --repo."
+        fi
+    fi
     ok "Repozytorium sklonowane."
 else
     info "Repozytorium już istnieje — aktualizuję (git pull --ff-only)..."
-    runuser -u "$ASTRO_USER" -- git -C "$REPO_DIR" pull --ff-only
+    git_env git -C "$REPO_DIR" pull --ff-only \
+        || warn "Aktualizacja repozytorium nie powiodła się — kontynuuję z istniejącym kodem."
     ok "Repozytorium zaktualizowane."
 fi
 
