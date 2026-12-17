@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(astro_mount_indi_driver VERSION 2.0.0 LANGUAGES CXX)
+project(astro_mount_indi_driver VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -105,6 +105,15 @@ if(NOT CFITSIO_FOUND)
     set(CFITSIO_INCLUDE_DIRS ${CFITSIO_INCLUDE_DIR})
     set(CFITSIO_LIBRARIES ${CFITSIO_LIBRARY})
 endif()
+
+# SOFA (Standards of Fundamental Astronomy) — compiled from the sources bundled
+# with the project (sofa/ directory). core/sidereal_time.h includes <sofa.h>,
+# so the header must be on the include path and the routines linked in. This
+# standalone driver build does not inherit the sofa_static target from the root
+# CMakeLists.txt, so it is redefined here.
+file(GLOB SOFA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../sofa/*.c)
+add_library(sofa_static STATIC ${SOFA_SOURCES})
+target_include_directories(sofa_static PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../sofa)
 
 # The gRPC C++ plugin path — the imported target is the reliable way to locate
 # it (some gRPC builds do not set the GRPC_CPP_PLUGIN variable).
