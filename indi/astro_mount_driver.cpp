@@ -64,7 +64,11 @@ void ISSnoopDevice(XMLEle* root)
 
 AstroMountINDI::AstroMountINDI(const char* grpcHost, int grpcPort)
     : INDI::Telescope()
+#if INDI_VERSION_MAJOR >= 2
     , INDI::GuiderInterface(this)
+#else
+    , INDI::GuiderInterface()
+#endif
     , m_isParked(false)
     , m_targetRA(0)
     , m_targetDec(0)
@@ -179,7 +183,20 @@ bool AstroMountINDI::initProperties()
     INDI::Telescope::initProperties();
 
     // Pulse-guiding interface (defines GuideNSNP / GuideWENP).
+#if INDI_VERSION_MAJOR >= 2
     INDI::GuiderInterface::initProperties("Guide");
+#else
+    // INDI 1.x: GuiderInterface is a pure interface, so define the same
+    // "GUIDE_NS"/"GUIDE_WE" properties that INDI 2.x would define.
+    IUFillNumber(&GuideNSN[0], "GUIDE_N", "North (ms)", "%g", 0, 60000, 1, 0);
+    IUFillNumber(&GuideNSN[1], "GUIDE_S", "South (ms)", "%g", 0, 60000, 1, 0);
+    IUFillNumberVector(&GuideNSNP, GuideNSN, 2, getDeviceName(), "GUIDE_NS",
+                       "Guider N/S", "Guide", IP_RW, 0, IPS_IDLE);
+    IUFillNumber(&GuideWEN[0], "GUIDE_W", "West (ms)", "%g", 0, 60000, 1, 0);
+    IUFillNumber(&GuideWEN[1], "GUIDE_E", "East (ms)", "%g", 0, 60000, 1, 0);
+    IUFillNumberVector(&GuideWENP, GuideWEN, 2, getDeviceName(), "GUIDE_WE",
+                       "Guider W/E", "Guide", IP_RW, 0, IPS_IDLE);
+#endif
 
     // PHD2 identifies INDI mounts by the GUIDER_INTERFACE flag (its INDI device
     // filter only accepts mount candidates that expose GUIDER_INTERFACE and not
@@ -372,7 +389,20 @@ bool AstroMountINDI::initProperties()
 bool AstroMountINDI::updateProperties()
 {
     INDI::Telescope::updateProperties();
+#if INDI_VERSION_MAJOR >= 2
     INDI::GuiderInterface::updateProperties();
+#else
+    if (isConnected())
+    {
+        defineProperty(&GuideNSNP);
+        defineProperty(&GuideWENP);
+    }
+    else
+    {
+        deleteProperty(GuideNSNP.name);
+        deleteProperty(GuideWENP.name);
+    }
+#endif
 
     // Connection configuration (GRPC_CONNECTION / GRPC_TLS / GRPC_CONNECTION_STATUS)
     // is always defined so the endpoint can be configured before connecting.
@@ -444,11 +474,40 @@ bool AstroMountINDI::ISNewNumber(const char* dev, const char* name,
 
         // Delegate guide-pulse properties (GuideNSNP / GuideWENP) to the
         // GuiderInterface, which maps them onto GuideNorth/South/East/West.
+#if INDI_VERSION_MAJOR >= 2
         if (!strcmp(name, GuideNSNP.getName()) || !strcmp(name, GuideWENP.getName()))
         {
             INDI::GuiderInterface::processNumber(dev, name, values, names, n);
             return true;
         }
+#else
+        // INDI 1.x: GuiderInterface is a pure interface — process the guide
+        // properties here (same "GUIDE_NS"/"GUIDE_WE" names as INDI 2.x).
+        if (!strcmp(name, GuideNSNP.name))
+        {
+            IUUpdateNumber(&GuideNSNP, values, names, n);
+            const uint32_t msN = static_cast<uint32_t>(GuideNSN[0].value);
+            const uint32_t msS = static_cast<uint32_t>(GuideNSN[1].value);
+            IPState rc = IPS_OK;
+            if (msN > 0) rc = GuideNorth(msN);
+            else if (msS > 0) rc = GuideSouth(msS);
+            GuideNSNP.s = rc;
+            IDSetNumber(&GuideNSNP, nullptr);
+            return true;
+        }
+        if (!strcmp(name, GuideWENP.name))
+        {
+            IUUpdateNumber(&GuideWENP, values, names, n);
+            const uint32_t msW = static_cast<uint32_t>(GuideWEN[0].value);
+            const uint32_t msE = static_cast<uint32_t>(GuideWEN[1].value);
+            IPState rc = IPS_OK;
+            if (msW > 0) rc = GuideWest(msW);
+            else if (msE > 0) rc = GuideEast(msE);
+            GuideWENP.s = rc;
+            IDSetNumber(&GuideWENP, nullptr);
+            return true;
+        }
+#endif
 
         // Legacy PHD2 timed-guide properties (TELESCOPE_TIMED_GUIDE_NS/_WE).
         // PHD2 sends one element with the pulse duration in ms (the others 0).
@@ -1235,9 +1294,15 @@ bool AstroMountINDI::SetTrackEnabled(bool enabled)
             // Without this, enabling tracking after selecting Custom (while
             // idle) silently fell back to sidereal and ignored the custom rates.
             int selectedMode = -1;
+#if INDI_VERSION_MAJOR >= 2
             for (size_t i = 0; i < TrackModeSP.count(); ++i)
             {
                 if (TrackModeSP[i].s == ISS_ON)
+#else
+            for (int i = 0; i < TrackModeSP.nsp; ++i)
+            {
+                if (TrackModeSP.sp[i].s == ISS_ON)
+#endif
                 {
                     selectedMode = static_cast<int>(i);
                     break;
@@ -1245,8 +1310,13 @@ bool AstroMountINDI::SetTrackEnabled(bool enabled)
             }
             if (selectedMode >= 0)
                 m_trackMode = static_cast<uint8_t>(selectedMode);
+#if INDI_VERSION_MAJOR >= 2
             m_customTrackRaArcsecPerSec = TrackRateNP[0].value;
             m_customTrackDecArcsecPerSec = TrackRateNP[1].value;
+#else
+            m_customTrackRaArcsecPerSec = TrackRateNP.np[0].value;
+            m_customTrackDecArcsecPerSec = TrackRateNP.np[1].value;
+#endif
 
             // Track the CURRENT on-sky position, not the last Goto target.
             // KStars "Track" (and "Slew and Track" once the slew settles)
@@ -1612,11 +1682,19 @@ void AstroMountINDI::updateIndiProperties()
         // NewRaDec() (called from setEquatorialCoords above) resets the property
         // to IPS_OK on every poll, so this must run AFTER it.
         const IPState eq_wanted = inError ? IPS_ALERT : IPS_OK;
+#if INDI_VERSION_MAJOR >= 2
         if (EqNP.getState() != eq_wanted)
         {
             EqNP.setState(eq_wanted);
             EqNP.apply();
         }
+#else
+        if (EqNP.s != eq_wanted)
+        {
+            EqNP.s = eq_wanted;
+            IDSetNumber(&EqNP, nullptr);
+        }
+#endif
 
         // Report the ERROR state only — do NOT call ClearErrors() here.
         //

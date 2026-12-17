@@ -141,6 +141,17 @@ protected:
     INumberVectorProperty TimedGuideWETP{};
     INumber TimedGuideWEN[2]{}; // TIMED_GUIDE_W, TIMED_GUIDE_E
 
+#if INDI_VERSION_MAJOR < 2
+    // INDI 1.x GuiderInterface is a pure interface: it does not own
+    // GuideNSNP/GuideWENP.  Define them here with the same names and elements
+    // that INDI 2.x's GuiderInterface provides, so the rest of the driver can
+    // keep using them uniformly.
+    INumberVectorProperty GuideNSNP{};
+    INumber GuideNSN[2]{}; // GUIDE_N, GUIDE_S
+    INumberVectorProperty GuideWENP{};
+    INumber GuideWEN[2]{}; // GUIDE_W, GUIDE_E
+#endif
+
     // ============================================
     // Controller status (read-only) — surfaces ERROR state
     // ============================================
