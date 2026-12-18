@@ -5,22 +5,39 @@
 #include <chrono>
 #include <stdexcept>
 
-// indiserver entry points — mirrors the mount driver loader pattern.
-static std::unique_ptr<AstroMountCCD> s_driver;
+// Eagerly instantiate the driver at static-init time. libindidriver 1.9.x
+// dispatches getProperties through its built-in ISGetProperties, which walks
+// the global DefaultDevice registry. A lazily-created driver is never added to
+// that registry, so indiserver/KStars never receives any properties and the
+// controller settings panel never appears.
+namespace
+{
+const char* grpcHostOrDefault()
+{
+    const char* grpcHost = std::getenv("GRPC_HOST");
+    return grpcHost ? grpcHost : "localhost";
+}
+
+int grpcPortOrDefault()
+{
+    const char* grpcPortStr = std::getenv("GRPC_PORT");
+    if (!grpcPortStr) return 50051;
+    try
+    {
+        return std::stoi(grpcPortStr);
+    }
+    catch (...)
+    {
+        return 50051;
+    }
+}
+} // namespace
+
+static std::unique_ptr<AstroMountCCD> s_driver(
+    std::make_unique<AstroMountCCD>(grpcHostOrDefault(), grpcPortOrDefault()));
 
 void ISGetProperties(const char* dev)
 {
-    if (!s_driver)
-    {
-        const char* grpcHost = std::getenv("GRPC_HOST");
-        if (!grpcHost) grpcHost = "localhost";
-
-        const char* grpcPortStr = std::getenv("GRPC_PORT");
-        int grpcPort = 50051;
-        if (grpcPortStr) grpcPort = std::stoi(grpcPortStr);
-
-        s_driver = std::make_unique<AstroMountCCD>(grpcHost, grpcPort);
-    }
     s_driver->ISGetProperties(dev);
 }
 
