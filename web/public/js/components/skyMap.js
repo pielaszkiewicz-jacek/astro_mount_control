@@ -251,6 +251,35 @@ const SkyMapComponent = (() => {
     return ((gmstHours(jd) + longitudeDeg / 15.0) % 24 + 24) % 24;
   }
 
+  // Precess J2000 catalog coordinates to the current epoch (mean of date) so
+  // the slew/track target matches the controller's apparent-frame pipeline.
+  // The INDI and ASCOM drivers do exactly this before SlewToCoordinates; the
+  // controller computes HA = LST − RA and applies no precession itself.
+  // IAU 1976 precession angles — accurate to well under an arcsecond for the
+  // epochs of the bundled catalogues (J2000 ± 100 years).
+  function j2000ToJNow(raHours, decDeg) {
+    const ra = raHours * 15.0 * Math.PI / 180.0;
+    const dec = decDeg * Math.PI / 180.0;
+    const jd = Date.now() / 86400000.0 + 2440587.5;
+    const T = (jd - 2451545.0) / 36525.0;
+    const as2rad = Math.PI / (180.0 * 3600.0);
+
+    const zeta = (2306.2181 + (0.30188 + 0.017998 * T) * T) * T * as2rad;
+    const z = (2306.2181 + (1.09468 + 0.018203 * T) * T) * T * as2rad;
+    const theta = (2004.3109 - (0.42665 + 0.041833 * T) * T) * T * as2rad;
+
+    const A = Math.cos(dec) * Math.sin(ra + zeta);
+    const B = Math.cos(theta) * Math.cos(dec) * Math.cos(ra + zeta) -
+              Math.sin(theta) * Math.sin(dec);
+    const C = Math.sin(theta) * Math.cos(dec) * Math.cos(ra + zeta) +
+              Math.cos(theta) * Math.sin(dec);
+
+    let raNow = Math.atan2(A, B) + z;
+    raNow = ((raNow * 180.0 / Math.PI / 15.0) % 24.0 + 24.0) % 24.0;
+    const decNow = Math.asin(Math.max(-1.0, Math.min(1.0, C))) * 180.0 / Math.PI;
+    return { ra: raNow, dec: decNow };
+  }
+
   // ─── Data loading ─────────────────────────────────────────────────────
   async function loadStarNames() {
     try {
@@ -1086,11 +1115,15 @@ const SkyMapComponent = (() => {
     const name = sel.name;
     hidePopup();
     try {
+      // Map markers come from J2000 catalogues; the controller slews/tracks in
+      // the apparent (of-date) frame. Precess J2000 → JNow so the web map
+      // matches the INDI/ASCOM Goto behaviour.
+      const target = j2000ToJNow(ra, dec);
       if (action === 'track') {
-        await Api.trackObject(ra, dec);
+        await Api.trackObject(target.ra, target.dec);
         App.showToast(`${t('slew.track_btn', 'Slew & Track')} — ${name}`, 'success');
       } else {
-        await Api.slewToCoordinates(ra, dec);
+        await Api.slewToCoordinates(target.ra, target.dec);
         App.showToast(`Slew — ${name}`, 'info');
       }
     } catch (err) {
