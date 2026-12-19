@@ -4121,6 +4121,17 @@ body.red-theme .splash-logo svg {
   touch-action: none; /* enable drag/pinch pan & zoom without page gestures */
 }
 
+/* Red night-vision theme: recolor the letterboxed map container behind the
+   d3-celestial globe (the globe itself is recolored from JavaScript). */
+body.red-theme #skymap-container {
+  background: #140404;
+  border-color: #3a1616;
+}
+
+body.red-theme .skymap-popup {
+  background: rgba(20, 4, 4, 0.5);
+}
+
 .skymap-popup {
   position: absolute;
   inset: 0;
