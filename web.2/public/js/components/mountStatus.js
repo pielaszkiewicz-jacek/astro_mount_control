@@ -364,6 +364,28 @@ const MountStatusComponent = (() => {
     canvas.height = h * dpr;
     ctx.scale(dpr, dpr);
 
+    // Night-vision red palette when the red theme is active. The chart is
+    // drawn imperatively on a canvas, so CSS variables do not reach it — the
+    // colours must be switched here explicitly.
+    const night = document.body.classList.contains('red-theme');
+    const palette = night ? {
+      background: '#120303',
+      grid: 'rgba(255,90,90,0.07)',
+      label: '#b37373',
+      labelDim: '#8a5252',
+      axis1: '#ff5c5c',
+      axis2: '#ff9e5c',
+      border: 'rgba(255,120,120,0.22)',
+    } : {
+      background: '#0f0f1a',
+      grid: 'rgba(255,255,255,0.06)',
+      label: '#888',
+      labelDim: '#666',
+      axis1: '#4fc3f7',
+      axis2: '#81c784',
+      border: 'rgba(255,255,255,0.15)',
+    };
+
     // Chart margins
     const margin = { top: 8, right: 44, bottom: 22, left: 48 };
     const plotW = w - margin.left - margin.right;
@@ -399,7 +421,7 @@ const MountStatusComponent = (() => {
     ctx.clearRect(0, 0, w, h);
 
     // Background
-    ctx.fillStyle = '#0f0f1a';
+    ctx.fillStyle = palette.background;
     ctx.fillRect(0, 0, w, h);
 
     // Compute Y range from smoothed data
@@ -452,7 +474,7 @@ const MountStatusComponent = (() => {
     }
 
     // ── Grid lines ──
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.strokeStyle = palette.grid;
     ctx.lineWidth = 0.5;
     const yTicks = 5;
     for (let i = 0; i <= yTicks; i++) {
@@ -464,7 +486,7 @@ const MountStatusComponent = (() => {
     }
 
     // ── Y-axis labels ──
-    ctx.fillStyle = '#888';
+    ctx.fillStyle = palette.label;
     ctx.font = '9px monospace';
     ctx.textAlign = 'right';
     for (let i = 0; i <= yTicks; i++) {
@@ -473,7 +495,7 @@ const MountStatusComponent = (() => {
       ctx.fillText(val.toFixed(2), margin.left - 4, y + 3);
     }
     // Y-axis unit label
-    ctx.fillStyle = '#666';
+    ctx.fillStyle = palette.labelDim;
     ctx.textAlign = 'center';
     ctx.save();
     ctx.translate(10, margin.top + plotH / 2);
@@ -482,7 +504,7 @@ const MountStatusComponent = (() => {
     ctx.restore();
 
     // ── X-axis time labels ──
-    ctx.fillStyle = '#888';
+    ctx.fillStyle = palette.label;
     ctx.textAlign = 'center';
     const xTicks = 3;
     for (let i = 0; i <= xTicks; i++) {
@@ -498,14 +520,14 @@ const MountStatusComponent = (() => {
     // ── Draw Axis 1 (blue) ──
     if (smoothAxis1.length === 1) {
       // Single point: draw a dot
-      ctx.fillStyle = '#4fc3f7';
+      ctx.fillStyle = palette.axis1;
       const x = xPixel(smoothAxis1[0].time);
       const y = yPixel(smoothAxis1[0].value);
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
       ctx.fill();
     } else if (smoothAxis1.length > 1) {
-      ctx.strokeStyle = '#4fc3f7';
+      ctx.strokeStyle = palette.axis1;
       ctx.lineWidth = 1.5;
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -520,14 +542,14 @@ const MountStatusComponent = (() => {
 
     // ── Draw Axis 2 (green) ──
     if (smoothAxis2.length === 1) {
-      ctx.fillStyle = '#81c784';
+      ctx.fillStyle = palette.axis2;
       const x = xPixel(smoothAxis2[0].time);
       const y = yPixel(smoothAxis2[0].value);
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
       ctx.fill();
     } else if (smoothAxis2.length > 1) {
-      ctx.strokeStyle = '#81c784';
+      ctx.strokeStyle = palette.axis2;
       ctx.lineWidth = 1.5;
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -566,11 +588,11 @@ const MountStatusComponent = (() => {
       ctx.restore();
     };
 
-    drawStdBand(computeStats(smoothAxis1), '#4fc3f7', 'σ1');
-    drawStdBand(computeStats(smoothAxis2), '#81c784', 'σ2');
+    drawStdBand(computeStats(smoothAxis1), palette.axis1, 'σ1');
+    drawStdBand(computeStats(smoothAxis2), palette.axis2, 'σ2');
 
     // ── Axis border ──
-    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.strokeStyle = palette.border;
     ctx.lineWidth = 0.5;
     ctx.strokeRect(margin.left, margin.top, plotW, plotH);
   }

@@ -69,6 +69,22 @@ const SkyMapComponent = (() => {
   };
   const DEFAULT_COLOR = '#cccccc';
 
+  // Red/night-vision palette applied to database markers, the telescope marker
+  // and the legend when the red theme is active.  Everything stays in the red
+  // end of the spectrum to preserve dark adaptation, but a few distinct hues
+  // keep the object categories distinguishable.
+  const NIGHT_CODE_COLORS = {
+    star: '#ff8a7a',
+    gg: '#ff5f5f', g: '#ff5f5f', s: '#ff5f5f', s0: '#ff5f5f',
+    sd: '#ff5f5f', e: '#ff5f5f', i: '#ff5f5f',
+    oc: '#ff9e5c', gc: '#ff9e5c',
+    en: '#ff7ab8', bn: '#ff7ab8', sfr: '#ff7ab8',
+    rn: '#ff7ab8', pn: '#ff7ab8', snr: '#ff7ab8',
+    dn: '#c77b7b', pos: '#ffb39a',
+  };
+  const NIGHT_DEFAULT_COLOR = '#ff9a80';
+  const NIGHT_TELESCOPE_COLOR = '#ff5f5f';
+
   // Marker shapes for database objects by type (standard sky-map conventions).
   const TYPE_SHAPES = {
     UNKNOWN_TYPE: 'dot',
@@ -299,6 +315,10 @@ const SkyMapComponent = (() => {
   }
 
   // ─── d3-celestial configuration ───────────────────────────────────────
+  function isNightTheme() {
+    return typeof document !== 'undefined' &&
+           document.body.classList.contains('red-theme');
+  }
   function projectionForMode() {
     return viewMode === 'equatorial' ? 'equirectangular' : 'orthographic';
   }
@@ -313,6 +333,7 @@ const SkyMapComponent = (() => {
 
   function buildConfig() {
     const libraryObjects = source === 'library';
+    const night = isNightTheme();
     return {
       container: CONTAINER_ID,
       width: 0,
@@ -333,10 +354,12 @@ const SkyMapComponent = (() => {
       settimezone: false,
       lang: '',
       culture: 'iau',
-      background: { fill: '#0a0c18', stroke: '#182138', opacity: 1, width: 1 },
+      background: night
+        ? { fill: '#140404', stroke: '#3a1616', opacity: 1, width: 1 }
+        : { fill: '#0a0c18', stroke: '#182138', opacity: 1, width: 1 },
       stars: {
-        show: libraryObjects, limit: 7, colors: true,
-        style: { fill: '#ffffff', opacity: 1 }, size: 7, exponent: -0.28,
+        show: libraryObjects, limit: 7, colors: !night,
+        style: { fill: night ? '#ff9a85' : '#ffffff', opacity: 1 }, size: 7, exponent: -0.28,
         propername: true, propernameType: 'name', propernameLimit: 1.5,
         designation: false, data: 'stars.6.json',
       },
@@ -348,23 +371,23 @@ const SkyMapComponent = (() => {
       constellations: {
         show: true, names: true, namesType: 'desig',
         nameStyle: {
-          fill: '#9aa7c9', align: 'center', baseline: 'middle', opacity: 0.9,
+          fill: night ? '#e08a7a' : '#9aa7c9', align: 'center', baseline: 'middle', opacity: 0.9,
           font: ['13px DejaVu Sans, sans-serif', '12px DejaVu Sans, sans-serif', '11px DejaVu Sans, sans-serif'],
         },
         lines: true,
-        lineStyle: { stroke: '#8aa0cc', width: 1.6, opacity: 0.85 },
+        lineStyle: { stroke: night ? '#c75f5f' : '#8aa0cc', width: 1.6, opacity: 0.85 },
         bounds: true,
-        boundStyle: { stroke: '#5a6e9e', width: 1.0, opacity: 0.7, dash: [4, 4] },
+        boundStyle: { stroke: night ? '#8f4343' : '#5a6e9e', width: 1.0, opacity: 0.7, dash: [4, 4] },
       },
-      mw: { show: true, style: { fill: '#8aa0cc', opacity: 0.10 } },
+      mw: { show: true, style: { fill: night ? '#c75f5f' : '#8aa0cc', opacity: night ? 0.07 : 0.10 } },
       lines: {
         graticule: {
-          show: true, stroke: '#26304a', width: 0.6, opacity: 0.9,
-          lon: { pos: [], fill: '#6a7896', font: '10px DejaVu Sans, sans-serif' },
-          lat: { pos: [], fill: '#6a7896', font: '10px DejaVu Sans, sans-serif' },
+          show: true, stroke: night ? '#5c2222' : '#26304a', width: 0.6, opacity: 0.9,
+          lon: { pos: [], fill: night ? '#c96a6a' : '#6a7896', font: '10px DejaVu Sans, sans-serif' },
+          lat: { pos: [], fill: night ? '#c96a6a' : '#6a7896', font: '10px DejaVu Sans, sans-serif' },
         },
-        equatorial: { show: true, stroke: '#26304a', width: 1.1, opacity: 0.55 },
-        ecliptic: { show: true, stroke: '#3c5a3c', width: 1.1, opacity: 0.55 },
+        equatorial: { show: true, stroke: night ? '#5c2222' : '#26304a', width: 1.1, opacity: 0.55 },
+        ecliptic: { show: true, stroke: night ? '#5c3a3a' : '#3c5a3c', width: 1.1, opacity: 0.55 },
         galactic: { show: false },
         supergalactic: { show: false },
       },
@@ -420,6 +443,7 @@ const SkyMapComponent = (() => {
   }
   function typeColor(type) {
     const code = LIBRARY_TYPE_CODES[(type || '').toUpperCase()] || 'pos';
+    if (isNightTheme()) return NIGHT_CODE_COLORS[code] || NIGHT_DEFAULT_COLOR;
     return libraryColor(code) ||
            LIBRARY_COLOR_FALLBACKS[code] ||
            DEFAULT_COLOR;
@@ -631,9 +655,9 @@ const SkyMapComponent = (() => {
     const ox = x + r + 3;
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(10,12,24,0.85)';
+    ctx.strokeStyle = isNightTheme() ? 'rgba(20,4,4,0.85)' : 'rgba(10,12,24,0.85)';
     ctx.strokeText(text, ox, y);
-    ctx.fillStyle = '#e6edfa';
+    ctx.fillStyle = isNightTheme() ? '#ffb3a3' : '#e6edfa';
     ctx.fillText(text, ox, y);
     ctx.restore();
   }
@@ -701,7 +725,9 @@ const SkyMapComponent = (() => {
     // following the projection curvature closely enough at these spacings.
     const sampleStep = Math.max(step, 5);
     ctx.save();
-    ctx.strokeStyle = `rgba(38, 48, 74, ${level.alpha})`;
+    ctx.strokeStyle = isNightTheme()
+      ? `rgba(120, 34, 34, ${level.alpha})`
+      : `rgba(38, 48, 74, ${level.alpha})`;
     ctx.lineWidth = 0.5;
     ctx.beginPath();
 
@@ -826,7 +852,7 @@ const SkyMapComponent = (() => {
       if (clip(coord)) {
         const pt = proj(coord);
         if (pt) {
-          ctx.strokeStyle = '#ffd54f';
+          ctx.strokeStyle = isNightTheme() ? NIGHT_TELESCOPE_COLOR : '#ffd54f';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(pt[0], pt[1], 9, 0, 2 * Math.PI);
@@ -1294,7 +1320,7 @@ const SkyMapComponent = (() => {
 
     const mountItem = document.createElement('span');
     mountItem.className = 'skymap-legend-item';
-    mountItem.appendChild(createLegendIcon(['telescope'], '#ffd54f'));
+    mountItem.appendChild(createLegendIcon(['telescope'], isNightTheme() ? NIGHT_TELESCOPE_COLOR : '#ffd54f'));
     const mountLabel = document.createElement('span');
     mountLabel.textContent = t('skymap.legend_telescope', 'Telescope');
     mountItem.append(mountLabel);
@@ -1417,6 +1443,36 @@ const SkyMapComponent = (() => {
     ensureMap();
   }
 
+  // Re-apply the red/night-vision palette when the theme toggle flips the
+  // `red-theme` class on <body>. The base map configuration (background,
+  // constellation lines, graticule, Milky Way) and the custom overlay are all
+  // painted from hard-coded colours, so they must be re-applied explicitly.
+  let lastNightTheme = null;
+  function applyTheme() {
+    if (!mapCreated || typeof Celestial === 'undefined' || typeof Celestial.apply !== 'function') return;
+    const zoom = currentZoom();
+    Celestial.apply(buildConfig());
+    if (Number.isFinite(zoom) && zoom > 1) {
+      try { Celestial.zoomBy(zoom); } catch (err) { /* keep the applied defaults */ }
+    }
+    redrawMap();
+    renderLegend();
+  }
+
+  function bindThemeObserver() {
+    if (!('MutationObserver' in window) || !document.body) return;
+    const check = () => {
+      const night = isNightTheme();
+      if (night !== lastNightTheme) {
+        lastNightTheme = night;
+        applyTheme();
+      }
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    check();
+  }
+
   // ─── Public API ───────────────────────────────────────────────────────
   function init() {
     if (initialized) return;
@@ -1446,6 +1502,7 @@ const SkyMapComponent = (() => {
     renderLegend();
     bindEvents();
     bindVisibilityObserver();
+    bindThemeObserver();
   }
 
   return { init };
