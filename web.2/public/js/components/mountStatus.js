@@ -796,6 +796,7 @@ const MountStatusComponent = (() => {
       showPlaceholder('environment-content', 'Waiting for data...');
       showPlaceholder('location-content', 'Waiting for data...');
       showPlaceholder('tracking-content', 'Waiting for data...');
+      showPlaceholder('state-history-content', 'Waiting for data...');
       return;
     }
 
@@ -851,8 +852,16 @@ const MountStatusComponent = (() => {
           <span class="stat-label">Time to Meridian</span>
           <span class="stat-value">${formatNumber(state.time_to_meridian, 2)} h</span>
         </div>
-        ${renderStateDiagnostics(state)}
       `;
+    }
+
+    // State History card: why the current status was entered, the last 3
+    // errors and the last 3 state transitions (separate panel in Status tab).
+    const historyEl = $('#state-history-content');
+    if (historyEl) {
+      const diag = renderStateDiagnostics(state);
+      historyEl.innerHTML = diag ||
+        '<div class="status-placeholder">No state changes recorded yet</div>';
     }
 
     // Position card

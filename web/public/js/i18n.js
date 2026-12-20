@@ -42,6 +42,7 @@ const I18n = (() => {
 
       // Status Panel
       'card.mount_status': 'Mount Status',
+      'card.state_history': 'State History',
       'card.position': 'Physical Coordinates',
       'card.environment': 'Environment',
       'card.location': 'Location',
@@ -914,6 +915,7 @@ const I18n = (() => {
 
       // Panel Statusu
       'card.mount_status': 'Status Montażu',
+      'card.state_history': 'Historia stanu',
       'card.position': 'Współrzędne fizyczne',
       'card.environment': 'Środowisko',
       'card.location': 'Lokalizacja',
