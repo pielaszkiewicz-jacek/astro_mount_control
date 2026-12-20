@@ -11381,36 +11381,14 @@ private:
         flip_dec_target_ = (cur_dec_tel + dec_delta) * dec_gear - home_offset_axis2_;
 
         // --- Validate the commanded target (telescope degrees) ---
-        const double ha_tel = flip_ha_target_ / ha_gear;
-        // Dec is validated on the CANONICAL (folded) declination produced by
-        // flipDecAxisValue(): the raw axis reading can be in the "over the pole"
-        // branch (raw = 180° - Dec, e.g. 124.07° ≡ +55.93°) and validating the raw
-        // value rejected valid flips.  "complement" mode deliberately yields a
-        // value outside ±90° (pair it with soft_limit_axis2 covering e.g. [-5°, 185°]).
-        const double dec_tel = flip_dec_target_ / dec_gear;
-        const SoftLimitPolicy flip_policy =
-            softLimitPolicyFor(config_.mount_config.mount_type,
-                               config_.mount_config.axis_convention);
-        const bool limits_on = config_.safety_config.soft_limits_enabled;
-        const bool finite = std::isfinite(ha_tel) && std::isfinite(dec_tel) &&
-                            std::isfinite(flipped_dec_tel);
-        const bool ha_ok = !limits_on ||
-            (ha_tel >= config_.safety_config.soft_limit_axis1_min - 1e-9 &&
-             ha_tel <= config_.safety_config.soft_limit_axis1_max + 1e-9);
-        const bool dec_ok = !limits_on || !flip_policy.limit_axis2 ||
-            (flipped_dec_tel >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
-             flipped_dec_tel <= config_.safety_config.soft_limit_axis2_max + 1e-9);
-
-        // Winding limits (rotation from Home, telescope frame).  The flip target
-        // must land inside the configured acceptable winding for BOTH axes,
-        // otherwise the 180° move would just wind the axis further (e.g. a
-        // too-tight max_winding_axis1 < 90° cannot be satisfied by a 180° flip).
-        const double max_winding_axis1 =
-            (config_.safety_config.max_winding_axis1_degrees > 0.0)
-                ? config_.safety_config.max_winding_axis1_degrees : 180.0;
-        const double max_winding_axis2 =
-            (config_.safety_config.max_winding_axis2_degrees > 0.0)
-                ? config_.safety_config.max_winding_axis2_degrees : 180.0;
+        // flip_*_target_ are stored in RAW servo degrees (home offset already
+        // subtracted: target = telescope*gear - home_offset), exactly like
+        // axis*_target_.  Add the home offset back before dividing by the gear
+        // ratio so the soft-limit check compares against the actual TELESCOPE
+        // coordinate.  Validating the raw value rejected valid flips whenever
+        // home_offset_axis* is large (e.g. after Home/Sync anchored to a drive
+        // counter that was never zeroed), producing bogus "HA=11578°, Dec=-582°"
+        // values and flooding the log on every tracking iteration.
         const double target_winding_axis1 =
             (flip_ha_target_ + home_offset_axis1_) / ha_gear;
         const double target_winding_axis2_raw =
@@ -11425,24 +11403,64 @@ private:
             (config_.safety_config.meridian_flip_dec_mode == "complement")
                 ? target_winding_axis2_raw
                 : foldDecLike(target_winding_axis2_raw);
+
+        // Dec is validated on the CANONICAL (folded) declination produced by
+        // flipDecAxisValue(): the raw axis reading can be in the "over the pole"
+        // branch (raw = 180° - Dec, e.g. 124.07° ≡ +55.93°) and validating the raw
+        // value rejected valid flips.  "complement" mode deliberately yields a
+        // value outside ±90° (pair it with soft_limit_axis2 covering e.g. [-5°, 185°]).
+        const SoftLimitPolicy flip_policy =
+            softLimitPolicyFor(config_.mount_config.mount_type,
+                               config_.mount_config.axis_convention);
+        const bool limits_on = config_.safety_config.soft_limits_enabled;
+        const bool finite = std::isfinite(target_winding_axis1) &&
+                            std::isfinite(target_winding_axis2) &&
+                            std::isfinite(flipped_dec_tel);
+        const bool ha_ok = !limits_on ||
+            (target_winding_axis1 >= config_.safety_config.soft_limit_axis1_min - 1e-9 &&
+             target_winding_axis1 <= config_.safety_config.soft_limit_axis1_max + 1e-9);
+        const bool dec_ok = !limits_on || !flip_policy.limit_axis2 ||
+            (flipped_dec_tel >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
+             flipped_dec_tel <= config_.safety_config.soft_limit_axis2_max + 1e-9);
+
+        // Winding limits (rotation from Home, telescope frame).  The flip target
+        // must land inside the configured acceptable winding for BOTH axes,
+        // otherwise the 180° move would just wind the axis further (e.g. a
+        // too-tight max_winding_axis1 < 90° cannot be satisfied by a 180° flip).
+        const double max_winding_axis1 =
+            (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                ? config_.safety_config.max_winding_axis1_degrees : 180.0;
+        const double max_winding_axis2 =
+            (config_.safety_config.max_winding_axis2_degrees > 0.0)
+                ? config_.safety_config.max_winding_axis2_degrees : 180.0;
         const bool winding_ok =
             std::abs(target_winding_axis1) <= max_winding_axis1 + 1e-9 &&
             std::abs(target_winding_axis2) <= max_winding_axis2 + 1e-9;
 
         flip_targets_valid_ = finite && ha_ok && dec_ok && winding_ok;
         if (!flip_targets_valid_) {
-            MOUNT_LOG_WARN("Meridian flip target rejected: HA={:.2f}°, Dec={:.2f}° (telescope) "
-                           "outside the allowed range (axis1 [{:.1f}, {:.1f}]°, "
-                           "axis2 [{:.1f}, {:.1f}]°, limits_enabled={}; "
-                           "target winding=({:.1f}°, {:.1f}°), winding limits=({:.1f}°, {:.1f}°))",
-                           ha_tel, dec_tel,
-                           config_.safety_config.soft_limit_axis1_min,
-                           config_.safety_config.soft_limit_axis1_max,
-                           config_.safety_config.soft_limit_axis2_min,
-                           config_.safety_config.soft_limit_axis2_max,
-                           limits_on,
-                           target_winding_axis1, target_winding_axis2,
-                           max_winding_axis1, max_winding_axis2);
+            // Throttle: computeFlipTargets() can run on every tracking iteration
+            // while a flip stays unarmable (the HA winding keeps growing), so log
+            // at most once per 30 s instead of flooding the log / UI.
+            const auto now_reject = std::chrono::steady_clock::now();
+            const bool reject_due =
+                (last_flip_target_reject_warn_ == std::chrono::steady_clock::time_point{}) ||
+                (std::chrono::duration<double>(now_reject - last_flip_target_reject_warn_).count() >= 30.0);
+            if (reject_due) {
+                last_flip_target_reject_warn_ = now_reject;
+                MOUNT_LOG_WARN("Meridian flip target rejected: HA={:.2f}°, Dec={:.2f}° (telescope) "
+                               "outside the allowed range (axis1 [{:.1f}, {:.1f}]°, "
+                               "axis2 [{:.1f}, {:.1f}]°, limits_enabled={}; "
+                               "target winding=({:.1f}°, {:.1f}°), winding limits=({:.1f}°, {:.1f}°))",
+                               target_winding_axis1, target_winding_axis2,
+                               config_.safety_config.soft_limit_axis1_min,
+                               config_.safety_config.soft_limit_axis1_max,
+                               config_.safety_config.soft_limit_axis2_min,
+                               config_.safety_config.soft_limit_axis2_max,
+                               limits_on,
+                               target_winding_axis1, target_winding_axis2,
+                               max_winding_axis1, max_winding_axis2);
+            }
         }
     }
     // Background slew monitor: polls the drives until both axes reach the target
@@ -12982,6 +13000,9 @@ private:
     std::chrono::steady_clock::time_point last_winding_warning_{};
     /// Throttling for the "meridian flip suppressed" WARN (P0-3).
     std::chrono::steady_clock::time_point last_flip_suppressed_warn_{};
+    /// Throttling for the "meridian flip target rejected" WARN emitted by
+    /// computeFlipTargets() (which may run on every tracking iteration).
+    std::chrono::steady_clock::time_point last_flip_target_reject_warn_{};
     /// Throttling for the "soft limit deceleration active" WARN (P0-4).
     std::chrono::steady_clock::time_point last_decel_warn_{};
     /// Result of the last computeFlipTargets(): false when the commanded target
