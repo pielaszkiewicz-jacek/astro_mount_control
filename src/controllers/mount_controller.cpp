@@ -4149,11 +4149,13 @@ public:
                     // For simulated interfaces that report target_reached
                     // immediately, this allows the flip to complete even though
                     // axis1_position_ hasn't physically changed.
+                    bool hal_targets_reached = false;
                     if (hal_axis1_motor_ && hal_axis2_motor_) {
                         try {
-                            bool reached1 = hal_axis1_motor_->targetReached();
-                            bool reached2 = hal_axis2_motor_->targetReached();
-                            if (reached1 && reached2) {
+                            const bool reached1 = hal_axis1_motor_->targetReached();
+                            const bool reached2 = hal_axis2_motor_->targetReached();
+                            hal_targets_reached = reached1 && reached2;
+                            if (hal_targets_reached) {
                                 // Flip targets are raw drive-frame values; internal
                                 // positions live in the home-offset-adjusted frame.
                                 axis1_position_ = flip_ha_target_ + home_offset_axis1_;
@@ -4200,6 +4202,25 @@ public:
                     // Position tolerance in servo degrees
                     double tol_servo = config_.mount_config.position_tolerance * ha_gear_flip;
                     bool reached = (std::abs(d1) <= tol_servo && std::abs(d2) <= tol_servo);
+
+                    // The drive's own "target reached" status is the authoritative
+                    // completion signal.  getActualPosition() can disagree with the
+                    // drive frame by whole turns (observed after a position rewind:
+                    // d1 stayed pinned at 64800° while the drive had already reached
+                    // the flip target), so accept the CiA-402 status word once the
+                    // flip command has been sent and enough time has elapsed for a
+                    // real 180° slew — a stale targetReached()=true from the
+                    // pre-flip tracking target cannot complete the flip instantly.
+                    // Only CANopen's status word is trustworthy here (MF7025V2
+                    // reports reached=true on the very first poll).
+                    const bool status_word_authoritative =
+                        hal_config_.type == hal::HALType::CANOPEN;
+                    const double flip_elapsed_s = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - flip_start_time_).count();
+                    if (!reached && status_word_authoritative && flip_targets_sent_ &&
+                        hal_targets_reached && flip_elapsed_s >= 5.0) {
+                        reached = true;
+                    }
 
                     // Log progress every ~1s (every 50 iterations at 20ms)
                     if (++flip_log_counter_ % 50 == 0 || reached) {
