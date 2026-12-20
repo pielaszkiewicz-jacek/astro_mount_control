@@ -68,6 +68,22 @@ namespace AstroMount
         // Tracking state
         private bool _trackingRequested;
 
+        // Guiding constants.
+        //
+        // ASCOM's GuideRateRightAscension / GuideRateDeclination are expressed in
+        // DEGREES PER SECOND (native ASCOM units), NOT in sidereal-rate multiples.
+        // PHD2 validates the reported values against 0.1–1.2× sidereal
+        // (Scope::ValidGuideRates in scope.cpp) and alerts
+        // "The mount's ASCOM driver is reporting invalid guiding speed" when the
+        // value is outside that range.  Returning 0.5 was read as 0.5°/s
+        // (= 1800 arcsec/s ≈ 120× sidereal), which tripped that alert as soon as
+        // PHD2 connected.  The mount guides at a fixed 0.5× sidereal
+        // (7.52 arcsec/s = 0.002089°/s); expose exactly that in deg/s.
+        private const double SiderealRateArcsecPerSec = 15.0410667;
+        private const double GuideRateSiderealMultiple = 0.5;
+        private const double GuideRateDegPerSec =
+            GuideRateSiderealMultiple * SiderealRateArcsecPerSec / 3600.0;
+
         /// <summary>
         /// Create a new AstroMountTelescope driver.
         /// Does NOT connect automatically — call Connected = true to connect.
@@ -594,7 +610,8 @@ namespace AstroMount
             // The controller expects corrections in arcseconds.
             // We approximate: at sidereal rate, 15 arcsec/sec = 1 second of RA
             // For a typical guide rate of 0.5x sidereal: 7.5 arcsec/sec
-            double guideRateArcsecPerSec = 0.5 * 15.041067; // 0.5x sidereal (arcsec/s)
+            double guideRateArcsecPerSec =
+                GuideRateSiderealMultiple * SiderealRateArcsecPerSec; // 0.5x sidereal (arcsec/s)
 
             double raCorrection = 0, decCorrection = 0;
             double correctionArcsec = guideRateArcsecPerSec * durationMs / 1000.0;
@@ -1188,14 +1205,16 @@ namespace AstroMount
         public double DeclinationRate { get => 0; set { } }
 
         /// <summary>
-        /// Not implemented (moved to PulseGuide).
+        /// Dec guide rate in degrees per second (ASCOM native units).
+        /// 0.5× sidereal = 0.002089°/s = 7.52 arcsec/s (matching PulseGuide).
         /// </summary>
-        public double GuideRateDeclination { get => 0.5; set { } }
+        public double GuideRateDeclination { get => GuideRateDegPerSec; set { } }
 
         /// <summary>
-        /// Not implemented (moved to PulseGuide).
+        /// RA guide rate in degrees per second (ASCOM native units).
+        /// 0.5× sidereal = 0.002089°/s = 7.52 arcsec/s (matching PulseGuide).
         /// </summary>
-        public double GuideRateRightAscension { get => 0.5; set { } }
+        public double GuideRateRightAscension { get => GuideRateDegPerSec; set { } }
 
         /// <summary>
         /// Not implemented.
