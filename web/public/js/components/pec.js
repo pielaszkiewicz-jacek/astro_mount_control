@@ -75,8 +75,23 @@ const PECComponent = (() => {
           <button id="pec-load-btn" class="btn btn-secondary" onclick="PECComponent.load()">📂 Load PEC Data</button>
         </div>
 
-        <div id="pec-chart" class="chart-placeholder" style="margin-top:16px; padding:20px; text-align:center; color:var(--color-text-muted); border:1px dashed var(--color-border); border-radius:8px;">
-          Harmonics chart will appear here
+        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Charts</h3>
+        <div id="pec-chart" class="pec-charts" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-bottom:4px;">Training error (live) [arcsec]</div>
+            <canvas id="pec-train-canvas" style="display:none; width:100%; height:160px; border:1px solid var(--color-border); border-radius:8px;"></canvas>
+            <div id="pec-train-empty" class="status-placeholder">Start training to see the error live</div>
+          </div>
+          <div>
+            <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-bottom:4px;">Residual PE over worm cycle [arcsec]</div>
+            <canvas id="pec-pe-canvas" style="display:none; width:100%; height:160px; border:1px solid var(--color-border); border-radius:8px;"></canvas>
+            <div id="pec-pe-empty" class="status-placeholder">No PEC data — run training or load saved data</div>
+          </div>
+          <div>
+            <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-bottom:4px;">Harmonic amplitudes [arcsec]</div>
+            <canvas id="pec-harmonics-canvas" style="display:none; width:100%; height:160px; border:1px solid var(--color-border); border-radius:8px;"></canvas>
+            <div id="pec-harmonics-empty" class="status-placeholder">No harmonics</div>
+          </div>
         </div>
       </div>`;
   }
@@ -105,6 +120,180 @@ const PECComponent = (() => {
   function hideUnavailable() {
     const banner = document.getElementById('panel-pec-unavailable');
     if (banner && banner.parentNode) banner.parentNode.removeChild(banner);
+  }
+
+  // ─── Charts ──────────────────────────────────────────────────────────────
+  // Three canvases are drawn imperatively (no chart library):
+  //   pec-train-canvas      live current_error_arcsec samples of a training run
+  //   pec-pe-canvas         residual PE samples over one worm cycle (from status)
+  //   pec-harmonics-canvas  extracted harmonic amplitudes (bar chart, from status)
+  let _trainSamples = [];   // live samples collected while the stream is open
+  let _statusData = null;   // last /api/pec/status payload
+
+  function chartPalette() {
+    const night = document.body.classList.contains('red-theme');
+    if (night) {
+      return {
+        bg: '#120303',
+        grid: 'rgba(255,90,90,0.10)',
+        label: '#b37373',
+        line: '#ff5c5c',
+        bar: '#ff9e5c',
+      };
+    }
+    return {
+      bg: 'rgba(127,127,127,0.05)',
+      grid: 'rgba(127,127,127,0.20)',
+      label: '#888888',
+      line: '#4fc3f7',
+      bar: '#81c784',
+    };
+  }
+
+  // Size the canvas for its CSS box * devicePixelRatio and return a context in
+  // CSS pixels.  Returns null when the canvas has no layout box (hidden tab) —
+  // drawing then is skipped instead of shrinking the internal resolution.
+  function prepareCanvas(canvas) {
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    if (w <= 0 || h <= 0) return null;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+
+  function drawLineSeries(canvas, values) {
+    const prep = prepareCanvas(canvas);
+    if (!prep) return;
+    const { ctx, w, h } = prep;
+    const pal = chartPalette();
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    const vals = (values || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const margin = { left: 44, right: 10, top: 8, bottom: 16 };
+    const plotW = Math.max(1, w - margin.left - margin.right);
+    const plotH = Math.max(1, h - margin.top - margin.bottom);
+
+    let vmin = vals.length ? Math.min.apply(null, vals) : -1;
+    let vmax = vals.length ? Math.max.apply(null, vals) : 1;
+    if (vmax - vmin < 1e-6) { vmin -= 1; vmax += 1; }
+    const pad = (vmax - vmin) * 0.1;
+    vmin -= pad;
+    vmax += pad;
+
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'right';
+    for (let g = 0; g <= 4; ++g) {
+      const y = margin.top + plotH * (1 - g / 4);
+      ctx.strokeStyle = pal.grid;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(margin.left, y);
+      ctx.lineTo(margin.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = pal.label;
+      ctx.fillText((vmin + (vmax - vmin) * g / 4).toFixed(1), margin.left - 4, y + 3);
+    }
+    for (let g = 0; g <= 4; ++g) {
+      const x = margin.left + plotW * g / 4;
+      ctx.strokeStyle = pal.grid;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, margin.top);
+      ctx.lineTo(x, margin.top + plotH);
+      ctx.stroke();
+    }
+
+    if (vals.length < 2) return;
+    ctx.strokeStyle = pal.line;
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    vals.forEach((v, i) => {
+      const x = margin.left + plotW * i / (vals.length - 1);
+      const y = margin.top + plotH * (1 - (v - vmin) / (vmax - vmin));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  function drawBarSeries(canvas, values) {
+    const prep = prepareCanvas(canvas);
+    if (!prep) return;
+    const { ctx, w, h } = prep;
+    const pal = chartPalette();
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    const vals = (values || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const margin = { left: 44, right: 10, top: 8, bottom: 20 };
+    const plotW = Math.max(1, w - margin.left - margin.right);
+    const plotH = Math.max(1, h - margin.top - margin.bottom);
+    const vmax = vals.length ? Math.max.apply(null, vals) : 1;
+    const top = (vmax > 0 ? vmax : 1) * 1.1;
+
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'right';
+    for (let g = 0; g <= 4; ++g) {
+      const y = margin.top + plotH * (1 - g / 4);
+      ctx.strokeStyle = pal.grid;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(margin.left, y);
+      ctx.lineTo(margin.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = pal.label;
+      ctx.fillText((top * g / 4).toFixed(1), margin.left - 4, y + 3);
+    }
+
+    if (vals.length === 0) return;
+    const slot = plotW / vals.length;
+    const barW = Math.max(2, slot * 0.7);
+    vals.forEach((v, i) => {
+      const x = margin.left + slot * i + (slot - barW) / 2;
+      const bh = plotH * Math.max(0, v) / top;
+      ctx.fillStyle = pal.bar;
+      ctx.fillRect(x, margin.top + plotH - bh, barW, bh);
+      ctx.fillStyle = pal.label;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), x + barW / 2, margin.top + plotH + 12);
+    });
+  }
+
+  // Show/hide a canvas + its placeholder, then draw when visible.
+  function setChartVisible(canvasId, emptyId, visible, drawFn) {
+    const canvas = document.getElementById(canvasId);
+    const empty = document.getElementById(emptyId);
+    if (canvas) canvas.style.display = visible ? 'block' : 'none';
+    if (empty) empty.style.display = visible ? 'none' : '';
+    if (visible && canvas && drawFn) drawFn(canvas);
+  }
+
+  function updateTrainChart() {
+    const has = _trainSamples.length > 0;
+    setChartVisible('pec-train-canvas', 'pec-train-empty', has,
+      (canvas) => drawLineSeries(canvas, _trainSamples));
+  }
+
+  function updatePECCharts(data) {
+    if (data) _statusData = data;
+    const d = _statusData || {};
+    const samples = Array.isArray(d.error_samples) ? d.error_samples : [];
+    const amps = Array.isArray(d.harmonic_amplitudes) ? d.harmonic_amplitudes : [];
+    setChartVisible('pec-pe-canvas', 'pec-pe-empty', samples.length > 0,
+      (canvas) => drawLineSeries(canvas, samples));
+    setChartVisible('pec-harmonics-canvas', 'pec-harmonics-empty', amps.length > 0,
+      (canvas) => drawBarSeries(canvas, amps));
+    updateTrainChart();
   }
 
   async function toggle() {
@@ -138,6 +327,9 @@ const PECComponent = (() => {
     setTrainingBusy(true);
     setProgress(0);
     setMessage('Starting PEC training...', false);
+    // Reset the live error chart for the new training run.
+    _trainSamples = [];
+    updateTrainChart();
 
     try {
       const response = await fetch('/api/pec/train/start-stream', {
@@ -197,6 +389,12 @@ const PECComponent = (() => {
               ? ` Current error: ${msg.current_error_arcsec.toFixed(2)}"`
               : '';
             setMessage(`Training... ${msg.progress_percent.toFixed(0)}%${errorText}`, false);
+          }
+          // Live error chart: collect the PE samples streamed by the training.
+          if (typeof msg.current_error_arcsec === 'number') {
+            _trainSamples.push(msg.current_error_arcsec);
+            if (_trainSamples.length > 1000) _trainSamples.shift();
+            updateTrainChart();
           }
           if (msg.status === 'complete') {
             completed = true;
@@ -271,6 +469,8 @@ const PECComponent = (() => {
       document.getElementById('pec-phase').textContent = (data.current_phase_deg || 0).toFixed(1) + '°';
       const toggle = document.getElementById('pec-toggle');
       if (toggle) toggle.checked = !!data.enabled;
+      // Draw the spectrum / residual-PE charts from the status payload.
+      updatePECCharts(data);
     } catch (err) {
       if (!options.keepMessage) {
         setMessage(`PEC status unavailable: ${err.message}`, true);

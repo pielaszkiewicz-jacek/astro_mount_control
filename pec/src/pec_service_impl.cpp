@@ -143,6 +143,11 @@ grpc::Status PecServiceImpl::StartTraining(
     done.set_status("complete");
     done.set_peak_error_arcsec(pec_->getPeakError());
     done.set_rms_error_arcsec(pec_->getRMSError());
+    // Extracted harmonic amplitudes (for the UI spectrum chart).
+    const PECData trained = pec_->getData();
+    for (double amplitude : trained.harmonic_amplitudes) {
+        done.add_harmonics(amplitude);
+    }
     writer->Write(done);
     return grpc::Status::OK;
 }
@@ -212,6 +217,14 @@ void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
     status->set_worm_cycle_seconds(data.worm_cycle_seconds);
     status->set_correction_arcsec(data.trained ? std::abs(pec_->getCorrection(0.0)) : 0.0);
     status->set_current_phase_deg(0.0);
+    // Chart data for the Web UI (PEC tab): harmonic spectrum and the residual
+    // PE samples over the worm cycle.
+    status->clear_harmonic_amplitudes();
+    status->clear_harmonic_phases();
+    status->clear_error_samples();
+    for (double amplitude : data.harmonic_amplitudes) status->add_harmonic_amplitudes(amplitude);
+    for (double phase : data.harmonic_phases) status->add_harmonic_phases(phase);
+    for (double sample : data.error_samples) status->add_error_samples(sample);
 }
 
 bool PecServiceImpl::saveToJson() const {

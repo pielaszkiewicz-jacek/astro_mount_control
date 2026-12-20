@@ -22,6 +22,9 @@ function mapProgress(msg) {
     peak_error_arcsec: msg.peak_error_arcsec,
     rms_error_arcsec: msg.rms_error_arcsec,
     status: msg.status,
+    // Extracted harmonic amplitudes [arcsec] (sent with the final "complete"
+    // message) — used by the UI spectrum chart.
+    harmonics: msg.harmonics || [],
   };
 }
 
@@ -51,6 +54,10 @@ router.get('/status', async (req, res) => {
       correction_arcsec: status.correction_arcsec || 0,
       current_phase_deg: status.current_phase_deg || 0,
       last_training: status.last_training || null,
+      // Chart data for the PEC tab (harmonic spectrum + PE over the worm cycle)
+      harmonic_amplitudes: Array.from(status.harmonic_amplitudes || []),
+      harmonic_phases: Array.from(status.harmonic_phases || []),
+      error_samples: Array.from(status.error_samples || []),
     });
   } catch (err) {
     errorResponse(res, 503, 'PEC service unavailable', err.message);

@@ -40,6 +40,10 @@ message PECStatus {
     double correction_arcsec = 7;
     double current_phase_deg = 8;
     google.protobuf.Timestamp last_training = 9;
+    // Diagnostic data for the Web UI charts (PEC tab).
+    repeated double harmonic_amplitudes = 10;  // Extracted harmonic amplitudes [arcsec]
+    repeated double harmonic_phases = 11;      // Extracted harmonic phases [rad]
+    repeated double error_samples = 12;        // Raw PE samples over the worm cycle [arcsec]
 }
 
 message PECEnableRequest { bool enabled = 1; }
