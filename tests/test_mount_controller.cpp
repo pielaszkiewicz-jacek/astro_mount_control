@@ -1622,6 +1622,39 @@ TEST_F(MountControllerTest, ApplyGuiderCorrection) {
     controller_->applyGuiderCorrection(10.0, 5.0);
 }
 
+TEST_F(MountControllerTest, GuiderCorrectionIsAppliedUnscaled) {
+    // A timed guide pulse (ASCOM/INDI/LX200/ST4) is converted to arcseconds at
+    // the declared 0.5x sidereal guide rate.  The controller must apply that
+    // arcseconds 1:1 as axis rotation: no extra guider_aggression scaling and
+    // no 15x / cos(dec) RA factor (PHD2 already folds the declination into its
+    // calibrated pulse duration).  A mismatch made PHD2's RA calibration move
+    // the star too little and fail.
+    config_.tracking_config.guider_aggression = 0.5;
+    config_.tracking_config.guider_max_correction = 10.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    controller_->initialize(config_);
+
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    const double lst = core::AstronomicalCalculations::calculateLST(
+        jd, config_.mount_config.longitude);
+    ASSERT_TRUE(controller_->startTracking(lst, 0.0, config::TrackingMode::SIDEREAL));
+    std::this_thread::sleep_for(200ms);
+    ASSERT_EQ(controller_->getStatus().state,
+              MountController::MountStatus::State::TRACKING);
+
+    // 500 ms pulse at 0.5x sidereal = 7.5205 arcsec/s * 0.5 s = 3.7605 arcsec.
+    controller_->applyGuiderCorrection(3.7605, 0.0);
+    std::this_thread::sleep_for(300ms);
+
+    const auto st = controller_->getStatus();
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    const double expected_deg = 3.7605 / 3600.0 * gear;  // servo degrees of HA
+    EXPECT_NEAR(st.guide_offset_axis1, expected_deg, expected_deg * 0.05)
+        << "RA pulse must be applied 1:1 (no aggression, no 15/cos factor): "
+        << "offset=" << st.guide_offset_axis1 << " expected=" << expected_deg;
+    EXPECT_NEAR(st.guide_offset_axis2, 0.0, 1e-6);
+}
+
 // ============================================
 // 13. POLE POSITION
 // ============================================

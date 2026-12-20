@@ -495,15 +495,26 @@ Przy obliczaniu pozycji aparentnych do śledzenia, korekcje są stosowane w kole
 
 ### 7.2 Integracja Korekcji Guidera
 
-Korekcje guidera są stosowane w sekundach łuku z clampowaniem i agresją:
+Korekcje guidera przychodzą jako **sekundy łuku obrotu osi** (impuls czasowy
+przeliczony przez ASCOM/INDI/LX200/ST4 przy zadeklarowanej prędkości 0,5×
+prędkości gwiazdowej = 7,5205″/s obrotu osi; PHD2 uwzględnia już deklinację
+w skalibrowanym czasie impulsu). Kontroler stosuje je 1:1 jako trwały offset
+pozycji (clamp bezpieczeństwa do `guider.max_correction`; **bez** dodatkowego
+mnożenia przez `guider.aggression` i **bez** współczynnika `15/cos(δ)` dla RA):
 
 ```
-ΔRA_rate = clamp(correction_RA × aggression, -max_correction, +max_correction)
-ΔDec_rate = clamp(correction_Dec × aggression, -max_correction, +max_correction)
+ΔRA_arcsec  = clamp(correction_RA,  -max_correction, +max_correction)
+ΔDec_arcsec = clamp(correction_Dec, -max_correction, +max_correction)
 
-rate_RA += ΔRA_rate / 3600 / 15   [konwersja arcsec na deg/s]
-rate_Dec += ΔDec_rate / 3600      [konwersja arcsec na deg/s]
+guider_pos_offset_axis1 += (ΔRA_arcsec  / 3600) × ha_gear    [servo deg]
+guider_pos_offset_axis2 += (ΔDec_arcsec / 3600) × dec_gear   [servo deg]
 ```
+
+Offset jest dodawany do absolutnego celu śledzenia przy każdej aktualizacji
+pozycji (pozostaje aktywny do następnego impulsu / zatrzymania sesji).
+Wcześniejsza wersja mnożyła RA przez `15/cos(δ)` i przez `guider.aggression`,
+co przy 500 ms impulsie na deklinacji 45° dawało ~21× za duży obrót osi RA,
+a z `aggression = 0.5` — pozornie o połowę za małą prędkość guideingu.
 
 ### 7.3 Rotacja Pola dla Montażu Alt-Az i CASUAL
 

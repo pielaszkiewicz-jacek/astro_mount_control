@@ -7992,13 +7992,11 @@ public:
     }
 
     void applyGuiderCorrection(double ra_correction, double dec_correction) {
-        // Fast check if tracking is active and read current declination (under state_mutex_)
+        // Fast check if tracking is active (under state_mutex_)
         bool is_tracking = false;
-        double current_dec_deg = 0.0;
         {
             std::lock_guard<std::shared_mutex> state_lock(*state_mutex_);
             is_tracking = (state_ == MountStatus::State::TRACKING);
-            current_dec_deg = currentTrackingDeclinationDeg();
         }
         if (!is_tracking) return;
         
@@ -8008,13 +8006,23 @@ public:
         // Clamp in arcseconds (same units as input, consistent with config).
         // RA and Dec corrections both arrive in arcseconds — no unit conversion needed
         // for clamping.
-        double max_correction_arcsec = config_.tracking_config.guider_max_correction;
-        double aggression = config_.tracking_config.guider_aggression;
-        
-        ra_correction = std::clamp(ra_correction * aggression,
+        //
+        // NOTE: do NOT multiply by config_.tracking_config.guider_aggression here.
+        // Every caller already supplies the FINAL correction the guider asked for:
+        //   - ASCOM PulseGuide / INDI GuideNorth..West / LX200 :MGe.. : the driver
+        //     converts the pulse duration at the declared 0.5× sidereal guide rate
+        //     (PHD2 has already applied its aggressiveness when computing the pulse);
+        //   - ST4 guider: St4Guider::correctionToPulseMs() scales the pulse duration
+        //     by the ST4 aggression setting before emitting it.
+        // Scaling again here made the applied guide speed half of the 0.5× reported
+        // to PHD2, so RA calibration (step size derived from the reported rate) moved
+        // the star only half as far as expected and could fail with "star did not
+        // move enough".
+        const double max_correction_arcsec = config_.tracking_config.guider_max_correction;
+        ra_correction = std::clamp(ra_correction,
                                    -max_correction_arcsec,
                                    max_correction_arcsec);
-        dec_correction = std::clamp(dec_correction * aggression,
+        dec_correction = std::clamp(dec_correction,
                                     -max_correction_arcsec,
                                     max_correction_arcsec);
         
@@ -8022,26 +8030,20 @@ public:
         // The tracking loop applies these directly to axis positions (not through rates),
         // which makes the correction magnitude independent of loop frequency (dt).
         //
-        // RA correction: arcsec → degrees of Hour Angle.
-        //   1 arcsec RA = 1/3600 hours RA = 15/3600 degrees HA (at celestial equator).
-        //   On the sky, 1 arcsec of RA at declination δ corresponds to 1/cos(δ) arcsec
-        //   of HA motion. Without the cos(δ) factor, corrections at high declinations
-        //   would be too small, causing the mount to under-correct RA guide errors near
-        //   the celestial pole. With cos(δ) included, a 1 arcsec RA guide error produces
-        //   the correct HA axis movement for ANY declination.
-        double cos_dec = std::cos(current_dec_deg * M_PI / 180.0);
-        // Guard against division by zero or extreme amplification near the poles (|Dec| > 87°).
-        // cos(87°) ≈ 0.052, below which the 1/cos(δ) factor becomes pathologically large.
-        // Clamping to cos(85°) ≈ 0.087 limits the max amplification to ~11.5×, which is
-        // physically conservative — no practical tracking target exceeds |Dec|=85°.
-        if (cos_dec < 0.087) cos_dec = 0.087;
-        // Convert telescope-degree corrections to servo degrees by multiplying
-        // by gear_ratio. The tracking loop adds guider_delta directly to
-        // axis1_position_ which is in servo degrees.
+        // The corrections are ARC-SECONDS OF AXIS ANGLE:
+        //   - ASCOM/INDI/LX200/ST4 convert a timed pulse using the declared 0.5×
+        //     sidereal guide rate: 7.5205 arcsec of axis rotation per second of pulse;
+        //   - PHD2 already folds the declination projection (cos δ) into its calibrated
+        //     pixels-per-ms rate when it computes the pulse duration, so the RA/HA axis
+        //     must rotate by exactly ra_correction arcsec — no extra 1/cos(δ) factor here.
+        // The previous conversion (ra_correction * 15 / 3600 / cos δ) treated the input
+        // as seconds of RA time and added a second declination projection, amplifying
+        // RA pulses by 15/cos(δ) (15× at the equator, ~21× at Dec 45°) — a calibration
+        // step moved the star several times further than planned.
         const double ha_gear_g = haGear();
         const double dec_gear_g = decGear();
-        guider_delta_axis1_ += ra_correction * 15.0 / 3600.0 / cos_dec * ha_gear_g;  // arcsec → servo degrees HA
-        guider_delta_axis2_ += dec_correction / 3600.0 * dec_gear_g;                   // arcsec → servo degrees Dec
+        guider_delta_axis1_ += ra_correction / 3600.0 * ha_gear_g;   // arcsec of HA axis → servo degrees
+        guider_delta_axis2_ += dec_correction / 3600.0 * dec_gear_g; // arcsec of Dec axis → servo degrees
     }
     
     std::tuple<double, double, double> determinePolePosition(double duration_hours) {
@@ -12186,10 +12188,10 @@ private:
 
     // Guider delta corrections — stored as POSITION OFFSETS in degrees.
     // Written by applyGuiderCorrection() under rate_mutex_ as arcsec→deg
-    // conversions (RA: *15/3600, Dec: /3600), read and reset each tracking
-    // loop iteration as direct position additions (not rate modulations).
-    // This position-offset approach ensures correction magnitude is
-    // independent of the loop iteration interval (dt).
+    // conversions (both axes /3600, arcseconds of axis angle), read and reset
+    // each tracking loop iteration as direct position additions (not rate
+    // modulations).  This position-offset approach ensures correction magnitude
+    // is independent of the loop iteration interval (dt).
     double guider_delta_axis1_{0.0};
     double guider_delta_axis2_{0.0};
     // Persistent guider position offset (servo degrees), accumulated from the
