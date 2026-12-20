@@ -599,6 +599,14 @@ const MountStatusComponent = (() => {
       }
       return text;
     };
+    // Dynamic headings ("Recent Errors (3)") cannot be matched by the exact-text
+    // i18n map in localizeStatusPanel(), so translate them directly.
+    const tr8n = (key, fallback) => {
+      if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+        return I18n.t(key, fallback);
+      }
+      return fallback;
+    };
     const fmtTime = (ts) => {
       if (!ts) return '';
       try {
@@ -615,19 +623,19 @@ const MountStatusComponent = (() => {
       ? state.recent_errors.slice(-3)
       : [];
     const transitions = Array.isArray(state.recent_transitions)
-      ? state.recent_transitions.slice(-5)
+      ? state.recent_transitions.slice(-3)
       : [];
 
     let html = '';
     if (reason) {
       html += `
         <div class="stat-row">
-          <span class="stat-label">State Reason</span>
+          <span class="stat-label">${esc(tr8n('status.lbl_state_reason', 'State Reason'))}</span>
           <span class="stat-value ${status === 'ERROR' ? 'danger' : ''}">${esc(reason)}</span>
         </div>`;
     }
     if (errors.length > 0) {
-      html += `<div class="stat-section-label">Recent Errors (last ${errors.length})</div>`;
+      html += `<div class="stat-section-label">${esc(tr8n('status.lbl_recent_errors', 'Recent Errors'))} (${errors.length})</div>`;
       errors.forEach((e) => {
         html += `
         <div class="stat-row">
@@ -638,17 +646,17 @@ const MountStatusComponent = (() => {
     } else if (status === 'ERROR') {
       html += `
         <div class="stat-row">
-          <span class="stat-label">Recent Errors</span>
-          <span class="stat-value muted">none recorded</span>
+          <span class="stat-label">${esc(tr8n('status.lbl_recent_errors', 'Recent Errors'))}</span>
+          <span class="stat-value muted">${esc(tr8n('status.lbl_none_recorded', 'none recorded'))}</span>
         </div>`;
     }
     if (transitions.length > 0) {
-      html += `<div class="stat-section-label">Recent State Changes</div>`;
-      transitions.forEach((t) => {
+      html += `<div class="stat-section-label">${esc(tr8n('status.lbl_recent_state_changes', 'Recent State Changes'))} (${transitions.length})</div>`;
+      transitions.forEach((tr) => {
         html += `
         <div class="stat-row">
-          <span class="stat-label">${esc(fmtTime(t.timestamp))}</span>
-          <span class="stat-value">${esc(t.from)} → ${esc(t.to)}${t.reason ? ' · ' + esc(t.reason) : ''}</span>
+          <span class="stat-label">${esc(fmtTime(tr.timestamp))}</span>
+          <span class="stat-value">${esc(tr.from)} → ${esc(tr.to)}${tr.reason ? ' · ' + esc(tr.reason) : ''}</span>
         </div>`;
       });
     }
