@@ -2720,6 +2720,8 @@ TEST_F(MountControllerTest, StateHistoryRecordsTransitionsAndErrors) {
 
     const auto transitions = controller_->getRecentStateTransitions(16);
     ASSERT_FALSE(transitions.empty());
+    EXPECT_FALSE(transitions.front().reason.empty())
+        << "The initial state must be recorded with a reason (Controller initialized)";
     EXPECT_EQ(transitions.back().to, MountController::MountStatus::State::ERROR);
     EXPECT_EQ(transitions.back().reason, st.error_message);
     EXPECT_EQ(controller_->getStateReason(), st.error_message);

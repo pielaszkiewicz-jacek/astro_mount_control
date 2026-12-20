@@ -10334,6 +10334,21 @@ public:
             history_initialized_ = true;
             history_last_state_ = st;
             history_last_error_ = error_msg;
+            // Record the initial state as a transition too, so the Web UI has
+            // a reason to show right after startup (before the first change).
+            MountController::StateTransition tr;
+            tr.timestamp = now;
+            tr.from = MountStatus::State::UNINITIALIZED;
+            tr.to = st;
+            tr.reason = !error_msg.empty() ? error_msg : "Controller initialized";
+            transition_history_.push_back(tr);
+            if (st == MountStatus::State::ERROR) {
+                MountController::StateError err;
+                err.timestamp = now;
+                err.from = MountStatus::State::UNINITIALIZED;
+                err.message = tr.reason;
+                error_history_.push_back(err);
+            }
             return;
         }
         if (st != history_last_state_) {
