@@ -2937,6 +2937,7 @@ public:
             drive_enable_flicker_count_[0] = 0;
             drive_enable_flicker_count_[1] = 0;
             stall_check_initialized_ = false;
+            last_stall_guide_ms_ = 0;
             last_stall_drive1_ = 0.0;
             last_stall_drive2_ = 0.0;
             last_stall_target1_ = 0.0;
@@ -5131,6 +5132,23 @@ public:
                                         // agnostic: an EQUATORIAL mount with imperfect
                                         // polar alignment, refraction or flexure has a
                                         // non-zero Dec correction exactly like CUSTOM.
+                                        //
+                                        // The same applies to EVERY applied guider
+                                        // correction, whatever its size: PHD2's RA
+                                        // calibration pulse train cancels the sidereal
+                                        // advance, so over a 10 s window the target
+                                        // creeps only ~3.85° while the drive follows and
+                                        // is pulled back by each pulse (net movement
+                                        // ~0.35°).  The old step-size threshold (>5°
+                                        // servo) no longer caught the 1:1-scaled pulses
+                                        // (0.4–0.6° servo each), so the detector falsely
+                                        // latched ERROR "Drive stall — position feedback
+                                        // frozen" during calibration.  Restart the window
+                                        // on every correction instead.
+                                        const int64_t guider_ms =
+                                            last_guider_correction_ms_.load(std::memory_order_relaxed);
+                                        const bool guider_step =
+                                            (guider_ms != last_stall_guide_ms_);
                                         const double step1 = stall_check_initialized_
                                             ? std::abs(new_axis1_target - last_seen_target1_) : 0.0;
                                         const double step2 = stall_check_initialized_
@@ -5139,7 +5157,8 @@ public:
                                         constexpr double kStallStepResetAxis2ServoDeg = 0.2;  // ~2" telescope
                                         const bool commanded_step =
                                             (step1 > kStallStepResetAxis1ServoDeg) ||
-                                            (step2 > kStallStepResetAxis2ServoDeg);
+                                            (step2 > kStallStepResetAxis2ServoDeg) ||
+                                            guider_step;
 
                                         if (!stall_check_initialized_) {
                                             stall_check_initialized_ = true;
@@ -5148,13 +5167,16 @@ public:
                                             last_stall_target1_ = new_axis1_target;
                                             last_stall_target2_ = new_axis2_target;
                                             last_stall_check_ = now_stall;
+                                            last_stall_guide_ms_ = guider_ms;
                                         } else if (commanded_step) {
-                                            // Restart the window: the target just stepped.
+                                            // Restart the window: the target just stepped
+                                            // or a guider correction was applied.
                                             last_stall_drive1_ = drv1;
                                             last_stall_drive2_ = drv2;
                                             last_stall_target1_ = new_axis1_target;
                                             last_stall_target2_ = new_axis2_target;
                                             last_stall_check_ = now_stall;
+                                            last_stall_guide_ms_ = guider_ms;
                                         } else {
                                             const double elapsed =
                                                 std::chrono::duration<double>(now_stall - last_stall_check_).count();
@@ -5220,6 +5242,7 @@ public:
                                                 last_stall_target1_ = new_axis1_target;
                                                 last_stall_target2_ = new_axis2_target;
                                                 last_stall_check_ = now_stall;
+                                                last_stall_guide_ms_ = guider_ms;
                                             }
                                         }
                                         last_seen_target1_ = new_axis1_target;
@@ -8044,6 +8067,11 @@ public:
         const double dec_gear_g = decGear();
         guider_delta_axis1_ += ra_correction / 3600.0 * ha_gear_g;   // arcsec of HA axis → servo degrees
         guider_delta_axis2_ += dec_correction / 3600.0 * dec_gear_g; // arcsec of Dec axis → servo degrees
+        if (ra_correction != 0.0 || dec_correction != 0.0) {
+            // Let the drive-stall detector know the target was deliberately
+            // shifted (see the stall block in the tracking loop).
+            last_guider_correction_ms_.store(steadyNowMs(), std::memory_order_relaxed);
+        }
     }
     
     std::tuple<double, double, double> determinePolePosition(double duration_hours) {
@@ -12985,6 +13013,12 @@ private:
     size_t diag_log_counter_{0};
     int dec_desync_count_{0};   // consecutive Dec-axis desync detections
     // Drive-stall detection (frozen position feedback while motion is commanded).
+    // Timestamp (steady clock, ms) of the last applied guider correction.  The
+    // stall detector restarts its observation window whenever this changes —
+    // guider pulses deliberately move the target and a calibration pulse train
+    // can leave the drive with almost no net displacement over 10 s.
+    std::atomic<int64_t> last_guider_correction_ms_{0};
+    int64_t last_stall_guide_ms_{0};
     double last_stall_drive1_{0.0};
     double last_stall_drive2_{0.0};
     // Commanded target at the start of the current stall-check window.  Used to
