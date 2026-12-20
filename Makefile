@@ -45,8 +45,22 @@ localuser:
 	          "$(LOCALUSER_DIR)"/run \
 	          "$(LOCALUSER_DIR)"/certs \
 	          "$(LOCALUSER_DIR)"/scripts
+	# Binaria są podmieniane przez rm + cp: zwykłe 'cp' na plik, który jest
+	# aktualnie uruchomiony (usługa systemd), kończy się błędem
+	# "Text file busy" (ETXTBSY) i po cichu zostawiał starą binarkę.
+	# rm usuwa wpis katalogowy (działa też na działającym pliku), a cp tworzy
+	# nowy plik z nowym inode; usługa nadal działa na starej wersji aż do
+	# restartu (scripts/restart_services.sh).
 	@if [ -d build/bin ]; then \
-	    cp -v build/bin/astro_* "$(LOCALUSER_DIR)"/bin/ 2>/dev/null || true; \
+	    for f in build/bin/astro_*; do \
+	        [ -f "$$f" ] || continue; \
+	        dest="$(LOCALUSER_DIR)/bin/$$(basename "$$f")"; \
+	        rm -f "$$dest"; \
+	        if cp -v "$$f" "$$dest"; then :; else \
+	            echo "  BŁĄD: nie udało się skopiować $$f → $$dest"; exit 1; \
+	        fi; \
+	        chmod 755 "$$dest" || true; \
+	    done; \
 	else \
 	    echo "  UWAGA: brak build/bin — uruchom najpierw 'make build'."; \
 	fi
