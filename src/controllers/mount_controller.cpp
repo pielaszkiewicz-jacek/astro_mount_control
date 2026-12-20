@@ -1524,6 +1524,14 @@ public:
                                axis1_target_, axis2_target_, axis1_position_, axis2_position_);
 
                 // Apply per-axis rotation direction inversion after soft limit check
+                // A slew interrupts any in-flight meridian flip and re-points the
+                // telescope to the natural pier side.  Clear the flip flags so the
+                // UI/status stops reporting "flip in progress" and the soft-limit /
+                // flip-trigger gating re-enables (a slew previously left
+                // meridian_flip_in_progress_ latched true).
+                meridian_flip_in_progress_ = false;
+                meridian_flip_pending_ = false;
+                meridian_flipped_ = false;
                 state_ = MountStatus::State::SLEWING;
                 slew_count_++;
             }  // state_mutex_ released
@@ -1636,6 +1644,9 @@ public:
                 }
                 axis1_target_ = unwound_tel * ha_gear - home_offset_axis1_;
                 axis2_target_ = axis2_position_ - home_offset_axis2_;  // hold Dec
+                meridian_flip_in_progress_ = false;
+                meridian_flip_pending_ = false;
+                meridian_flipped_ = false;
                 state_ = MountStatus::State::SLEWING;
                 slew_count_++;
                 MOUNT_LOG_INFO("unwindHa: rotating HA {:.1f}° → {:.1f}° (one full turn toward zero winding)",
@@ -1842,6 +1853,9 @@ public:
                                "(servo) | current=({:.2f}°, {:.2f}°)",
                                axis1_target_, axis2_target_, axis1_position_, axis2_position_);
 
+                meridian_flip_in_progress_ = false;
+                meridian_flip_pending_ = false;
+                meridian_flipped_ = false;
                 state_ = MountStatus::State::SLEWING;
             }  // state_mutex_ released
             
@@ -2602,6 +2616,11 @@ public:
             axis1_rate_ = axis1_tracking_rate;
             axis2_rate_ = axis2_tracking_rate;
             
+            // A fresh tracking start is never mid-flip: clear the in-progress /
+            // pending flags so a stale interrupted flip cannot block the trigger
+            // or leave the UI stuck on "flip in progress".
+            meridian_flip_in_progress_ = false;
+            meridian_flip_pending_ = false;
             state_ = MountStatus::State::TRACKING;
             track_count_++;
             
@@ -4274,7 +4293,10 @@ public:
                         
                         MOUNT_LOG_INFO("Meridian flip complete: HA={:.2f}°, Dec={:.2f}°, pier_side={}",
                                  axis1_position_, axis2_position_, pier_side_);
-                    } else {
+                    } else if (flip_log_counter_ % 50 == 0) {
+                        // Throttled (same cadence as the reached branch above):
+                        // this branch runs on every calc iteration while the flip
+                        // is incomplete and used to flood the journal at ~50 Hz.
                         MOUNT_LOG_INFO("Flip in progress: d1={:.1f} d2={:.1f} a1={:.1f} a2={:.1f} t1={:.1f} t2={:.1f}",
                                  d1, d2, axis1_position_, axis2_position_, flip_ha_target_, flip_dec_target_);
                     }
@@ -6503,6 +6525,14 @@ public:
             if (config_.mount_config.mount_type == config::MountType::EQUATORIAL) {
                 // axis1 = HA (telescope degrees, normalized to [0°,360°))
                 double ha_deg = raw_tel_axis1;
+                // After a meridian flip the telescope physically sits 180° away
+                // from the astronomical hour angle.  Undo that offset before
+                // deriving RA = LST - HA, otherwise the reported RA (and hence
+                // the ASCOM RightAscension) jumps 12h after the flip and clients
+                // such as PHD2 see a different object.
+                if (meridian_flipped_) ha_deg += 180.0;
+                ha_deg = std::fmod(ha_deg, 360.0);
+                if (ha_deg < 0.0) ha_deg += 360.0;
                 if (ha_deg > 180.0) ha_deg -= 360.0;
                 const double ha_hours = ha_deg / 15.0;
                 const double lst = core::AstronomicalCalculations::calculateLST(
