@@ -583,6 +583,79 @@ const MountStatusComponent = (() => {
   }
 
   /**
+   * Render the state-transition diagnostics: the reason of the current state
+   * (e.g. the error message that put the controller into ERROR) and the last
+   * three errors.  All dynamic text is escaped — error messages are free-form
+   * strings from the controller.
+   *
+   * @param {object} state - Formatted controller state from the API
+   * @returns {string} HTML fragment
+   */
+  function renderStateDiagnostics(state) {
+    const esc = (s) => {
+      const text = String(s == null ? '' : s);
+      if (typeof Utils !== 'undefined' && typeof Utils.escapeHtml === 'function') {
+        return Utils.escapeHtml(text);
+      }
+      return text;
+    };
+    const fmtTime = (ts) => {
+      if (!ts) return '';
+      try {
+        return (typeof Utils !== 'undefined' && Utils.formatTime)
+          ? Utils.formatTime(ts)
+          : new Date(ts).toLocaleTimeString();
+      } catch (e) {
+        return String(ts);
+      }
+    };
+    const status = String(state.status || '').toUpperCase();
+    const reason = String(state.state_reason || '').trim();
+    const errors = Array.isArray(state.recent_errors)
+      ? state.recent_errors.slice(-3)
+      : [];
+    const transitions = Array.isArray(state.recent_transitions)
+      ? state.recent_transitions.slice(-5)
+      : [];
+
+    let html = '';
+    if (reason) {
+      html += `
+        <div class="stat-row">
+          <span class="stat-label">State Reason</span>
+          <span class="stat-value ${status === 'ERROR' ? 'danger' : ''}">${esc(reason)}</span>
+        </div>`;
+    }
+    if (errors.length > 0) {
+      html += `<div class="stat-section-label">Recent Errors (last ${errors.length})</div>`;
+      errors.forEach((e) => {
+        html += `
+        <div class="stat-row">
+          <span class="stat-label">${esc(fmtTime(e.timestamp))}</span>
+          <span class="stat-value danger">${esc(e.message)}</span>
+        </div>`;
+      });
+    } else if (status === 'ERROR') {
+      html += `
+        <div class="stat-row">
+          <span class="stat-label">Recent Errors</span>
+          <span class="stat-value muted">none recorded</span>
+        </div>`;
+    }
+    if (transitions.length > 0) {
+      html += `<div class="stat-section-label">Recent State Changes</div>`;
+      transitions.forEach((t) => {
+        html += `
+        <div class="stat-row">
+          <span class="stat-label">${esc(fmtTime(t.timestamp))}</span>
+          <span class="stat-value">${esc(t.from)} → ${esc(t.to)}${t.reason ? ' · ' + esc(t.reason) : ''}</span>
+        </div>`;
+      });
+    }
+    return html;
+  }
+
+  /**
    * Update the mount status card with new state data.
    * Called by the main app's polling loop.
    *
@@ -646,6 +719,7 @@ const MountStatusComponent = (() => {
           <span class="stat-label">Time to Meridian</span>
           <span class="stat-value">${formatNumber(state.time_to_meridian, 2)} h</span>
         </div>
+        ${renderStateDiagnostics(state)}
       `;
     }
 
@@ -841,6 +915,9 @@ const MountStatusComponent = (() => {
     'Inactive': 'status.lbl_inactive',
     'Done': 'status.lbl_done',
     'Not tracking any object': 'status.lbl_not_tracking',
+    'State Reason': 'status.lbl_state_reason',
+    'Recent Errors': 'status.lbl_recent_errors',
+    'Recent State Changes': 'status.lbl_recent_state_changes',
   };
 
   function localizeStatusPanel() {

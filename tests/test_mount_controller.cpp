@@ -2686,6 +2686,45 @@ TEST_F(MountControllerTest, MeridianFlipTriggeredByAxis1Winding) {
               config_.safety_config.max_winding_axis1_degrees + 1.0);
 }
 
+// State-transition diagnostics: every state change is recorded together with
+// the reason that caused it, and an ERROR transition is also kept in the
+// "last 3 errors" history so the Web UI can show why the mount stopped.
+TEST_F(MountControllerTest, StateHistoryRecordsTransitionsAndErrors) {
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.soft_limit_deceleration_degrees = 0.0;  // no decel
+    config_.safety_config.soft_limit_tracking_rate_factor = 0.1;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    config_.mount_config.max_tracking_rate = 30.0;
+    config_.mount_config.tracking_mode = "velocity";
+    controller_->initialize(config_);
+
+    // Track past the +270° stop → the tracking loop latches ERROR with the
+    // soft-limit message.
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 269.0))
+        << "Could not accumulate the HA coordinate close to +270°";
+    ASSERT_TRUE(controller_->startTracking(raForHaDegrees(config_, -91.0), 0.0,
+                                           config::TrackingMode::CUSTOM))
+        << "startTracking at HA=269° should be accepted";
+    std::this_thread::sleep_for(1500ms);
+
+    const auto st = controller_->getStatus();  // polls and records the transition
+    ASSERT_EQ(st.state, MountController::MountStatus::State::ERROR);
+    ASSERT_FALSE(st.error_message.empty());
+
+    const auto errors = controller_->getRecentErrors(3);
+    ASSERT_FALSE(errors.empty()) << "ERROR transition must be kept in the error history";
+    EXPECT_EQ(errors.back().message, st.error_message);
+    EXPECT_EQ(errors.back().from, MountController::MountStatus::State::TRACKING);
+
+    const auto transitions = controller_->getRecentStateTransitions(16);
+    ASSERT_FALSE(transitions.empty());
+    EXPECT_EQ(transitions.back().to, MountController::MountStatus::State::ERROR);
+    EXPECT_EQ(transitions.back().reason, st.error_message);
+    EXPECT_EQ(controller_->getStateReason(), st.error_message);
+}
+
 // With meridian_flip_meridian_trigger_enabled=false the meridian crossing must
 // not arm a flip while the winding is still below max_winding_axis1_degrees.
 TEST_F(MountControllerTest, MeridianCrossingTriggerCanBeDisabled) {

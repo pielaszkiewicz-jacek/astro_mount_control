@@ -217,6 +217,24 @@ public:
         std::string error_message;
     };
 
+    /// One recorded controller state change and the reason that caused it.
+    /// Collected automatically by the controller and exposed through gRPC/Web
+    /// so an operator can see WHY the mount entered its current state.
+    struct StateTransition {
+        std::chrono::system_clock::time_point timestamp;
+        MountStatus::State from{MountStatus::State::UNINITIALIZED};
+        MountStatus::State to{MountStatus::State::UNINITIALIZED};
+        std::string reason;   ///< Error message or command/description that caused it
+    };
+
+    /// One recorded error (a transition into ERROR, or a new error message
+    /// raised while already in ERROR).  The controller keeps the last 3.
+    struct StateError {
+        std::chrono::system_clock::time_point timestamp;
+        MountStatus::State from{MountStatus::State::UNINITIALIZED};
+        std::string message;
+    };
+
     /// One velocity measurement sampled from the controller status.
     struct VelocityHistorySample {
         std::chrono::system_clock::time_point timestamp;
@@ -309,6 +327,17 @@ public:
      * @return Mount status
      */
     MountStatus getStatus() const;
+
+    /// Reason of the current state (description/error message of the most
+    /// recent transition; empty when nothing has been recorded yet).
+    std::string getStateReason() const;
+
+    /// Most recent state transitions, oldest first, capped at max_count.
+    std::vector<StateTransition> getRecentStateTransitions(size_t max_count = 16) const;
+
+    /// Most recent errors (transitions into ERROR / new error messages),
+    /// oldest first, capped at max_count (default 3 — the UI shows the last 3).
+    std::vector<StateError> getRecentErrors(size_t max_count = 3) const;
 
     /**
      * @brief Read live axis positions from the HAL hardware and update cached state.

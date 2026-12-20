@@ -310,6 +310,33 @@ message ControllerState {
     double axis1_winding = 49;
     // Degrees left before the axis1 winding stop (negative = already past it).
     double axis1_winding_margin = 50;
+
+    // === State-transition diagnostics ===
+    // Why the controller is in its current state: the error message for an
+    // error transition, the operator command that triggered it, or a generic
+    // description.  Empty until the first transition is recorded.
+    string state_reason = 51;
+    // Most recent state changes, oldest first (newest last).
+    repeated StateTransition recent_transitions = 52;
+    // Last (up to three) errors that put the controller into ERROR,
+    // oldest first.  Clients show these when the state is ERROR.
+    repeated StateError recent_errors = 53;
+}
+
+// One recorded controller state change and the reason that caused it.
+message StateTransition {
+    google.protobuf.Timestamp timestamp = 1;
+    string from_state = 2;   // State the controller left (e.g. "TRACKING")
+    string to_state = 3;     // State entered (e.g. "ERROR")
+    string reason = 4;       // Error message / command / description
+}
+
+// One recorded error (transition into ERROR or a new error message raised
+// while already in ERROR).
+message StateError {
+    google.protobuf.Timestamp timestamp = 1;
+    string from_state = 2;   // State the controller was in before the error
+    string message = 3;      // Error description
 }
 
 // One velocity measurement sampled from the controller status.

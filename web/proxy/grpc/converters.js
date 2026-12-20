@@ -6,6 +6,20 @@
 'use strict';
 
 /**
+ * Convert a protobuf Timestamp ({ seconds, nanos }) to an ISO-8601 string.
+ * Returns null when the timestamp is missing.
+ */
+function formatProtoTimestamp(ts) {
+  if (!ts) return null;
+  if (typeof ts === 'string') return ts;
+  if (ts.seconds !== undefined && ts.seconds !== null) {
+    const ms = Number(ts.seconds) * 1000 + Math.floor(Number(ts.nanos || 0) / 1e6);
+    return new Date(ms).toISOString();
+  }
+  return null;
+}
+
+/**
  * Format the mount controller state for JSON response.
  */
 function formatState(state) {
@@ -135,6 +149,21 @@ function formatState(state) {
       ? new Date(state.state_time.seconds * 1000).toISOString()
       : new Date().toISOString(),
     error: state.error_message || '',
+
+    // --- State-transition diagnostics: why the controller is in this state ---
+    state_reason: state.state_reason || '',
+    recent_transitions: (state.recent_transitions || []).map((t) => ({
+      timestamp: formatProtoTimestamp(t.timestamp),
+      from: t.from_state || '',
+      to: t.to_state || '',
+      reason: t.reason || '',
+    })),
+    // Last (up to three) errors — displayed by the UI when the mount is in ERROR.
+    recent_errors: (state.recent_errors || []).map((e) => ({
+      timestamp: formatProtoTimestamp(e.timestamp),
+      from: e.from_state || '',
+      message: e.message || '',
+    })),
   };
 }
 

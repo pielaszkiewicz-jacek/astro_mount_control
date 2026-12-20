@@ -3641,9 +3641,15 @@ public:
                         if (!meridian_flip_pending_ && !meridian_flip_in_progress_ &&
                             (meridian_crossed || winding_exceeded)) {
                             const double dec_gear_chk = decGear();
-                            double folded_dec_chk = std::fmod(axis2_position_ / dec_gear_chk, 360.0);
-                            if (folded_dec_chk > 180.0) folded_dec_chk -= 360.0;
-                            else if (folded_dec_chk < -180.0) folded_dec_chk += 360.0;
+                            // Fold the raw axis reading to the canonical sky
+                            // declination [-90°, +90°] (same rule as the display and
+                            // the soft-limit check).  The Dec axis can sit in the
+                            // "over the pole" branch where raw = 180° - Dec (e.g.
+                            // raw 124.07° means Dec +55.93°); comparing the raw value
+                            // made the near-pole / Dec-limit checks reject a valid
+                            // flip ("Meridian flip suppressed ... outside Dec limits").
+                            const double folded_dec_chk =
+                                foldDecLike(axis2_position_ / dec_gear_chk);
                             const double flipped_dec_chk =
                                 flipDecAxisValue(folded_dec_chk,
                                                  config_.safety_config.meridian_flip_dec_mode);
@@ -6012,6 +6018,10 @@ public:
         // error_message is populated by setErrorCallback or error handlers
         // It's stored separately and attached to the status here
         status.error_message = error_message_;
+        // Keep the state-transition / error history up to date even when no
+        // explicit notifyStatusChanged() fires (the main loop polls getStatus()
+        // every ~100 ms).
+        recordStateHistory(state_, error_message_);
         
         // Meridian flip status
         status.meridian_flip_pending = meridian_flip_pending_;
@@ -10248,6 +10258,7 @@ public:
                 status.env_humidity = env_humidity_;
             }
         }
+        recordStateHistory(status.state, status.error_message);
         if (status_callback_) {
             status_callback_(status);
         }
@@ -10272,6 +10283,132 @@ public:
         if (error_callback_) {
             error_callback_(msg);
         }
+    }
+
+    // ============================================
+    // State-transition / error history
+    // ============================================
+    //
+    // Every state change is recorded together with the reason that caused it:
+    // the error message for error transitions, an operator command hint
+    // (noteCommandReason()), or a generic description.  The last
+    // kTransitionHistoryMax transitions and the last kErrorHistoryMax (3)
+    // errors are kept and exposed through gRPC/Web so an operator can see WHY
+    // the mount entered its current state.  Previously the cause only existed
+    // in the volatile journal/ramlog and was lost on rotation/reboot.
+
+    static constexpr size_t kTransitionHistoryMax = 16;
+    static constexpr size_t kErrorHistoryMax = 3;
+
+    /// Record a command hint ("Stop command", "Park command", ...) used as the
+    /// reason of the next state transition.  Ignored when stale (> 5 s).
+    void noteCommandReason(const std::string& reason) {
+        std::lock_guard<std::mutex> lock(history_mutex_);
+        pending_reason_hint_ = reason;
+        pending_reason_hint_time_ = std::chrono::steady_clock::now();
+    }
+
+    static const char* defaultStateReason(MountStatus::State st) {
+        switch (st) {
+            case MountStatus::State::IDLE:           return "Mount is idle";
+            case MountStatus::State::SLEWING:        return "Slew in progress";
+            case MountStatus::State::TRACKING:       return "Tracking started";
+            case MountStatus::State::MERIDIAN_FLIP:  return "Meridian flip in progress";
+            case MountStatus::State::PARKING:        return "Parking in progress";
+            case MountStatus::State::PARKED:         return "Park position reached";
+            case MountStatus::State::ERROR:          return "Controller entered ERROR state";
+            case MountStatus::State::INITIALIZING:   return "Initializing";
+            case MountStatus::State::UNINITIALIZED:
+            default:                                 return "State changed";
+        }
+    }
+
+    /// Observe the current state/error message and record a transition when the
+    /// state changed (or a new error appeared while in ERROR).
+    /// Thread-safe: callable from getStatus() (shared lock held) and from
+    /// notifyStatusChanged().
+    void recordStateHistory(MountStatus::State st, const std::string& error_msg) const {
+        std::lock_guard<std::mutex> lock(history_mutex_);
+        const auto now = std::chrono::system_clock::now();
+        if (!history_initialized_) {
+            history_initialized_ = true;
+            history_last_state_ = st;
+            history_last_error_ = error_msg;
+            return;
+        }
+        if (st != history_last_state_) {
+            std::string reason = error_msg;
+            if (!reason.empty()) {
+                pending_reason_hint_.clear();
+            } else {
+                const bool hint_fresh =
+                    !pending_reason_hint_.empty() &&
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - pending_reason_hint_time_).count() < 5.0;
+                if (hint_fresh) reason = pending_reason_hint_;
+                pending_reason_hint_.clear();
+                if (reason.empty()) reason = defaultStateReason(st);
+            }
+            MountController::StateTransition tr;
+            tr.timestamp = now;
+            tr.from = history_last_state_;
+            tr.to = st;
+            tr.reason = reason;
+            transition_history_.push_back(tr);
+            while (transition_history_.size() > kTransitionHistoryMax) {
+                transition_history_.pop_front();
+            }
+            if (st == MountStatus::State::ERROR) {
+                MountController::StateError err;
+                err.timestamp = now;
+                err.from = history_last_state_;
+                err.message = reason;
+                error_history_.push_back(err);
+                while (error_history_.size() > kErrorHistoryMax) {
+                    error_history_.pop_front();
+                }
+            }
+            history_last_state_ = st;
+            history_last_error_ = error_msg;
+            return;
+        }
+        // Same state: a changed error message while in ERROR is still a new error.
+        if (st == MountStatus::State::ERROR && !error_msg.empty() &&
+            error_msg != history_last_error_) {
+            MountController::StateError err;
+            err.timestamp = now;
+            err.from = st;
+            err.message = error_msg;
+            error_history_.push_back(err);
+            while (error_history_.size() > kErrorHistoryMax) {
+                error_history_.pop_front();
+            }
+        }
+        history_last_error_ = error_msg;
+    }
+
+    std::string getStateReason() const {
+        std::lock_guard<std::mutex> lock(history_mutex_);
+        if (transition_history_.empty()) return {};
+        return transition_history_.back().reason;
+    }
+
+    std::vector<MountController::StateTransition> getRecentStateTransitions(size_t max_count) const {
+        std::lock_guard<std::mutex> lock(history_mutex_);
+        const size_t n = (max_count < transition_history_.size())
+                             ? max_count : transition_history_.size();
+        return std::vector<MountController::StateTransition>(
+            transition_history_.end() - static_cast<std::ptrdiff_t>(n),
+            transition_history_.end());
+    }
+
+    std::vector<MountController::StateError> getRecentErrors(size_t max_count) const {
+        std::lock_guard<std::mutex> lock(history_mutex_);
+        const size_t n = (max_count < error_history_.size())
+                             ? max_count : error_history_.size();
+        return std::vector<MountController::StateError>(
+            error_history_.end() - static_cast<std::ptrdiff_t>(n),
+            error_history_.end());
     }
     
     // ============================================
@@ -10784,10 +10921,11 @@ private:
 
         // Dec flip: complement (180° - Dec) on the folded telescope Dec, then
         // resolved to the equivalent nearest the current physical Dec position.
+        // The fold is the canonical one (foldDecLike: [-90°, +90°]) — the raw
+        // axis reading may be in the "over the pole" branch (raw = 180° - Dec),
+        // which must not leak into the flip math or its validation.
         const double cur_dec_tel = axis2_position_ / dec_gear;
-        double folded_dec = std::fmod(cur_dec_tel, 360.0);
-        if (folded_dec > 180.0) folded_dec -= 360.0;
-        else if (folded_dec < -180.0) folded_dec += 360.0;
+        const double folded_dec = foldDecLike(cur_dec_tel);
         const double flipped_dec_tel =
             flipDecAxisValue(folded_dec, config_.safety_config.meridian_flip_dec_mode);
 
@@ -10800,21 +10938,24 @@ private:
 
         // --- Validate the commanded target (telescope degrees) ---
         const double ha_tel = flip_ha_target_ / ha_gear;
-        // Compare the RAW axis reading (no folding): in "complement" mode the
-        // correct target legitimately lies outside ±90°, so folding would hide
-        // an out-of-range target instead of rejecting it.
+        // Dec is validated on the CANONICAL (folded) declination produced by
+        // flipDecAxisValue(): the raw axis reading can be in the "over the pole"
+        // branch (raw = 180° - Dec, e.g. 124.07° ≡ +55.93°) and validating the raw
+        // value rejected valid flips.  "complement" mode deliberately yields a
+        // value outside ±90° (pair it with soft_limit_axis2 covering e.g. [-5°, 185°]).
         const double dec_tel = flip_dec_target_ / dec_gear;
         const SoftLimitPolicy flip_policy =
             softLimitPolicyFor(config_.mount_config.mount_type,
                                config_.mount_config.axis_convention);
         const bool limits_on = config_.safety_config.soft_limits_enabled;
-        const bool finite = std::isfinite(ha_tel) && std::isfinite(dec_tel);
+        const bool finite = std::isfinite(ha_tel) && std::isfinite(dec_tel) &&
+                            std::isfinite(flipped_dec_tel);
         const bool ha_ok = !limits_on ||
             (ha_tel >= config_.safety_config.soft_limit_axis1_min - 1e-9 &&
              ha_tel <= config_.safety_config.soft_limit_axis1_max + 1e-9);
         const bool dec_ok = !limits_on || !flip_policy.limit_axis2 ||
-            (dec_tel >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
-             dec_tel <= config_.safety_config.soft_limit_axis2_max + 1e-9);
+            (flipped_dec_tel >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
+             flipped_dec_tel <= config_.safety_config.soft_limit_axis2_max + 1e-9);
 
         // Winding limits (rotation from Home, telescope frame).  The flip target
         // must land inside the configured acceptable winding for BOTH axes,
@@ -12367,6 +12508,16 @@ private:
     // Field rotation time tracking (non-static, per-instance)
     mutable double last_field_rotation_time_;
     
+    // State-transition / error history (see recordStateHistory()).
+    mutable std::mutex history_mutex_;
+    mutable std::deque<MountController::StateTransition> transition_history_;
+    mutable std::deque<MountController::StateError> error_history_;
+    mutable MountStatus::State history_last_state_{MountStatus::State::UNINITIALIZED};
+    mutable bool history_initialized_{false};
+    mutable std::string history_last_error_;
+    mutable std::string pending_reason_hint_;
+    mutable std::chrono::steady_clock::time_point pending_reason_hint_time_{};
+
     // Meridian flip tracking
     bool meridian_flip_pending_{false};
     std::chrono::steady_clock::time_point meridian_flip_pending_time_;
@@ -12461,42 +12612,64 @@ void MountController::shutdown() {
 }
 
 bool MountController::slewToEquatorial(double ra, double dec) {
+    pimpl->noteCommandReason("Slew command (equatorial)");
     return pimpl->slewToEquatorial(ra, dec);
 }
 
 bool MountController::slewToHorizontal(double altitude, double azimuth) {
+    pimpl->noteCommandReason("Slew command (horizontal)");
     return pimpl->slewToHorizontal(altitude, azimuth);
 }
 
 bool MountController::syncToEquatorial(double ra, double dec) {
+    pimpl->noteCommandReason("Sync command (equatorial)");
     return pimpl->syncToEquatorial(ra, dec);
 }
 
 bool MountController::startTracking(double ra, double dec, config::TrackingMode mode,
                                     double customRateRaArcsecPerSec,
                                     double customRateDecArcsecPerSec) {
+    pimpl->noteCommandReason("Tracking command");
     return pimpl->startTracking(ra, dec, mode,
                                 customRateRaArcsecPerSec, customRateDecArcsecPerSec);
 }
 
 void MountController::stop() {
+    pimpl->noteCommandReason("Stop command");
     pimpl->stop();
 }
 
 void MountController::park() {
+    pimpl->noteCommandReason("Park command");
     pimpl->park();
 }
 
 void MountController::unpark() {
+    pimpl->noteCommandReason("Unpark command");
     pimpl->unpark();
 }
 
 void MountController::clearErrors() {
+    pimpl->noteCommandReason("Errors cleared by operator");
     pimpl->clearErrors();
 }
 
 MountController::MountStatus MountController::getStatus() const {
     return pimpl->getStatus();
+}
+
+std::string MountController::getStateReason() const {
+    return pimpl->getStateReason();
+}
+
+std::vector<MountController::StateTransition>
+MountController::getRecentStateTransitions(size_t max_count) const {
+    return pimpl->getRecentStateTransitions(max_count);
+}
+
+std::vector<MountController::StateError>
+MountController::getRecentErrors(size_t max_count) const {
+    return pimpl->getRecentErrors(max_count);
 }
 
 MountController::VelocityHistoryResult MountController::getVelocityHistory(
@@ -12800,6 +12973,7 @@ void MountController::clearEphemerisCache() {
 }
 
 bool MountController::home(const ::astro_mount::MountHomingRequest& request) {
+    pimpl->noteCommandReason("Home command");
     bool result = pimpl->home(request);
     if (result) {
         pimpl->notifyStatusChanged();
@@ -12812,6 +12986,7 @@ bool MountController::home(const ::astro_mount::MountHomingRequest& request) {
 // ============================================
 
 bool MountController::executeMeridianFlip() {
+    pimpl->noteCommandReason("Manual meridian flip command");
     return pimpl->executeMeridianFlip();
 }
 

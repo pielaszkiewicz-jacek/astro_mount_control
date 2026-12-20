@@ -418,7 +418,7 @@
         "longitude": 21.0,
         "max_slew_rate": 4000.0,
         "max_tracking_rate": 1.7,
-        "max_winding_axis1_degrees": 360.0,
+        "max_winding_axis1_degrees": 270.0,
         "max_winding_axis2_degrees": 180.0,
         "meridian_flip_delay_minutes": 5.0,
         "meridian_flip_enabled": true,

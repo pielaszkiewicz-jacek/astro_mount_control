@@ -49,6 +49,25 @@ google::protobuf::Timestamp velocityHistoryTimePointToTimestamp(
     ts.set_nanos(static_cast<int32_t>(nanos.count()));
     return ts;
 }
+
+/// Name of the internal controller state for the state-transition diagnostics
+/// (ControllerState.recent_transitions / recent_errors).
+const char* internalStateName(
+    controllers::MountController::MountStatus::State st) {
+    using State = controllers::MountController::MountStatus::State;
+    switch (st) {
+        case State::UNINITIALIZED: return "UNINITIALIZED";
+        case State::INITIALIZING:  return "INITIALIZING";
+        case State::IDLE:          return "IDLE";
+        case State::SLEWING:       return "SLEWING";
+        case State::TRACKING:      return "TRACKING";
+        case State::MERIDIAN_FLIP: return "MERIDIAN_FLIP";
+        case State::PARKING:       return "PARKING";
+        case State::PARKED:        return "PARKED";
+        case State::ERROR:         return "ERROR";
+        default:                   return "UNKNOWN";
+    }
+}
 }  // namespace
 
 MountControllerServiceImpl::MountControllerServiceImpl(controllers::MountController& controller)
@@ -332,6 +351,22 @@ grpc::Status MountControllerServiceImpl::GetState(grpc::ServerContext* context,
         }
         bs->set_min_measurements_required(2.0);
         bs->set_min_measurements_for_tpoint(3.0);
+
+        // === State-transition diagnostics: why the controller is in this state ===
+        response->set_state_reason(controller_.getStateReason());
+        for (const auto& tr : controller_.getRecentStateTransitions(8)) {
+            auto* out = response->add_recent_transitions();
+            *out->mutable_timestamp() = velocityHistoryTimePointToTimestamp(tr.timestamp);
+            out->set_from_state(internalStateName(tr.from));
+            out->set_to_state(internalStateName(tr.to));
+            out->set_reason(tr.reason);
+        }
+        for (const auto& er : controller_.getRecentErrors(3)) {
+            auto* out = response->add_recent_errors();
+            *out->mutable_timestamp() = velocityHistoryTimePointToTimestamp(er.timestamp);
+            out->set_from_state(internalStateName(er.from));
+            out->set_message(er.message);
+        }
         
         return grpc::Status::OK;
     } catch (const std::exception& e) {
