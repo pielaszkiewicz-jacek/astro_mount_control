@@ -66,6 +66,12 @@ function formatState(state) {
     meridian_flipped: state.meridian_flipped || false,
     time_to_meridian: state.time_to_meridian || 0,
 
+    // --- Axis1 winding budget: how close the unwrapped HA axis is to its stop ---
+    winding: {
+      axis1: Number(state.axis1_winding) || 0,
+      margin: Number(state.axis1_winding_margin) || 0,
+    },
+
     // --- Environment ---
     temperature: state.temperature || 0,
     pressure: state.pressure || 0,

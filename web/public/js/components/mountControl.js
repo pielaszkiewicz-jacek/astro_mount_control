@@ -559,6 +559,9 @@ const MountControlComponent = (() => {
     const unparkBtn = $('#btn-unpark');
     if (unparkBtn) unparkBtn.addEventListener('click', handleUnpark);
 
+    const unwindBtn = $('#btn-unwind');
+    if (unwindBtn) unwindBtn.addEventListener('click', handleUnwind);
+
     const homeBtn = $('#btn-home');
     if (homeBtn) homeBtn.addEventListener('click', handleHome);
 
@@ -612,6 +615,23 @@ const MountControlComponent = (() => {
       App.showToast(result.message || 'Mount unparked', 'success');
     } catch (err) {
       App.showToast(`Unpark failed: ${err.message}`, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function handleUnwind() {
+    if (!confirm('Rotate the HA axis one full turn toward zero winding?\n' +
+                 'The mount slews ±360° in HA and holds Dec. Continue?')) {
+      return;
+    }
+    const btn = $('#btn-unwind');
+    if (btn) btn.disabled = true;
+    try {
+      const result = await Api.unwindHaMount();
+      App.showToast(result.message || 'Unwind HA initiated', 'info');
+    } catch (err) {
+      App.showToast(`Unwind HA failed: ${err.message}`, 'error');
     } finally {
       if (btn) btn.disabled = false;
     }

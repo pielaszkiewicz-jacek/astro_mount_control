@@ -376,6 +376,18 @@ public:
      * @return True if flip was initiated
      */
     bool executeMeridianFlip();
+
+    /**
+     * @brief Rotate the HA axis one full turn toward zero winding (P2-10)
+     *
+     * Requires an IDLE equatorial mount.  Slews HA ±360° (depending on the
+     * current winding sign) while holding Dec, leaving the same sky direction
+     * with one turn of cable headroom restored.  The target is validated
+     * against the HA soft limits before the move is commanded.
+     *
+     * @return True if the unwind slew was initiated
+     */
+    bool unwindHa();
     
     /**
      * @brief Check if a meridian flip is pending (waiting for delay)

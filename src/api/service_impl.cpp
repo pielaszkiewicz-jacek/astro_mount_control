@@ -1705,6 +1705,22 @@ grpc::Status MountControllerServiceImpl::ExecuteMeridianFlip(grpc::ServerContext
     }
 }
 
+grpc::Status MountControllerServiceImpl::UnwindHa(grpc::ServerContext* context,
+                                                  const google::protobuf::Empty* request,
+                                                  google::protobuf::Empty* response) {
+    try {
+        API_LOG_INFO("UnwindHa called");
+        if (!controller_.unwindHa()) {
+            return grpc::Status(grpc::StatusCode::INTERNAL,
+                                "Failed to unwind HA — mount must be IDLE and homed with a non-zero winding");
+        }
+        return grpc::Status::OK;
+    } catch (const std::exception& e) {
+        API_LOG_ERROR("UnwindHa failed: {}", e.what());
+        return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
+    }
+}
+
 grpc::Status MountControllerServiceImpl::RunTPointCalibration(grpc::ServerContext* context,
                                                              const google::protobuf::Empty* request,
                                                              google::protobuf::Empty* response) {

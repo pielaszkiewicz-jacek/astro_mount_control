@@ -430,6 +430,57 @@ inline double retargetPeriodicAxisWithinLimits(double target,
     return found ? best : target;
 }
 
+/// Cable-wrap-aware HA equivalent selection (P0-2).
+///
+/// The shortest-path equivalent (anchored to the current multi-turn coordinate)
+/// can land near the winding stop even though the same sky direction is
+/// reachable a whole turn away with far more cable headroom (observed
+/// 2026-12-20: from 155.9° the target -27.7° was taken as +332.3°, leaving 27°
+/// of budget instead of 332°, and the session died at the soft stop 2 h later).
+///
+/// Behaviour: keep the shortest-path equivalent as long as its |winding| is
+/// within `max_winding` (the flip trigger budget).  Only when the shortest
+/// path would exceed it, look among the in-limit whole-turn equivalents for the
+/// one with the smallest |winding|; fall back to the shortest path when none
+/// fits the budget (the caller's soft-limit checks still apply).
+///
+/// All values are TELESCOPE degrees (HA axis, periodic), `current` is the
+/// current anchor coordinate and `[min_v, max_v]` are the soft limits.
+inline double preferLowWindingEquivalent(double target, double current,
+                                         double full_turn, double min_v, double max_v,
+                                         double max_winding) {
+    if (!(full_turn > 0.0)) return target;
+
+    // 1) shortest path from the current coordinate (existing behaviour)
+    double d = std::fmod(target - current, full_turn);
+    if (d > full_turn / 2.0) d -= full_turn;
+    else if (d < -full_turn / 2.0) d += full_turn;
+    const double nearest = current + d;
+    if (std::abs(nearest) <= max_winding) return nearest;
+    if (nearest < min_v || nearest > max_v) return nearest;   // handled as out-of-limit
+
+    // 2) the shortest path would eat the cable budget — search for a better
+    //    in-limit equivalent with a smaller |winding|, but only when the
+    //    detour is modest (at most 90° longer than the shortest path).  A much
+    //    longer move (e.g. 170° → 266° being redirected to −94°, i.e. +264°
+    //    instead of +96°) would surprise the operator and is not a "near"
+    //    alternative — keep the anchored target in that case.
+    const double nearest_travel = std::abs(nearest - current);
+    double best = nearest;
+    double best_abs = std::abs(nearest);
+    for (int k = -2; k <= 2; ++k) {
+        if (k == 0) continue;
+        const double cand = target + static_cast<double>(k) * full_turn;
+        if (cand < min_v || cand > max_v) continue;
+        if (std::abs(cand - current) > nearest_travel + full_turn / 4.0) continue;
+        if (std::abs(cand) < best_abs) {
+            best = cand;
+            best_abs = std::abs(cand);
+        }
+    }
+    return (best_abs <= max_winding) ? best : nearest;
+}
+
 /// Pure soft-limit computation.  Inputs are TELESCOPE (not servo) degrees.
 /// axis1 must be the UNWRAPPED, home-referenced coordinate (HA/altitude):
 /// folding it would hide the approach to a ±270° hard stop.  Only the
@@ -1268,12 +1319,40 @@ public:
                     // offset again.
                     const double current_ha_hours =
                         axis1_position_ / (ha_gear_safe * 15.0);
+                    // P0-2: cable-wrap-aware equivalent selection.  The shortest
+                    // path is anchored to the current multi-turn coordinate and can
+                    // land near the winding stop although the same sky direction is
+                    // reachable a whole turn back with far more headroom.
+                    auto preferLowWindingHa = [&](double h, double& delta_tel_out) -> double {
+                        if (!config_.safety_config.soft_limits_enabled) return h;
+                        const double max_w =
+                            (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                                ? config_.safety_config.max_winding_axis1_degrees : 180.0;
+                        const double cur_tel = current_ha_hours * 15.0;
+                        const double chosen = preferLowWindingEquivalent(
+                            h * 15.0, cur_tel, 360.0,
+                            config_.safety_config.soft_limit_axis1_min,
+                            config_.safety_config.soft_limit_axis1_max, max_w);
+                        delta_tel_out = chosen - cur_tel;
+                        return chosen / 15.0;
+                    };
                     double ha_delta = ha_hours - current_ha_hours;
                     while (ha_delta > 12.0) ha_delta -= 24.0;
                     while (ha_delta < -12.0) ha_delta += 24.0;
                     ha_hours = current_ha_hours + ha_delta;
                     axis1_anchor_delta_tel = ha_delta * 15.0;
                     axis1_anchor_delta_valid = true;
+                    if (config_.safety_config.soft_limits_enabled) {
+                        double delta_tel = 0.0;
+                        const double preferred = preferLowWindingHa(ha_hours, delta_tel);
+                        if (std::abs(preferred - ha_hours) > 1e-6) {
+                            MOUNT_LOG_INFO("slewToEquatorial: HA {:.2f}° leaves too little cable "
+                                           "headroom — using low-winding equivalent {:.2f}°",
+                                           ha_hours * 15.0, preferred * 15.0);
+                            ha_hours = preferred;
+                            axis1_anchor_delta_tel = delta_tel;
+                        }
+                    }
                     
                     // Use TPOINT model to correct the mount position for systematic errors.
                     // computeTPointMountTarget() inverts the fitted model with a
@@ -1295,6 +1374,17 @@ public:
                         mount_ha = current_ha_hours + tpoint_delta;
                         axis1_anchor_delta_tel = tpoint_delta * 15.0;
                         axis1_anchor_delta_valid = true;
+                        if (config_.safety_config.soft_limits_enabled) {
+                            double delta_tel = 0.0;
+                            const double preferred = preferLowWindingHa(mount_ha, delta_tel);
+                            if (std::abs(preferred - mount_ha) > 1e-6) {
+                                MOUNT_LOG_INFO("slewToEquatorial: TPOINT HA {:.2f}° leaves too little "
+                                               "cable headroom — using low-winding equivalent {:.2f}°",
+                                               mount_ha * 15.0, preferred * 15.0);
+                                mount_ha = preferred;
+                                axis1_anchor_delta_tel = delta_tel;
+                            }
+                        }
                         axis1_target_ = mount_ha * 15.0 * ha_gear - home_offset_axis1_;  // Convert hours→degrees→servo degrees, adjust for Home offset
                         // TPOINT returns a folded astronomical Dec; resolve it to the
                         // pier-side equivalent nearest the current physical Dec axis
@@ -1488,6 +1578,103 @@ public:
             });
         }  // end thread_mutex_ scope
         
+        return true;
+    }
+
+    /// P2-10: rotate the HA axis back toward zero winding by one full turn.
+    ///
+    /// Requires an IDLE equatorial mount.  The HA axis is rotated 360° in the
+    /// direction that reduces |winding| while the Dec axis holds its position.
+    /// The commanded target is checked against the HA soft limits first, so the
+    /// move can only ever land inside the allowed cable range.
+    bool unwindHa() {
+        cancelAutoRestart(/*wait_for_in_flight=*/true);
+        if (config_.mount_config.mount_type != config::MountType::EQUATORIAL) {
+            MOUNT_LOG_WARN("unwindHa rejected: only EQUATORIAL mounts have an HA winding");
+            return false;
+        }
+        if (motionRequiresHome()) {
+            MOUNT_LOG_ERROR("unwindHa rejected: mount not homed — perform Home first");
+            return false;
+        }
+        {
+            std::lock_guard<std::shared_mutex> tlock(*thread_mutex_);
+            tracking_active_ = false;
+            joinWorkThreadLocked();
+            if (hal_axis1_motor_) hal_axis1_motor_->stop();
+            if (hal_axis2_motor_) hal_axis2_motor_->stop();
+            if (hal_axis1_motor_) hal_axis1_motor_->reenable();
+            if (hal_axis2_motor_) hal_axis2_motor_->reenable();
+            refreshPositionsFromHAL();
+
+            {
+                std::lock_guard<std::shared_mutex> lock(*state_mutex_);
+                if (state_ != MountStatus::State::IDLE) {
+                    MOUNT_LOG_WARN("unwindHa rejected: mount is not IDLE (state={})",
+                                   static_cast<int>(state_));
+                    return false;
+                }
+                const double ha_gear = haGear();
+                if (!(ha_gear > 0.0) || !std::isfinite(axis1_position_)) {
+                    return false;
+                }
+                const double winding_tel = axis1_position_ / ha_gear;
+                if (std::abs(winding_tel) < 1.0) {
+                    MOUNT_LOG_INFO("unwindHa: HA winding {:.2f}° is already near zero — nothing to do",
+                                   winding_tel);
+                    return false;
+                }
+                const double unwound_tel = winding_tel - std::copysign(360.0, winding_tel);
+                if (unwound_tel < config_.safety_config.soft_limit_axis1_min - 1e-9 ||
+                    unwound_tel > config_.safety_config.soft_limit_axis1_max + 1e-9) {
+                    MOUNT_LOG_WARN("unwindHa rejected: target HA {:.2f}° is outside the HA soft "
+                                   "limits [{:.1f}, {:.1f}]",
+                                   unwound_tel,
+                                   config_.safety_config.soft_limit_axis1_min,
+                                   config_.safety_config.soft_limit_axis1_max);
+                    return false;
+                }
+                axis1_target_ = unwound_tel * ha_gear - home_offset_axis1_;
+                axis2_target_ = axis2_position_ - home_offset_axis2_;  // hold Dec
+                state_ = MountStatus::State::SLEWING;
+                slew_count_++;
+                MOUNT_LOG_INFO("unwindHa: rotating HA {:.1f}° → {:.1f}° (one full turn toward zero winding)",
+                               winding_tel, unwound_tel);
+            }
+            notifyStatusChanged();  // IDLE → SLEWING
+
+            const double SLEW_VELOCITY = config_.mount_config.max_slew_rate;
+            const double SLEW_ACCELERATION = config_.mount_config.slew_acceleration;
+            bool motion_start_failure = false;
+            if (hal_axis1_motor_ && hal_axis2_motor_) {
+                bool axis1_ok = false, axis2_ok = false;
+                try {
+                    axis1_ok = hal_axis1_motor_->setPosition(axis1_target_, SLEW_VELOCITY, SLEW_ACCELERATION);
+                    axis2_ok = hal_axis2_motor_->setPosition(axis2_target_, SLEW_VELOCITY, SLEW_ACCELERATION);
+                } catch (const std::exception& e) {
+                    MOUNT_LOG_WARN("unwindHa: HAL setPosition failed: {}", e.what());
+                }
+                if (!axis1_ok || !axis2_ok) {
+                    motion_start_failure = true;
+                    {
+                        std::lock_guard<std::shared_mutex> lock(*state_mutex_);
+                        state_ = MountStatus::State::IDLE;
+                    }
+                    notifyStatusChanged();
+                }
+            }
+            if (motion_start_failure) {
+                return false;
+            }
+
+            double slew_timeout_s = 120.0;
+            if (SLEW_VELOCITY > 0.0) {
+                slew_timeout_s = std::max(60.0, (360.0 / SLEW_VELOCITY) * 3.0 + 60.0);
+            }
+            work_thread_ = std::thread([this, slew_timeout_s]() {
+                runSlewMonitor(slew_timeout_s);
+            });
+        }
         return true;
     }
     
@@ -2155,10 +2342,31 @@ public:
                 // offset again.
                 const double current_ha_hours =
                     axis1_position_ / (ha_gear_safe * 15.0);
+                // P0-2: cable-wrap-aware equivalent selection (see the helper).
+                auto preferLowWindingHa = [&](double h) -> double {
+                    if (!config_.safety_config.soft_limits_enabled) return h;
+                    const double max_w =
+                        (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                            ? config_.safety_config.max_winding_axis1_degrees : 180.0;
+                    const double chosen = preferLowWindingEquivalent(
+                        h * 15.0, current_ha_hours * 15.0, 360.0,
+                        config_.safety_config.soft_limit_axis1_min,
+                        config_.safety_config.soft_limit_axis1_max, max_w);
+                    return chosen / 15.0;
+                };
                 double ha_delta = ha_hours - current_ha_hours;
                 while (ha_delta > 12.0) ha_delta -= 24.0;
                 while (ha_delta < -12.0) ha_delta += 24.0;
                 ha_hours = current_ha_hours + ha_delta;
+                {
+                    const double preferred = preferLowWindingHa(ha_hours);
+                    if (std::abs(preferred - ha_hours) > 1e-6) {
+                        MOUNT_LOG_INFO("startTracking: HA {:.2f}° leaves too little cable headroom "
+                                       "— using low-winding equivalent {:.2f}°",
+                                       ha_hours * 15.0, preferred * 15.0);
+                        ha_hours = preferred;
+                    }
+                }
 
                 // Use TPOINT model to correct the mount position for systematic errors.
                 // computeTPointMountTarget() inverts the fitted model with a
@@ -2178,6 +2386,15 @@ public:
                         while (tpoint_delta > 12.0) tpoint_delta -= 24.0;
                         while (tpoint_delta < -12.0) tpoint_delta += 24.0;
                         mount_ha = current_ha_hours + tpoint_delta;
+                        {
+                            const double preferred = preferLowWindingHa(mount_ha);
+                            if (std::abs(preferred - mount_ha) > 1e-6) {
+                                MOUNT_LOG_INFO("startTracking: TPOINT HA {:.2f}° leaves too little cable "
+                                               "headroom — using low-winding equivalent {:.2f}°",
+                                               mount_ha * 15.0, preferred * 15.0);
+                                mount_ha = preferred;
+                            }
+                        }
                         axis1_target_ = mount_ha * 15.0 * ha_gear - home_offset_axis1_;  // Convert hours→degrees→servo degrees, adjust for Home offset
                         // TPOINT returns a folded astronomical Dec; resolve it to the
                         // pier-side equivalent nearest the current physical Dec axis,
@@ -2323,6 +2540,23 @@ public:
                                    ha_tel_deg,
                                    config_.safety_config.soft_limit_axis1_min,
                                    config_.safety_config.soft_limit_axis1_max);
+                    // P0-3: starting a session that already sits at/over the flip
+                    // trigger means the first tracking iteration will immediately
+                    // arm a flip (or, for a near-pole target, be suppressed and
+                    // wind into the no-flip stop).  Tell the operator up front.
+                    const double max_w =
+                        (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                            ? config_.safety_config.max_winding_axis1_degrees : 180.0;
+                    if (std::abs(ha_tel_deg) >= max_w) {
+                        MOUNT_LOG_WARN("Tracking start: HA winding {:.1f}° already exceeds the "
+                                       "flip trigger {:.1f}° — a meridian flip will be requested "
+                                       "immediately (or tracking will stop before the {:.1f}° soft "
+                                       "limit if the target cannot be flipped)",
+                                       ha_tel_deg, max_w,
+                                       (ha_tel_deg >= 0.0)
+                                           ? config_.safety_config.soft_limit_axis1_max
+                                           : -config_.safety_config.soft_limit_axis1_min);
+                    }
                 }
                 const bool limit_violation =
                     targetExceedsSoftLimits(telescope_axis1, telescope_axis2);
@@ -2501,11 +2735,22 @@ public:
                     } catch (const std::exception& e) {
                         MOUNT_LOG_DEBUG("startTracking RA validation: {}", e.what());
                     }
+                    // P0-2 follow-up: keep the target when it already lies inside the
+                    // HA soft limits.  Re-wrapping it to the nearest turn of the drive
+                    // would undo the low-winding equivalent chosen above (e.g. -27.7°
+                    // became +332.3° again here).
+                    const double target_tel_ha =
+                        (axis1_target_ + home_offset_axis1_) / ha_gear_v;
+                    const bool target_in_limits =
+                        target_tel_ha >= config_.safety_config.soft_limit_axis1_min - 1e-9 &&
+                        target_tel_ha <= config_.safety_config.soft_limit_axis1_max + 1e-9;
                     double d1 = axis1_target_ - ref_ha;
-                    d1 = std::fmod(d1, full_turn_ha);
-                    if (d1 > full_turn_ha / 2.0) d1 -= full_turn_ha;
-                    else if (d1 < -full_turn_ha / 2.0) d1 += full_turn_ha;
-                    axis1_target_ = ref_ha + d1;
+                    if (!config_.safety_config.soft_limits_enabled || !target_in_limits) {
+                        d1 = std::fmod(d1, full_turn_ha);
+                        if (d1 > full_turn_ha / 2.0) d1 -= full_turn_ha;
+                        else if (d1 < -full_turn_ha / 2.0) d1 += full_turn_ha;
+                        axis1_target_ = ref_ha + d1;
+                    }
                     initial_d1 = d1;
                 }
 
@@ -3277,7 +3522,15 @@ public:
                 // The evaluateSoftLimits() call above may produce false positives as
                 // the telescope position briefly appears out of bounds during the flip slew.
                 if (config_.safety_config.soft_limits_enabled && soft_limit_deceleration_active_ && !meridian_flip_in_progress_) {
-                    MOUNT_LOG_WARN("Soft limit deceleration active: {}", soft_limit_warning_message_);
+                    // Throttle to 1 Hz: the calc loop runs at 50 Hz and the previous
+                    // unthrottled WARN produced ~50 lines/s (49 242 lines in a single
+                    // deceleration event).
+                    const auto now_decel = std::chrono::steady_clock::now();
+                    if (last_decel_warn_ == std::chrono::steady_clock::time_point{} ||
+                        std::chrono::duration<double>(now_decel - last_decel_warn_).count() >= 1.0) {
+                        last_decel_warn_ = now_decel;
+                        MOUNT_LOG_WARN("Soft limit deceleration active: {}", soft_limit_warning_message_);
+                    }
                 } else if (config_.safety_config.soft_limits_enabled && soft_limit_warning_active_) {
                     MOUNT_LOG_DEBUG("Soft limit warning: {}", soft_limit_warning_message_);
                 }
@@ -3682,21 +3935,54 @@ public:
                                 } else {
                                     meridian_flip_pending_ = true;
                                     meridian_flip_pending_time_ = std::chrono::steady_clock::now();
+                                    // P1-5: during the configured flip delay the mount
+                                    // keeps tracking at the sidereal rate (15°/h =
+                                    // 0.25°/min), so the HA axis keeps winding toward
+                                    // the soft limit.  Only honour the delay when the
+                                    // remaining cable headroom covers the delay drift
+                                    // plus the deceleration zone plus a 1° margin;
+                                    // otherwise flip immediately.
+                                    const double delay_deg =
+                                        std::max(0.0, config_.safety_config.meridian_flip_delay_minutes) * 0.25;
+                                    const double decel_deg =
+                                        std::max(0.0, config_.safety_config.soft_limit_deceleration_degrees);
+                                    const double limit_in_dir = (winding_axis1 >= 0.0)
+                                        ? config_.safety_config.soft_limit_axis1_max
+                                        : -config_.safety_config.soft_limit_axis1_min;
+                                    const double reserve = delay_deg + decel_deg + 1.0;
+                                    meridian_flip_immediate_ =
+                                        (std::abs(winding_axis1) + reserve > limit_in_dir);
                                     MOUNT_LOG_INFO("Meridian flip pending ({}): HA={:.2f}°, "
-                                                   "winding_axis1={:.1f}° (limit {:.1f}°), delay={:.1f}min "
-                                                   "(tracking and imaging must pause for the flip)",
+                                                   "winding_axis1={:.1f}° (limit {:.1f}°, headroom {:.1f}°), "
+                                                   "delay={:.1f}min{} (tracking and imaging must pause for the flip)",
                                              winding_exceeded ? "winding limit" : "meridian crossing",
                                              ha, winding_axis1, max_winding_axis1,
-                                             config_.safety_config.meridian_flip_delay_minutes);
+                                             limit_in_dir - std::abs(winding_axis1),
+                                             config_.safety_config.meridian_flip_delay_minutes,
+                                             meridian_flip_immediate_
+                                                 ? " — SKIPPED (not enough cable headroom, flipping immediately)"
+                                                 : "");
                                 }
-                            } else if (tracking_iteration_count_ % 100 == 0) {
-                                // Throttle: only log every ~100 iterations (~2 s) to
-                                // avoid flooding the log at the 50 Hz loop rate.
-                                MOUNT_LOG_DEBUG("Meridian flip suppressed: flipped Dec={:.4f}° outside Dec limits [{:.1f}, {:.1f}] (Dec={:.4f}°, HA={:.2f}°)",
-                                         flipped_dec_chk,
-                                         config_.safety_config.soft_limit_axis2_min,
-                                         config_.safety_config.soft_limit_axis2_max,
-                                         folded_dec_chk, ha);
+                            } else {
+                                // P0-3: a suppressed flip is safety-relevant — surface
+                                // it as a WARN (throttled to once per minute) instead of
+                                // a DEBUG line that is invisible at the production log
+                                // level.
+                                const auto now_warn = std::chrono::steady_clock::now();
+                                const bool due =
+                                    (last_flip_suppressed_warn_ == std::chrono::steady_clock::time_point{}) ||
+                                    (std::chrono::duration<double>(now_warn - last_flip_suppressed_warn_).count() >= 60.0);
+                                if (due) {
+                                    last_flip_suppressed_warn_ = now_warn;
+                                    MOUNT_LOG_WARN("Meridian flip suppressed: {} — flipped Dec={:.4f}° outside Dec limits [{:.1f}, {:.1f}] (Dec={:.4f}°, HA={:.2f}°, winding={:.1f}°)",
+                                             near_pole
+                                                 ? "target is near the celestial pole (|Dec| > 85°)"
+                                                 : "flipped Dec outside the Dec limits",
+                                             flipped_dec_chk,
+                                             config_.safety_config.soft_limit_axis2_min,
+                                             config_.safety_config.soft_limit_axis2_max,
+                                             folded_dec_chk, ha, winding_axis1);
+                                }
                             }
                         }
                         
@@ -3706,6 +3992,18 @@ public:
                             auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
                                 now - meridian_flip_pending_time_).count();
                             double delay_seconds = config_.safety_config.meridian_flip_delay_minutes * 60.0;
+                            // P1-5: cut the delay short if the HA winding reaches the
+                            // safe stop threshold while waiting (or if the delay was
+                            // already skipped when the flip was armed).
+                            const double winding_now = axis1_position_ / ha_gear_mf;
+                            const double limit_in_dir = (winding_now >= 0.0)
+                                ? config_.safety_config.soft_limit_axis1_max
+                                : -config_.safety_config.soft_limit_axis1_min;
+                            const double stop_safe = limit_in_dir -
+                                std::max(0.0, config_.safety_config.soft_limit_deceleration_degrees) - 1.0;
+                            if (meridian_flip_immediate_ || std::abs(winding_now) >= stop_safe) {
+                                delay_seconds = 0.0;
+                            }
                             
                             if (elapsed >= delay_seconds) {
                                 // Initiate the flip: transition to MERIDIAN_FLIP state
@@ -3714,6 +4012,7 @@ public:
                                 meridian_flip_triggered_ = true;
                                 flip_start_time_ = now;
                                 flip_targets_sent_ = false;
+                                meridian_flip_immediate_ = false;
                                 
                                 computeFlipTargets();
                                 
@@ -3731,6 +4030,44 @@ public:
                                          flip_ha_target_, flip_dec_target_);
                                 
                                 meridian_flip_pending_ = false;
+                            }
+                        }
+
+                        // P0-3: no-flip safety net.  When no flip can be armed
+                        // (near-pole target, unreachable flipped Dec, rejected
+                        // axis-2 winding, ...) the HA axis keeps winding and used
+                        // to die in the hard soft-limit ERROR.  Stop tracking
+                        // cleanly one degree before the end of the deceleration
+                        // zone instead: the mount goes IDLE with a recorded reason
+                        // so the operator can re-home, unwind or slew away.
+                        if (!meridian_flip_pending_ && !meridian_flip_in_progress_ &&
+                            config_.safety_config.soft_limits_enabled) {
+                            const double winding_now = axis1_position_ / ha_gear_mf;
+                            const double limit_in_dir = (winding_now >= 0.0)
+                                ? config_.safety_config.soft_limit_axis1_max
+                                : -config_.safety_config.soft_limit_axis1_min;
+                            const double stop_at = limit_in_dir -
+                                std::max(0.0, config_.safety_config.soft_limit_deceleration_degrees) - 1.0;
+                            if (std::abs(winding_now) >= stop_at) {
+                                MOUNT_LOG_WARN("HA winding {:.1f}° reached the no-flip stop threshold {:.1f}° "
+                                               "(limit {:.1f}°, no meridian flip available) — stopping tracking "
+                                               "before the soft limit",
+                                               winding_now, stop_at, limit_in_dir);
+                                // No CAN I/O or callbacks while state_mutex_ is held:
+                                // the exit handler detects the self-stop (tracking_active_
+                                // still true) and halts the drives / notifies clients
+                                // outside the lock.
+                                {
+                                    std::lock_guard<std::shared_mutex> rlk(*rate_mutex_);
+                                    axis1_rate_ = 0.0;
+                                    axis2_rate_ = 0.0;
+                                }
+                                state_ = MountStatus::State::IDLE;
+                                error_message_.clear();
+                                noteCommandReason(
+                                    "HA winding limit reached — tracking stopped before the soft limit "
+                                    "(no meridian flip possible for this target); re-home, unwind or slew away");
+                                break;
                             }
                         }
                     }
@@ -4213,6 +4550,16 @@ public:
                             double ha_delta = ha_hours - prev_ha_hours;
                             while (ha_delta > 12.0) ha_delta -= 24.0;
                             while (ha_delta < -12.0) ha_delta += 24.0;
+                            // P0-4: apply the soft-limit deceleration factor to the HA
+                            // target advance itself.  Scaling only the velocity command
+                            // (or the lead term below) was ineffective in position mode:
+                            // the target is recomputed from LST − RA every update and
+                            // overwrote the throttle, so the axis kept advancing at the
+                            // full sidereal rate through the deceleration zone.
+                            if (config_.safety_config.soft_limits_enabled &&
+                                smoothed_rate_factor_ < 1.0) {
+                                ha_delta *= std::clamp(smoothed_rate_factor_, 0.0, 1.0);
+                            }
                             ha_hours = prev_ha_hours + ha_delta;
                             
                             // Targets are RAW servo degrees, matching startTracking():
@@ -4335,9 +4682,24 @@ public:
                             // multi-turn window is re-anchored to the physical drive.
                             {
                                 const double full_turn1 = 360.0 * ha_gear;
-                                const double turns1 =
-                                    std::round((new_axis1_target - ref1) / full_turn1);
-                                new_axis1_target -= turns1 * full_turn1;
+                                const double target_tel1 =
+                                    (new_axis1_target + home_offset_axis1_) / ha_gear;
+                                const bool target_within_limits =
+                                    target_tel1 >= config_.safety_config.soft_limit_axis1_min - 1e-9 &&
+                                    target_tel1 <= config_.safety_config.soft_limit_axis1_max + 1e-9;
+                                // P0-2 follow-up: only re-anchor the target to the drive's
+                                // multi-turn window when the target would otherwise lie
+                                // outside the allowed winding range.  When the target is
+                                // already inside the limits (e.g. the low-winding equivalent
+                                // picked by startTracking/slewToEquatorial), re-wrapping it
+                                // to the nearest turn of the *drive* would undo that choice
+                                // and re-introduce the winding ratchet.
+                                if (!config_.safety_config.soft_limits_enabled ||
+                                    !target_within_limits) {
+                                    const double turns1 =
+                                        std::round((new_axis1_target - ref1) / full_turn1);
+                                    new_axis1_target -= turns1 * full_turn1;
+                                }
 
                                 // Pkt 10: log large HA target jumps between
                                 // consecutive tracking updates (object switch,
@@ -5479,7 +5841,16 @@ public:
                 // MERIDIAN_FLIP → TRACKING (flip completed successfully)
                 notifyStatusChanged();
             } else if (exit_state == MountStatus::State::IDLE) {
-                // Tracking stopped externally via stop()
+                // Tracking stopped externally via stop() — or the loop stopped
+                // itself (P0-3 no-flip winding protection).  In the self-stop case
+                // stop() was not called, so the latched velocity command / running
+                // drives must be halted here.
+                if (tracking_active_) {
+                    tracking_active_ = false;
+                    publishStop();
+                    if (hal_axis1_motor_) hal_axis1_motor_->stop();
+                    if (hal_axis2_motor_) hal_axis2_motor_->stop();
+                }
                 notifyStatusChanged();
             }
 
@@ -6180,14 +6551,25 @@ public:
         if (!drivePositionIsTrusted()) return;
 
         const auto now = std::chrono::steady_clock::now();
-        if (std::chrono::duration<double>(now - last_rewind_check_).count() < 10.0) return;
+        // P2-9: honour the configured rewind interval instead of the hardcoded
+        // 10 s poll (the config option existed but was never read).  A value
+        // <= 0 falls back to the old 10 s cadence.
+        const double rewind_interval_s =
+            (cn.position_rewind_interval_seconds > 0.0)
+                ? cn.position_rewind_interval_seconds : 10.0;
+        if (std::chrono::duration<double>(now - last_rewind_check_).count() < rewind_interval_s) return;
         last_rewind_check_ = now;
 
         const double threshold =
             std::clamp(cn.position_rewind_threshold_percent, 1.0, 100.0) / 100.0;
         // Match the STMP42SXI position range configured in servo_init
         // (607Bh:01h/02h = ±2e9).  The drive rejects/clamps absolute targets
-        // beyond its range, so keep the counter well inside it.
+        // beyond its range, so keep the counter well inside it.  Rewinding is
+        // the only protection against the drive's position counter saturating
+        // (607Bh is a 32-bit signed position-actual-value); the ±360° HA
+        // winding soft limit means the telescope can spend a full year on one
+        // target without rotating the drive beyond a few hundred turns, so an
+        // hourly check is ample.
         const double limit_counts = 2000000000.0;
 
         rewindAxisIfNeeded(0, threshold * limit_counts);
@@ -9086,7 +9468,24 @@ public:
                 // Keep the multi-turn winding window: choose the HA equivalent
                 // closest to the current telescope HA coordinate.
                 const double cur_ha_tel = axis1_position_ / ha_gear;
-                desired1_tel = cur_ha_tel + wrap360(ha_sky_deg - cur_ha_tel);
+                const double anchored_ha = cur_ha_tel + wrap360(ha_sky_deg - cur_ha_tel);
+                // P2-11: when the anchored coordinate would sit beyond the winding
+                // budget, re-home to the in-limit equivalent with the smallest
+                // |winding| instead (same rule as slew/startTracking).
+                const double max_w =
+                    (config_.safety_config.max_winding_axis1_degrees > 0.0)
+                        ? config_.safety_config.max_winding_axis1_degrees : 180.0;
+                desired1_tel = config_.safety_config.soft_limits_enabled
+                    ? preferLowWindingEquivalent(
+                          anchored_ha, cur_ha_tel, 360.0,
+                          config_.safety_config.soft_limit_axis1_min,
+                          config_.safety_config.soft_limit_axis1_max, max_w)
+                    : anchored_ha;
+                if (std::abs(desired1_tel - anchored_ha) > 1e-6) {
+                    MOUNT_LOG_INFO("home(): anchored HA {:.2f}° exceeds the winding budget "
+                                   "{:.1f}° — using low-winding equivalent {:.2f}°",
+                                   anchored_ha, max_w, desired1_tel);
+                }
                 // Resolve the Dec equivalent nearest the current axis2 reading.
                 desired2_tel = resolveDecTarget(dec_deg, axis2_position_ / dec_gear);
                 home_source = "EQUATORIAL object '" + obj_label + "'";
@@ -10984,8 +11383,18 @@ private:
                 ? config_.safety_config.max_winding_axis2_degrees : 180.0;
         const double target_winding_axis1 =
             (flip_ha_target_ + home_offset_axis1_) / ha_gear;
-        const double target_winding_axis2 =
+        const double target_winding_axis2_raw =
             (flip_dec_target_ + home_offset_axis2_) / dec_gear;
+        // P0-1: the raw Dec reading can sit in the "over the pole" branch
+        // (raw = 180° - Dec), so negative declinations read > 180° and used to
+        // exceed max_winding_axis2 (180°) — every flip for Dec < 0 in that
+        // branch was rejected.  Compare the canonical (folded) declination for
+        // unchanged/negate modes; "complement" keeps the raw reading as
+        // documented (pair it with a wider soft_limit_axis2).
+        const double target_winding_axis2 =
+            (config_.safety_config.meridian_flip_dec_mode == "complement")
+                ? target_winding_axis2_raw
+                : foldDecLike(target_winding_axis2_raw);
         const bool winding_ok =
             std::abs(target_winding_axis1) <= max_winding_axis1 + 1e-9 &&
             std::abs(target_winding_axis2) <= max_winding_axis2 + 1e-9;
@@ -12536,8 +12945,15 @@ private:
     // Meridian flip tracking
     bool meridian_flip_pending_{false};
     std::chrono::steady_clock::time_point meridian_flip_pending_time_;
+    /// P1-5: the armed flip must ignore the configured delay because the cable
+    /// headroom does not cover the delay drift plus the deceleration margin.
+    bool meridian_flip_immediate_{false};
     /// Throttling for the winding-budget warning.
     std::chrono::steady_clock::time_point last_winding_warning_{};
+    /// Throttling for the "meridian flip suppressed" WARN (P0-3).
+    std::chrono::steady_clock::time_point last_flip_suppressed_warn_{};
+    /// Throttling for the "soft limit deceleration active" WARN (P0-4).
+    std::chrono::steady_clock::time_point last_decel_warn_{};
     /// Result of the last computeFlipTargets(): false when the commanded target
     /// would be unreachable (outside the axis soft limits or non-finite).
     bool flip_targets_valid_{false};
@@ -13003,6 +13419,11 @@ bool MountController::home(const ::astro_mount::MountHomingRequest& request) {
 bool MountController::executeMeridianFlip() {
     pimpl->noteCommandReason("Manual meridian flip command");
     return pimpl->executeMeridianFlip();
+}
+
+bool MountController::unwindHa() {
+    pimpl->noteCommandReason("Unwind HA command");
+    return pimpl->unwindHa();
 }
 
 bool MountController::isMeridianFlipPending() const {

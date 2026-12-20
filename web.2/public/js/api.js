@@ -184,6 +184,15 @@ const Api = (() => {
   }
 
   /**
+   * Rotate the HA axis one full turn toward zero winding (P2-10).
+   * POST /api/unwind-ha
+   * @returns {Promise<object>}
+   */
+  async function unwindHaMount() {
+    return request('/unwind-ha', { method: 'POST' });
+  }
+
+  /**
    * Home mount — set reference position for tracking origin.
    * POST /api/home
    * @param {number} [axis1] - Telescope axis1 position [degrees] (legacy)
@@ -1061,6 +1070,7 @@ const Api = (() => {
     stopMount,
     parkMount,
     unparkMount,
+    unwindHaMount,
     homeMount,
     clearErrors,
     saveState,

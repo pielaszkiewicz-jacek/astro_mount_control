@@ -783,6 +783,28 @@ const MountStatusComponent = (() => {
     return html;
   }
 
+  // HA winding budget row (P1-8): how close the unwrapped HA axis is to its
+  // cable-wrap stop.  Colour-coded: orange within 90°, red within 30°.
+  function renderWindingRow(state) {
+    const w = state && state.winding;
+    if (!w) return '';
+    const axis1 = Number(w.axis1);
+    if (!Number.isFinite(axis1)) return '';
+    const margin = Number(w.margin);
+    const t = (key, fallback) =>
+      (typeof I18n !== 'undefined' && typeof I18n.t === 'function') ? I18n.t(key, fallback) : fallback;
+    const cls = Number.isFinite(margin) && margin <= 30 ? 'danger'
+      : (Number.isFinite(margin) && margin <= 90 ? 'warning' : '');
+    const marginTxt = Number.isFinite(margin)
+      ? ` (${formatNumber(margin, 1)}° ${t('status.lbl_winding_margin', 'margin')})`
+      : '';
+    return `
+        <div class="stat-row">
+          <span class="stat-label">${t('status.lbl_winding', 'HA Winding')}</span>
+          <span class="stat-value ${cls}">${formatNumber(axis1, 1)}°${marginTxt}</span>
+        </div>`;
+  }
+
   /**
    * Update the mount status card with new state data.
    * Called by the main app's polling loop.
@@ -851,7 +873,7 @@ const MountStatusComponent = (() => {
         <div class="stat-row">
           <span class="stat-label">Time to Meridian</span>
           <span class="stat-value">${formatNumber(state.time_to_meridian, 2)} h</span>
-        </div>
+        </div>${renderWindingRow(state)}
       `;
     }
 

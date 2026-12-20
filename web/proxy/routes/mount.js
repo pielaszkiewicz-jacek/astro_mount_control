@@ -147,6 +147,19 @@ router.post('/unpark', async (req, res) => {
 });
 
 /**
+ * POST /api/unwind-ha
+ * Rotate the HA axis one full turn toward zero winding (P2-10).
+ */
+router.post('/unwind-ha', async (req, res) => {
+  try {
+    await grpcCall('UnwindHa', {});
+    res.json({ success: true, message: 'Unwind HA initiated' });
+  } catch (err) {
+    errorResponse(res, 502, 'Unwind HA failed', err.message);
+  }
+});
+
+/**
  * GET /api/mount/orientation
  * Get current mount orientation quaternion (for CASUAL mount type).
  */

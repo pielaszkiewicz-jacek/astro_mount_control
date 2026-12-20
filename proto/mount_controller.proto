@@ -442,6 +442,7 @@ service MountControllerService {
     rpc Park(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc Unpark(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc ExecuteMeridianFlip(google.protobuf.Empty) returns (google.protobuf.Empty);
+    rpc UnwindHa(google.protobuf.Empty) returns (google.protobuf.Empty);
     
     // State management
     rpc GetState(google.protobuf.Empty) returns (ControllerState);

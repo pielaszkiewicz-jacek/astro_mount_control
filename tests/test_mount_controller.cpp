@@ -2752,6 +2752,184 @@ TEST_F(MountControllerTest, MeridianCrossingTriggerCanBeDisabled) {
     EXPECT_FALSE(st.meridian_flip_in_progress);
 }
 
+// P0-2: the shortest-path HA equivalent can land beyond the winding budget even
+// though the same sky direction is reachable a whole turn away with plenty of
+// cable headroom.  The controller must pick the low-winding equivalent.
+TEST_F(MountControllerTest, StartTrackingPrefersLowWindingEquivalent) {
+    config_.safety_config.soft_limit_axis1_min = -360.0;
+    config_.safety_config.soft_limit_axis1_max = 360.0;
+    config_.safety_config.max_winding_axis1_degrees = 270.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 156.0));
+
+    // Sky HA ≡ -27.7°: the shortest-path equivalent from +156° is +332.3°
+    // (beyond the 270° winding budget); the low-winding equivalent -27.7° is
+    // only 183.7° away and must be chosen instead.
+    const double ra = raForHaDegrees(config_, -27.7);
+    ASSERT_TRUE(controller_->startTracking(ra, 0.0, config::TrackingMode::SIDEREAL));
+    std::this_thread::sleep_for(300ms);
+    const auto st = controller_->getStatus();
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    EXPECT_NEAR(st.axis1_target / gear, -27.7, 1.0)
+        << "startTracking must choose the low-winding HA equivalent";
+    controller_->stop();
+}
+
+// P0-2 (slew path): the same low-winding selection must apply to slewToEquatorial.
+TEST_F(MountControllerTest, SlewPrefersLowWindingEquivalent) {
+    config_.safety_config.soft_limit_axis1_min = -360.0;
+    config_.safety_config.soft_limit_axis1_max = 360.0;
+    config_.safety_config.max_winding_axis1_degrees = 270.0;
+    config_.safety_config.meridian_flip_enabled = false;
+    config_.mount_config.max_slew_rate = 200.0;
+    controller_->initialize(config_);
+
+    ASSERT_TRUE(setHaCoordinateBySlews(*controller_, config_, 156.0));
+
+    ASSERT_TRUE(controller_->slewToEquatorial(raForHaDegrees(config_, -27.7), 0.0));
+    const auto after = controller_->getStatus();
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    EXPECT_NEAR(after.axis1_target / gear, -27.7, 1.0)
+        << "slewToEquatorial must choose the low-winding equivalent instead of +332.3°";
+
+    for (int i = 0; i < 80; ++i) {
+        std::this_thread::sleep_for(100ms);
+        if (controller_->getStatus().state ==
+            MountController::MountStatus::State::IDLE) {
+            break;
+        }
+    }
+}
+
+// P0-1: a raw Dec reading in the "over the pole" branch (raw = 180° - Dec) used
+// to blow past max_winding_axis2 in the flip-target validation, rejecting every
+// flip for that declination.  The canonical (folded) declination must be used.
+TEST_F(MountControllerTest, MeridianFlipAllowsOverPoleDecBranch) {
+    config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 270.0;
+    config_.safety_config.soft_limit_axis2_min = -95.0;
+    config_.safety_config.soft_limit_axis2_max = 185.0;
+    config_.safety_config.meridian_flip_delay_minutes = 0.0;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = false;
+    config_.safety_config.meridian_flip_dec_mode = "unchanged";
+    config_.safety_config.max_winding_axis1_degrees = 100.0;
+    config_.safety_config.max_winding_axis2_degrees = 180.0;
+    config_.mount_config.max_slew_rate = 3600.0;
+    controller_->initialize(config_);
+
+    // Raw axis2 = 235° is the over-the-pole branch of Dec = -55° (180 - 235).
+    // With dec_mode=unchanged the flip target keeps raw 235°, whose raw winding
+    // would exceed max_winding_axis2=180°; the folded Dec (-55°) is inside the
+    // budget, so the flip must be accepted.
+    astro_mount::MountHomingRequest pre;
+    pre.set_axis1(101.0);
+    pre.set_axis2(235.0);
+    ASSERT_TRUE(controller_->home(pre));
+
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    double lst = core::AstronomicalCalculations::calculateLST(jd, config_.mount_config.longitude);
+    double ra = std::fmod(lst - 101.0 / 15.0, 24.0);
+    if (ra < 0.0) ra += 24.0;
+    ASSERT_TRUE(controller_->startTracking(ra, -55.0, config::TrackingMode::SIDEREAL));
+
+    const auto deadline = std::chrono::steady_clock::now() + 5000ms;
+    bool flipped = false;
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(50ms);
+        auto st = controller_->getStatus();
+        if (st.state == MountController::MountStatus::State::TRACKING &&
+            !st.meridian_flip_pending && !st.meridian_flip_in_progress &&
+            st.axis1_winding_degrees < 50.0) {
+            flipped = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(flipped) << "over-the-pole Dec branch should allow the winding flip";
+}
+
+// P0-3: when no flip can be armed (near-pole target) the HA axis must be
+// stopped cleanly one degree before the soft limit (IDLE) instead of winding
+// into the hard soft-limit ERROR.
+TEST_F(MountControllerTest, NoFlipWindingStopBeforeSoftLimit) {
+    config_.safety_config.enable_refraction_correction = false;
+    config_.safety_config.soft_limit_axis1_min = -270.0;
+    config_.safety_config.soft_limit_axis1_max = 110.0;
+    config_.safety_config.soft_limit_axis2_min = -95.0;
+    config_.safety_config.soft_limit_axis2_max = 95.0;
+    config_.safety_config.soft_limit_deceleration_degrees = 0.0;
+    config_.safety_config.meridian_flip_enabled = true;
+    config_.safety_config.meridian_flip_delay_minutes = 0.0;
+    config_.safety_config.meridian_flip_meridian_trigger_enabled = false;
+    config_.safety_config.max_winding_axis1_degrees = 100.0;
+    config_.mount_config.max_slew_rate = 200.0;
+    config_.mount_config.max_tracking_rate = 5.0;  // 0.5°/iteration at 100 ms
+    config_.mount_config.tracking_mode = "velocity";
+    controller_->initialize(config_);
+
+    // Winding +101° with a near-pole target (Dec +88°): the flip is suppressed
+    // there (|Dec| > 85°), so the axis keeps winding at 5°/s.
+    astro_mount::MountHomingRequest pre;
+    pre.set_axis1(101.0);
+    pre.set_axis2(88.0);
+    ASSERT_TRUE(controller_->home(pre));
+
+    const double jd = core::AstronomicalCalculations::getCurrentJulianDate();
+    double lst = core::AstronomicalCalculations::calculateLST(jd, config_.mount_config.longitude);
+    double ra = std::fmod(lst - 101.0 / 15.0, 24.0);
+    if (ra < 0.0) ra += 24.0;
+    ASSERT_TRUE(controller_->startTracking(ra, 88.0, config::TrackingMode::CUSTOM));
+
+    const auto deadline = std::chrono::steady_clock::now() + 5000ms;
+    MountController::MountStatus st;
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(50ms);
+        st = controller_->getStatus();
+        if (st.state != MountController::MountStatus::State::TRACKING) break;
+    }
+    EXPECT_EQ(st.state, MountController::MountStatus::State::IDLE)
+        << "expected a clean no-flip stop: axis1=" << st.axis1_position
+        << " state_reason=" << controller_->getStateReason();
+    EXPECT_TRUE(st.error_message.empty());
+    EXPECT_FALSE(controller_->getStateReason().empty());
+}
+
+// P2-10: the HA unwind command rotates one full turn toward zero winding while
+// holding Dec.
+TEST_F(MountControllerTest, UnwindHaRotatesOneTurnTowardZero) {
+    config_.safety_config.soft_limit_axis1_min = -360.0;
+    config_.safety_config.soft_limit_axis1_max = 360.0;
+    config_.mount_config.max_slew_rate = 3600.0;
+    controller_->initialize(config_);
+
+    astro_mount::MountHomingRequest pre;
+    pre.set_axis1(200.0);
+    pre.set_axis2(10.0);
+    ASSERT_TRUE(controller_->home(pre));
+
+    ASSERT_TRUE(controller_->unwindHa());
+    bool finished = false;
+    for (int i = 0; i < 100; ++i) {
+        std::this_thread::sleep_for(50ms);
+        auto st = controller_->getStatus();
+        if (st.state == MountController::MountStatus::State::IDLE) {
+            finished = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(finished) << "unwindHa slew did not complete";
+    const double gear = config_.mount_config.ha_axis_params.gear_ratio;
+    const double gear2 = config_.mount_config.dec_axis_params.gear_ratio;
+    const auto st = controller_->getStatus();
+    EXPECT_NEAR(st.axis1_position / gear, -160.0, 2.0)
+        << "200° winding must unwind to -160° (one full turn toward zero)";
+    EXPECT_NEAR(st.axis2_position / gear2, 10.0, 2.0)
+        << "Dec must be held during the unwind";
+}
+
 // Axis2 winding limit: a flip target whose Dec winding would exceed
 // max_winding_axis2_degrees must be rejected (no pending flip).
 TEST_F(MountControllerTest, MeridianFlipRejectedByAxis2WindingLimit) {
