@@ -141,6 +141,13 @@ protected:
     INumberVectorProperty TimedGuideWETP{};
     INumber TimedGuideWEN[2]{}; // TIMED_GUIDE_W, TIMED_GUIDE_E
 
+    // INDI standard GUIDE_RATE property read by PHD2's INDI backend
+    // (ScopeINDI::GetGuideRates).  Values are SIDEREAL-RATE MULTIPLES
+    // (0.5 = 0.5x sidereal), NOT deg/s — PHD2 converts them with
+    // x * (15 * 0.9973) / 3600 before validating against 0.1–1.2x sidereal.
+    INumberVectorProperty GuideRateNP{};
+    INumber GuideRateN[2]{}; // GUIDE_RATE_WE (RA), GUIDE_RATE_NS (Dec)
+
 #if INDI_VERSION_MAJOR < 2
     // INDI 1.x GuiderInterface is a pure interface: it does not own
     // GuideNSNP/GuideWENP.  Define them here with the same names and elements

@@ -35,6 +35,21 @@ int grpcPortOrDefault()
 }
 } // namespace
 
+// Fixed guiding speed: 0.5x sidereal.
+//  * INDI's GUIDE_RATE property is in SIDEREAL-RATE MULTIPLES (0.5 = 0.5x
+//    sidereal).  PHD2's INDI backend (ScopeINDI::GetGuideRates) multiplies the
+//    value by (15 * 0.9973) / 3600 to get deg/s and then validates it against
+//    0.1–1.2x sidereal (Scope::ValidGuideRates).
+//  * Guide pulses (GuideNorth/South/East/West) convert the duration to
+//    arcseconds with the matching arcsec/s rate.
+//  Keeping both derived from one constant guarantees the reported guide rate
+//  and the applied pulse rate can never diverge.
+static constexpr double kGuideRateSiderealMultiple = 0.5;
+static constexpr double kGuideRateDegPerSec =
+    kGuideRateSiderealMultiple * 15.041067 / 3600.0;
+static constexpr double kGuideRateArcsecPerSec =
+    kGuideRateSiderealMultiple * 15.041067;
+
 static std::unique_ptr<AstroMountINDI> s_driver(
     std::make_unique<AstroMountINDI>(grpcHostOrDefault(), grpcPortOrDefault()));
 
@@ -235,6 +250,19 @@ bool AstroMountINDI::initProperties()
     IUFillNumberVector(&TimedGuideWETP, TimedGuideWEN, 2,
                        getDeviceName(), "TELESCOPE_TIMED_GUIDE_WE",
                        "Timed Guide W/E", "Guide", IP_RW, 60, IPS_IDLE);
+
+    // INDI standard GUIDE_RATE property (sidereal-rate multiples) read by
+    // PHD2's INDI backend (ScopeINDI::GetGuideRates).  The driver guides at a
+    // fixed 0.5x sidereal, so report 0.5 for both RA (GUIDE_RATE_WE) and Dec
+    // (GUIDE_RATE_NS).  Without this property PHD2 treats the mount as "not
+    // capable of getting guide rates", which disables guide-rate-dependent
+    // functions such as PPEC.
+    IUFillNumber(&GuideRateN[0], "GUIDE_RATE_WE", "RA Guide Rate", "%4.2f", 0, 10, 0.1,
+                 kGuideRateSiderealMultiple);
+    IUFillNumber(&GuideRateN[1], "GUIDE_RATE_NS", "Dec Guide Rate", "%4.2f", 0, 10, 0.1,
+                 kGuideRateSiderealMultiple);
+    IUFillNumberVector(&GuideRateNP, GuideRateN, 2, getDeviceName(), "GUIDE_RATE",
+                       "Guiding Rate", "Guide", IP_RO, 60, IPS_IDLE);
 
     // Debug control — adds the DEBUG switch so LOG_DEBUG/LOGF_DEBUG output can
     // be toggled from the INDI client at runtime.
@@ -447,6 +475,7 @@ bool AstroMountINDI::updateProperties()
         defineProperty(&Lx200SP);
         defineProperty(&TimedGuideNSTP);
         defineProperty(&TimedGuideWETP);
+        defineProperty(&GuideRateNP);
 
         // Poll initial state
         pollController();
@@ -472,6 +501,7 @@ bool AstroMountINDI::updateProperties()
         deleteProperty(Lx200SP.name);
         deleteProperty(TimedGuideNSTP.name);
         deleteProperty(TimedGuideWETP.name);
+        deleteProperty(GuideRateNP.name);
     }
 
     return true;
@@ -1221,10 +1251,6 @@ bool AstroMountINDI::MoveWE(INDI_DIR_WE dir, TelescopeMotionCommand command)
         return false;
     }
 }
-
-// 0.5x sidereal rate — used for INDI guide pulses (INDI::GuiderInterface).
-static constexpr double kGuideRateDegPerSec = 0.5 * 15.041067 / 3600.0;
-static constexpr double kGuideRateArcsecPerSec = 0.5 * 15.041067;
 
 bool AstroMountINDI::SetSlewRate(int index)
 {
