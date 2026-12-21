@@ -460,19 +460,25 @@ inline double preferLowWindingEquivalent(double target, double current,
     if (nearest < min_v || nearest > max_v) return nearest;   // handled as out-of-limit
 
     // 2) the shortest path would eat the cable budget — search for a better
-    //    in-limit equivalent with a smaller |winding|, but only when the
-    //    detour is modest (at most 90° longer than the shortest path).  A much
-    //    longer move (e.g. 170° → 266° being redirected to −94°, i.e. +264°
-    //    instead of +96°) would surprise the operator and is not a "near"
-    //    alternative — keep the anchored target in that case.
+    //    in-limit equivalent with a smaller |winding|.  When the current
+    //    coordinate is still INSIDE the budget, only accept a modest detour
+    //    (at most 90° longer than the shortest path) so a normal slew is
+    //    never redirected to a surprising near-full-turn move.  When the
+    //    current coordinate is ALREADY past the budget (e.g. after a
+    //    calibration star sequence accumulated HA beyond the flip trigger),
+    //    the mount must unwind: allow the whole-turn equivalent so the axis
+    //    unwinds on the same pier side instead of triggering an immediate
+    //    meridian flip right after a minimal re-target.
     const double nearest_travel = std::abs(nearest - current);
+    const bool already_over_budget = std::abs(current) > max_winding;
     double best = nearest;
     double best_abs = std::abs(nearest);
     for (int k = -2; k <= 2; ++k) {
         if (k == 0) continue;
         const double cand = target + static_cast<double>(k) * full_turn;
         if (cand < min_v || cand > max_v) continue;
-        if (std::abs(cand - current) > nearest_travel + full_turn / 4.0) continue;
+        if (!already_over_budget &&
+            std::abs(cand - current) > nearest_travel + full_turn / 4.0) continue;
         if (std::abs(cand) < best_abs) {
             best = cand;
             best_abs = std::abs(cand);
