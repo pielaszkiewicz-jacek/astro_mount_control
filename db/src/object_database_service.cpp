@@ -1,4 +1,5 @@
 #include "object_database_service.h"
+#include "api/build_info_service.h"
 #include <grpcpp/grpcpp.h>
 #include <sqlite3.h>
 #include <uuid/uuid.h>
@@ -1682,6 +1683,7 @@ ObjectDatabaseServer::~ObjectDatabaseServer() {
 bool ObjectDatabaseServer::Start() {
     try {
         service_ = std::make_unique<ObjectDatabaseServiceImpl>(db_path_);
+        build_info_service_ = std::make_unique<astro_mount::api::BuildInfoService>("database");
         
         grpc::ServerBuilder builder;
         
@@ -1713,6 +1715,7 @@ bool ObjectDatabaseServer::Start() {
         }
         
         builder.RegisterService(service_.get());
+        builder.RegisterService(build_info_service_.get());
         
         // Allow large messages (e.g. HYG catalog ~14MB CSV data)
         builder.SetMaxReceiveMessageSize(64 * 1024 * 1024);

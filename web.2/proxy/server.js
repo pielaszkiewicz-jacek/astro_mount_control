@@ -140,6 +140,7 @@ app.use('/api/pulley', require('./routes/pulley'));
 app.use('/api/pidcal', require('./routes/pidCalibration'));
 app.use('/api/lx200', require('./routes/lx200'));
 app.use('/api/notifications', require('./routes/notifications'));
+app.use('/api/version', require('./routes/version'));
 
 // ─── Error Handling ──────────────────────────────────────────────────────────
 

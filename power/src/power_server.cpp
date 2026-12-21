@@ -2,6 +2,7 @@
 #include "power/include/power_service_impl.h"
 #include "config/service_config_manager.h"
 #include "api/service_config_service.h"
+#include "api/build_info_service.h"
 #include <grpcpp/grpcpp.h>
 #include <fstream>
 #include <iostream>
@@ -38,6 +39,8 @@ bool PowerServer::Start() {
             true, true, true);
         config_service_ =
             std::make_unique<astro_mount::api::ServiceConfigService>(*config_manager_);
+        build_info_service_ =
+            std::make_unique<astro_mount::api::BuildInfoService>("power");
 
         grpc::ServerBuilder builder;
 
@@ -63,6 +66,7 @@ bool PowerServer::Start() {
 
         builder.RegisterService(service_.get());
         builder.RegisterService(config_service_.get());
+        builder.RegisterService(build_info_service_.get());
         builder.SetMaxReceiveMessageSize(4 * 1024 * 1024);
         builder.SetMaxSendMessageSize(4 * 1024 * 1024);
 

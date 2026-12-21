@@ -1,5 +1,6 @@
 #include "derotator/include/derotator_server.h"
 #include "derotator/include/derotator_service_impl.h"
+#include "api/build_info_service.h"
 #include <fstream>
 #include <iostream>
 
@@ -21,6 +22,7 @@ DerotatorServer::~DerotatorServer() { Stop(); }
 bool DerotatorServer::Start() {
     try {
         service_ = std::make_unique<DerotatorServiceImpl>(config_path_);
+        build_info_service_ = std::make_unique<astro_mount::api::BuildInfoService>("derotator");
         grpc::ServerBuilder builder;
 
         if (enable_ssl_) {
@@ -39,6 +41,7 @@ bool DerotatorServer::Start() {
         }
 
         builder.RegisterService(service_.get());
+        builder.RegisterService(build_info_service_.get());
         builder.SetMaxReceiveMessageSize(4 * 1024 * 1024);
         builder.SetMaxSendMessageSize(4 * 1024 * 1024);
 

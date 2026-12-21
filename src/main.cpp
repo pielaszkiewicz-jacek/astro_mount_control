@@ -17,6 +17,7 @@
 #include "controllers/mount_controller.h"
 #include "api/grpc_server.h"
 #include "api/service_config_service.h"
+#include "api/build_info_service.h"
 #include "config/service_config_manager.h"
 #include "core/astronomical_calculations.h"
 #include "config/config_monitor.h"
@@ -74,6 +75,7 @@ config::Configuration::ExternalIntegrationConfig ext_config;
 // Generic per-service configuration registry + its gRPC adapter.
 std::unique_ptr<config::ServiceConfigManager> service_config_manager;
 std::unique_ptr<api::ServiceConfigService> service_config_service;
+std::unique_ptr<api::BuildInfoService> build_info_service;
 
 // Config hot-reload monitor (P10) — watches the config file and logs that a
 // restart is required to apply changes.
@@ -686,6 +688,8 @@ int main(int argc, char* argv[]) {
         // gRPC adapter exposing the service configuration registry.
         service_config_service =
             std::make_unique<api::ServiceConfigService>(*service_config_manager);
+        build_info_service =
+            std::make_unique<api::BuildInfoService>("mount");
 
         // Create and start gRPC server
         grpc_server_instance = std::make_unique<api::GrpcServer>(
@@ -729,6 +733,9 @@ int main(int argc, char* argv[]) {
         }
         if (service_config_service) {
             grpc_server_instance->registerService(service_config_service.get());
+        }
+        if (build_info_service) {
+            grpc_server_instance->registerService(build_info_service.get());
         }
 
         // Same caveat as above: throw (not return) so the ordered teardown in
@@ -1070,6 +1077,7 @@ int main(int argc, char* argv[]) {
         // Release the configuration gRPC adapter and registry (must outlive
         // the gRPC server, and die before the services it references).
         service_config_service.reset();
+        build_info_service.reset();
         service_config_manager.reset();
 
         // Release in-process subsystem services (must outlive the gRPC server,
@@ -1128,6 +1136,7 @@ int main(int argc, char* argv[]) {
             grpc_server_instance.reset();
         }
         service_config_service.reset();
+        build_info_service.reset();
         service_config_manager.reset();
         dome_service_impl.reset();
         derotator_service_impl.reset();

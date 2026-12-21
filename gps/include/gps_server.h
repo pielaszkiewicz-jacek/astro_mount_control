@@ -8,6 +8,7 @@
 namespace astro_mount {
 namespace config { class ServiceConfigManager; }
 namespace api { class ServiceConfigService; }
+namespace api { class BuildInfoService; }
 } // namespace astro_mount
 
 namespace astro_gps {
@@ -48,6 +49,7 @@ private:
     std::unique_ptr<GpsServiceImpl> service_;
     std::unique_ptr<astro_mount::config::ServiceConfigManager> config_manager_;
     std::unique_ptr<astro_mount::api::ServiceConfigService> config_service_;
+    std::unique_ptr<astro_mount::api::BuildInfoService> build_info_service_;
     std::unique_ptr<grpc::Server> server_;
 };
 

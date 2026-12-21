@@ -109,6 +109,50 @@ file(GLOB PROTO_HDRS
 add_custom_target(generate_proto DEPENDS ${PROTO_SRCS})
 
 # ============================================
+# Build information header (git revision + build timestamp)
+# ============================================
+# The version string and commit hash are derived from git at configure
+# time; fall back gracefully when the tree has no .git metadata (e.g.
+# a tarball export).
+execute_process(
+    COMMAND git -C ${CMAKE_SOURCE_DIR} describe --tags --always --dirty
+    OUTPUT_VARIABLE ASTRO_MOUNT_BUILD_VERSION
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+execute_process(
+    COMMAND git -C ${CMAKE_SOURCE_DIR} rev-parse HEAD
+    OUTPUT_VARIABLE ASTRO_MOUNT_BUILD_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+execute_process(
+    COMMAND git -C ${CMAKE_SOURCE_DIR} diff --quiet
+    RESULT_VARIABLE ASTRO_MOUNT_GIT_DIRTY_RESULT
+    ERROR_QUIET
+)
+if(ASTRO_MOUNT_BUILD_VERSION STREQUAL "")
+    set(ASTRO_MOUNT_BUILD_VERSION "${PROJECT_VERSION}")
+endif()
+if(ASTRO_MOUNT_BUILD_COMMIT STREQUAL "")
+    set(ASTRO_MOUNT_BUILD_COMMIT "unknown")
+endif()
+if(ASTRO_MOUNT_GIT_DIRTY_RESULT EQUAL 0)
+    set(ASTRO_MOUNT_BUILD_DIRTY "false")
+else()
+    set(ASTRO_MOUNT_BUILD_DIRTY "true")
+endif()
+string(TIMESTAMP ASTRO_MOUNT_BUILD_TIMESTAMP "%Y-%m-%dT%H:%M:%SZ" UTC)
+string(TIMESTAMP ASTRO_MOUNT_BUILD_DATE "%Y-%m-%d" UTC)
+
+set(ASTRO_MOUNT_BUILD_INFO_HEADER ${PROTO_GEN_DIR}/version/build_info.h)
+configure_file(
+    ${CMAKE_SOURCE_DIR}/include/version/build_info.h.in
+    ${ASTRO_MOUNT_BUILD_INFO_HEADER}
+    @ONLY
+)
+
+# ============================================
 
 # Find JSON library (nlohmann/json)
 find_package(nlohmann_json REQUIRED)
@@ -282,6 +326,7 @@ set(CONFIG_SOURCES
     src/config/config_monitor.cpp
     src/config/service_config_manager.cpp
     src/api/service_config_service.cpp
+    src/api/build_info_service.cpp
 )
 
 set(WEATHER_SOURCES

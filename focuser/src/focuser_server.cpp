@@ -1,5 +1,6 @@
 #include "focuser/include/focuser_server.h"
 #include "focuser/include/focuser_service_impl.h"
+#include "api/build_info_service.h"
 #include <grpcpp/grpcpp.h>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,7 @@ FocuserServer::~FocuserServer() { Stop(); }
 bool FocuserServer::Start() {
     try {
         service_ = std::make_unique<FocuserServiceImpl>(focuser_config_path_);
+        build_info_service_ = std::make_unique<astro_mount::api::BuildInfoService>("focuser");
         grpc::ServerBuilder builder;
         if (enable_ssl_) {
             std::string cert, key;
@@ -34,6 +36,7 @@ bool FocuserServer::Start() {
             builder.AddListeningPort(server_address_, grpc::InsecureServerCredentials());
         }
         builder.RegisterService(service_.get());
+        builder.RegisterService(build_info_service_.get());
         builder.SetMaxReceiveMessageSize(4*1024*1024);
         builder.SetMaxSendMessageSize(4*1024*1024);
         server_ = builder.BuildAndStart();

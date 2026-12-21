@@ -5,6 +5,10 @@
 #include <string>
 #include <grpcpp/grpcpp.h>
 
+namespace astro_mount {
+namespace api { class BuildInfoService; }
+} // namespace astro_mount
+
 namespace astro_dome {
 
 class DomeServiceImpl;
@@ -56,6 +60,7 @@ private:
     std::string ssl_cert_path_;
     std::string ssl_key_path_;
     std::unique_ptr<DomeServiceImpl> service_;
+    std::unique_ptr<astro_mount::api::BuildInfoService> build_info_service_;
     std::unique_ptr<grpc::Server> server_;
 };
 

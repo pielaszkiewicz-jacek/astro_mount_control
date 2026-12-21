@@ -1,0 +1,34 @@
+/**
+ * Shared build/version information API.
+ *
+ * Every server binary (mount controller, object database, weather, power,
+ * sequencer, gps, dome, focuser, derotator) exposes the same GetBuildInfo
+ * contract so the Web UI can show which commit / build date each process was
+ * compiled from.  The values are injected at build time from git metadata.
+ */
+syntax = "proto3";
+
+package astro_mount;
+
+import "google/protobuf/empty.proto";
+
+/** Version/build metadata compiled into a service binary. */
+message BuildInfo {
+    // Stable service name (e.g. "mount", "database", "weather").
+    string service = 1;
+    // Human-readable version string (git describe --tags --always --dirty).
+    string version = 2;
+    // Full commit hash the binary was built from (empty when unknown).
+    string git_commit = 3;
+    // Non-empty when the working tree had uncommitted changes at build time.
+    string git_dirty = 4;
+    // Build date in YYYY-MM-DD (UTC).
+    string build_date = 5;
+    // Build timestamp in ISO-8601 UTC (YYYY-MM-DDTHH:MM:SSZ).
+    string build_timestamp = 6;
+}
+
+service BuildInfoService {
+    /** Return the version/build metadata of this binary. */
+    rpc GetBuildInfo(google.protobuf.Empty) returns (BuildInfo);
+}

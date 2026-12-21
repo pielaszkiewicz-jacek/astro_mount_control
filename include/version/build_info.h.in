@@ -1,0 +1,17 @@
+/**
+ * Generated build information — do not edit by hand.
+ *
+ * This header is produced from build_info.h.in by CMake at configure time.
+ * It captures the git revision and the build timestamp of the source tree so
+ * every service binary can report its exact origin through BuildInfoService.
+ */
+#ifndef ASTRO_MOUNT_BUILD_INFO_H
+#define ASTRO_MOUNT_BUILD_INFO_H
+
+#define ASTRO_MOUNT_BUILD_VERSION    "@ASTRO_MOUNT_BUILD_VERSION@"
+#define ASTRO_MOUNT_BUILD_COMMIT     "@ASTRO_MOUNT_BUILD_COMMIT@"
+#define ASTRO_MOUNT_BUILD_DIRTY      "@ASTRO_MOUNT_BUILD_DIRTY@"
+#define ASTRO_MOUNT_BUILD_DATE       "@ASTRO_MOUNT_BUILD_DATE@"
+#define ASTRO_MOUNT_BUILD_TIMESTAMP  "@ASTRO_MOUNT_BUILD_TIMESTAMP@"
+
+#endif // ASTRO_MOUNT_BUILD_INFO_H

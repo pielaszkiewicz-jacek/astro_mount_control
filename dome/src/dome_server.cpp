@@ -1,5 +1,6 @@
 #include "dome/include/dome_server.h"
 #include "dome/include/dome_service_impl.h"
+#include "api/build_info_service.h"
 #include <grpcpp/grpcpp.h>
 #include <fstream>
 #include <iostream>
@@ -26,6 +27,7 @@ bool DomeServer::Start() {
     try {
         // Create the service implementation (initialises dome HAL)
         service_ = std::make_unique<DomeServiceImpl>(dome_config_path_);
+        build_info_service_ = std::make_unique<astro_mount::api::BuildInfoService>("dome");
 
         grpc::ServerBuilder builder;
 
@@ -57,6 +59,7 @@ bool DomeServer::Start() {
         }
 
         builder.RegisterService(service_.get());
+        builder.RegisterService(build_info_service_.get());
 
         // Allow reasonable message sizes
         builder.SetMaxReceiveMessageSize(4 * 1024 * 1024);
