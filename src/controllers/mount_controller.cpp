@@ -3372,7 +3372,7 @@ public:
                 // that leaves the mount in a permanent catch-up state (drive
                 // far behind the target, star drifting at the catch-up rate)
                 // and breaks subsequent calibration/guide pulses.
-                constexpr double kMaxGuideOffsetArcsec = 120.0;  // 2 arcminutes
+                constexpr double kMaxGuideOffsetArcsec = 600.0;  // 10 arcminutes (PHD2 calibration needs more than 2')
                 const double max_off1 = kMaxGuideOffsetArcsec / 3600.0 * haGear();
                 const double max_off2 = kMaxGuideOffsetArcsec / 3600.0 * decGear();
                 guider_pos_offset_axis1_ =
