@@ -8190,6 +8190,13 @@ public:
             // Let the drive-stall detector know the target was deliberately
             // shifted (see the stall block in the tracking loop).
             last_guider_correction_ms_.store(steadyNowMs(), std::memory_order_relaxed);
+            // Diagnostic: log the incoming correction and the velocity
+            // pulse derived from it so PHD2/ASCOM guide behaviour can be
+            // verified from the journal.
+            MOUNT_LOG_INFO("Guider correction: dRA={:.3f}\" dDec={:.3f}\" -> rate1={:.4f}°/s rem1={:.3f}s rate2={:.4f}°/s rem2={:.3f}s",
+                           ra_correction, dec_correction,
+                           guide_rate_axis1_, guide_remaining_s_axis1_,
+                           guide_rate_axis2_, guide_remaining_s_axis2_);
         }
     }
     
