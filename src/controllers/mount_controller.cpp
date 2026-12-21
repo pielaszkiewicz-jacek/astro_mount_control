@@ -4113,13 +4113,22 @@ public:
                         break;
                     }
                     
-                    // Send the final flip targets to the drive ONCE.
+                    // Send the flip targets to the drive.  Re-send the SAME
+                    // (idempotent) absolute target periodically: the flip used to
+                    // publish a single RPDO2/SDO frame, and one lost frame left the
+                    // drive tracking the old target at sidereal rate while d1 stayed
+                    // pinned at 180° until the 120 s timeout.  Re-sending the
+                    // identical absolute target does NOT restart the profile ramp
+                    // (only advancing/incremental targets do), so this is safe.
                     // The drive's internal profile generator handles acceleration,
-                    // cruise, and deceleration.  Sending incremental targets every
-                    // iteration restarts the profile ramp, preventing the drive
-                    // from ever reaching full speed.
-                    if (!flip_targets_sent_) {
+                    // cruise, and deceleration.
+                    const auto now_flip_send = std::chrono::steady_clock::now();
+                    const bool flip_resend_due =
+                        !flip_targets_sent_ ||
+                        std::chrono::duration<double>(now_flip_send - flip_target_sent_time_).count() >= 0.5;
+                    if (flip_resend_due) {
                         flip_targets_sent_ = true;
+                        flip_target_sent_time_ = now_flip_send;
                         if (hal_axis1_motor_ && hal_axis2_motor_) {
                             // HAL path — defer the actual CANopen/HAL setPosition
                             // to I/O Block 2b so state_mutex_ is NOT held across
@@ -4202,25 +4211,6 @@ public:
                     // Position tolerance in servo degrees
                     double tol_servo = config_.mount_config.position_tolerance * ha_gear_flip;
                     bool reached = (std::abs(d1) <= tol_servo && std::abs(d2) <= tol_servo);
-
-                    // The drive's own "target reached" status is the authoritative
-                    // completion signal.  getActualPosition() can disagree with the
-                    // drive frame by whole turns (observed after a position rewind:
-                    // d1 stayed pinned at 64800° while the drive had already reached
-                    // the flip target), so accept the CiA-402 status word once the
-                    // flip command has been sent and enough time has elapsed for a
-                    // real 180° slew — a stale targetReached()=true from the
-                    // pre-flip tracking target cannot complete the flip instantly.
-                    // Only CANopen's status word is trustworthy here (MF7025V2
-                    // reports reached=true on the very first poll).
-                    const bool status_word_authoritative =
-                        hal_config_.type == hal::HALType::CANOPEN;
-                    const double flip_elapsed_s = std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - flip_start_time_).count();
-                    if (!reached && status_word_authoritative && flip_targets_sent_ &&
-                        hal_targets_reached && flip_elapsed_s >= 5.0) {
-                        reached = true;
-                    }
 
                     // Log progress every ~1s (every 50 iterations at 20ms)
                     if (++flip_log_counter_ % 50 == 0 || reached) {
@@ -13065,6 +13055,7 @@ private:
     double time_to_meridian_{0.0};
     std::chrono::steady_clock::time_point flip_start_time_;
     bool flip_targets_sent_{false};
+    std::chrono::steady_clock::time_point flip_target_sent_time_{};
     int flip_soft_limit_cooldown_{0};  // Suppress soft limits for N iterations after flip completes
     double flip_ha_target_{0.0};
     double flip_dec_target_{0.0};
