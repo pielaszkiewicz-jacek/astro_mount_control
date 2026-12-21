@@ -8864,6 +8864,33 @@ public:
                 if (relative) {
                     final_velocity = motor->getActualVelocity() + target_velocity;
                 }
+                // While tracking, the drive runs in position mode and the
+                // tracking loop republishes position targets every update,
+                // which overrides a velocity-mode command within ~50 ms.
+                // PHD2's ASCOM RA calibration moves the axis with MoveAxis
+                // (ControlAxis VELOCITY_CONTROL), so route the velocity
+                // through the guide-rate mechanism instead: it executes at
+                // the commanded rate and keeps the resulting displacement
+                // (stopAxis clears it).  Without this the RA axis barely
+                // moves and calibration fails with "star did not move enough".
+                bool is_tracking = false;
+                {
+                    std::lock_guard<std::shared_mutex> state_lock(*state_mutex_);
+                    is_tracking = (state_ == MountStatus::State::TRACKING);
+                }
+                if (is_tracking) {
+                    std::unique_lock<std::shared_mutex> rate_lock(*rate_mutex_);
+                    const double base_rate = (axis_id == 0) ? axis1_rate_ : axis2_rate_;
+                    const double guide_rate = final_velocity - base_rate;
+                    if (axis_id == 0) {
+                        guide_rate_axis1_ = guide_rate;
+                        guide_remaining_s_axis1_ = std::numeric_limits<double>::infinity();
+                    } else {
+                        guide_rate_axis2_ = guide_rate;
+                        guide_remaining_s_axis2_ = std::numeric_limits<double>::infinity();
+                    }
+                    return true;
+                }
                 bool ok = motor->setVelocity(final_velocity, acceleration);
                 if (ok) {
                     axis_velocity_control_active_[axis_id] = true;
@@ -8902,6 +8929,18 @@ public:
                         actual_axis2_rate_ = 0.0;
                     axis_velocity_control_active_[axis_id] = false;
                     axis_position_control_active_[axis_id] = false;
+                    // Clear any guide-rate override started by ControlAxis
+                    // VELOCITY_CONTROL while tracking.
+                    {
+                        std::unique_lock<std::shared_mutex> rate_lock(*rate_mutex_);
+                        if (axis_id == 0) {
+                            guide_rate_axis1_ = 0.0;
+                            guide_remaining_s_axis1_ = 0.0;
+                        } else {
+                            guide_rate_axis2_ = 0.0;
+                            guide_remaining_s_axis2_ = 0.0;
+                        }
+                    }
                 }
                 return ok;
             }
