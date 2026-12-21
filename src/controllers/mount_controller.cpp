@@ -3366,6 +3366,19 @@ public:
                 axis2_position_ += current_rate_2 * step_dt + guide_step_2;
                 guider_pos_offset_axis1_ += guide_step_1;
                 guider_pos_offset_axis2_ += guide_step_2;
+                // Cap the accumulated guide offset.  A runaway guide loop
+                // (e.g. PHD2 stuck retrying a calibration step) must not push
+                // the absolute target tens of degrees away from the drive:
+                // that leaves the mount in a permanent catch-up state (drive
+                // far behind the target, star drifting at the catch-up rate)
+                // and breaks subsequent calibration/guide pulses.
+                constexpr double kMaxGuideOffsetArcsec = 120.0;  // 2 arcminutes
+                const double max_off1 = kMaxGuideOffsetArcsec / 3600.0 * haGear();
+                const double max_off2 = kMaxGuideOffsetArcsec / 3600.0 * decGear();
+                guider_pos_offset_axis1_ =
+                    std::clamp(guider_pos_offset_axis1_, -max_off1, max_off1);
+                guider_pos_offset_axis2_ =
+                    std::clamp(guider_pos_offset_axis2_, -max_off2, max_off2);
                 // Consume the guide-pulse duration.  When it expires, clear the
                 // velocity so the axis returns to its normal tracking profile.
                 if (std::abs(snap_guide_rate_1) > 1e-12) {
