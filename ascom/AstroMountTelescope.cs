@@ -1320,14 +1320,41 @@ namespace AstroMount
             }
             else
             {
-                // Velocity control — rate is in deg/s
+                // The controller's VELOCITY_CONTROL expects SERVO degrees/second,
+                // while ASCOM MoveAxis supplies TELESCOPE degrees/second.  Scale
+                // by the gear ratio (mirrors the INDI driver MoveWE/MoveNS);
+                // without it the drive moves 1/gear too slowly and PHD2
+                // calibration fails with "the star did not move enough".
+                double gearRatio = GetAxisGearRatio(axisId);
+                double servoRate = rate * gearRatio;
+
                 _grpc.ControlAxis(new AxisControlRequest
                 {
                     AxisId = axisId,
                     Mode = AxisControlMode.VelocityControl,
-                    TargetVelocity = rate,
+                    TargetVelocity = servoRate,
                     Relative = false
                 });
+            }
+        }
+
+        /// <summary>
+        /// Return the gear ratio for an axis (0 = HA/RA, 1 = Dec), falling back
+        /// to 360.0 when the controller configuration is unavailable or unset.
+        /// </summary>
+        private double GetAxisGearRatio(int axisId)
+        {
+            try
+            {
+                var config = _grpc.GetConfiguration();
+                double gear = axisId == 0
+                    ? (config.HaAxisParams != null ? config.HaAxisParams.GearRatio : 0.0)
+                    : (config.DecAxisParams != null ? config.DecAxisParams.GearRatio : 0.0);
+                return gear > 0.0 ? gear : 360.0;
+            }
+            catch
+            {
+                return 360.0;
             }
         }
 
