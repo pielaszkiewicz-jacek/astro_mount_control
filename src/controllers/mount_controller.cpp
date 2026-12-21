@@ -6617,7 +6617,7 @@ public:
                 // deriving RA = LST - HA, otherwise the reported RA (and hence
                 // the ASCOM RightAscension) jumps 12h after the flip and clients
                 // such as PHD2 see a different object.
-                if (pier_side_ < 0) ha_deg += 180.0;  // pier side is the authoritative post-flip signal (meridian_flipped_ can desync after Sync)
+                if (meridian_flipped_) ha_deg += 180.0;
                 ha_deg = std::fmod(ha_deg, 360.0);
                 if (ha_deg < 0.0) ha_deg += 360.0;
                 if (ha_deg > 180.0) ha_deg -= 360.0;
