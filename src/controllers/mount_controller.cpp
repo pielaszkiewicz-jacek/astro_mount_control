@@ -2964,13 +2964,15 @@ public:
             last_seen_target1_ = 0.0;
             last_seen_target2_ = 0.0;
             last_stall_check_ = std::chrono::steady_clock::time_point{};
-            // Reset the persistent guider offset and any not-yet-consumed guider
-            // delta for the new tracking session (a stale delta would be applied
-            // as a spurious first-iteration pulse).
+            // Reset the persistent guider offset and any active guide-pulse rate
+            // for the new tracking session (a stale velocity would be applied as
+            // a spurious first-iteration pulse).
             guider_pos_offset_axis1_ = 0.0;
             guider_pos_offset_axis2_ = 0.0;
-            guider_delta_axis1_ = 0.0;
-            guider_delta_axis2_ = 0.0;
+            guide_rate_axis1_ = 0.0;
+            guide_rate_axis2_ = 0.0;
+            guide_remaining_s_axis1_ = 0.0;
+            guide_remaining_s_axis2_ = 0.0;
             // Reset the HA/Dec target-jump diagnostics for the new tracking
             // session, so the first update is not compared (or clamped)
             // against a stale target from a previous object.
@@ -3106,6 +3108,8 @@ public:
                 bool meridian_flip_triggered_ = false;
                 bool flip_completed_ = false;
                 double snap_rate_1 = 0, snap_rate_2 = 0;
+                double snap_guide_rate_1 = 0, snap_guide_rate_2 = 0;
+                double snap_guide_remaining_1 = 0, snap_guide_remaining_2 = 0;
                 double snap_rate_factor = 1.0;
                 double snap_tracking_accel = 0;
                 double snap_temperature = 20.0;
@@ -3320,15 +3324,14 @@ public:
                 // of the loop frequency (dt). Each correction is consumed exactly once
                 // (reset to zero) to prevent unbounded accumulation.
                 double current_rate_1, current_rate_2;
-                double guider_offset_1 = 0.0, guider_offset_2 = 0.0;
                 {
                 	std::shared_lock<std::shared_mutex> rate_lock(*rate_mutex_);
                 	current_rate_1 = axis1_rate_;
                 	current_rate_2 = axis2_rate_;
-                	guider_offset_1 = guider_delta_axis1_;
-                	guider_offset_2 = guider_delta_axis2_;
-                	guider_delta_axis1_ = 0.0;
-                	guider_delta_axis2_ = 0.0;
+                	snap_guide_rate_1 = guide_rate_axis1_;
+                	snap_guide_rate_2 = guide_rate_axis2_;
+                	snap_guide_remaining_1 = guide_remaining_s_axis1_;
+                	snap_guide_remaining_2 = guide_remaining_s_axis2_;
                 }
                 
                 // Scale tracking rates in the deceleration zone. Axis1 is always
@@ -3341,18 +3344,44 @@ public:
                 current_rate_1 *= rate_factor;
                 current_rate_2 *= rate_factor_axis2;
                 
-                // Update positions: rate-based kinematic advance only.  Guider
-                // position offsets are injected into the Kalman filter as a
-                // deterministic control input below (or added directly to the
-                // position when the filter is unavailable), so the correction is
-                // applied exactly once and independent of the loop interval (dt).
-                axis1_position_ += current_rate_1 * step_dt;
-                axis2_position_ += current_rate_2 * step_dt;
-                // Accumulate the persistent guider offset so position/velocity
-                // targets below are shifted by the total guide correction, not
-                // just for a single iteration.
-                guider_pos_offset_axis1_ += guider_offset_1;
-                guider_pos_offset_axis2_ += guider_offset_2;
+                // Update positions: rate-based kinematic advance, plus the active
+                // guide-pulse velocity so the correction is executed at the guide
+                // rate (0.5x sidereal) instead of the slow tracking profile.  The
+                // same displacement is folded into the persistent guider offset so
+                // the recomputed absolute target stays shifted (correction
+                // persists) and into the Kalman filter as a control input below.
+                const double guide_step_1 =
+                    (snap_guide_remaining_1 > 0.0 && std::abs(snap_guide_rate_1) > 1e-12)
+                        ? snap_guide_rate_1 * step_dt : 0.0;
+                const double guide_step_2 =
+                    (snap_guide_remaining_2 > 0.0 && std::abs(snap_guide_rate_2) > 1e-12)
+                        ? snap_guide_rate_2 * step_dt : 0.0;
+                axis1_position_ += current_rate_1 * step_dt + guide_step_1;
+                axis2_position_ += current_rate_2 * step_dt + guide_step_2;
+                guider_pos_offset_axis1_ += guide_step_1;
+                guider_pos_offset_axis2_ += guide_step_2;
+                // Consume the guide-pulse duration.  When it expires, clear the
+                // velocity so the axis returns to its normal tracking profile.
+                if (std::abs(snap_guide_rate_1) > 1e-12) {
+                    std::unique_lock<std::shared_mutex> rate_lock(*rate_mutex_);
+                    if (guide_rate_axis1_ == snap_guide_rate_1) {
+                        guide_remaining_s_axis1_ -= step_dt;
+                        if (guide_remaining_s_axis1_ <= 0.0) {
+                            guide_rate_axis1_ = 0.0;
+                            guide_remaining_s_axis1_ = 0.0;
+                        }
+                    }
+                }
+                if (std::abs(snap_guide_rate_2) > 1e-12) {
+                    std::unique_lock<std::shared_mutex> rate_lock(*rate_mutex_);
+                    if (guide_rate_axis2_ == snap_guide_rate_2) {
+                        guide_remaining_s_axis2_ -= step_dt;
+                        if (guide_remaining_s_axis2_ <= 0.0) {
+                            guide_rate_axis2_ = 0.0;
+                            guide_remaining_s_axis2_ = 0.0;
+                        }
+                    }
+                }
                 
                 // Update raw (absolute) servo positions to keep telescope-position
                 // calculations accurate ONLY for the simulated path (no hardware
@@ -3424,7 +3453,7 @@ public:
                     // Guider corrections enter the filter as a deterministic control
                     // input, so they are applied in full as commanded motion instead
                     // of being attenuated by the Kalman gain as if they were noise.
-                    position_kf_->applyControlInput(guider_offset_1, guider_offset_2);
+                    position_kf_->applyControlInput(guide_step_1, guide_step_2);
                     if (have_encoder_measurement) {
                         // Use the io-thread encoder telemetry as the authoritative
                         // measurement.  home_offset_* is added so the measurement
@@ -3433,20 +3462,16 @@ public:
                         const double meas2 = enc_meas2 + home_offset_axis2_;
                         position_kf_->update(meas1, meas2);
                     } else {
-                        // The integrated position advanced only by rate*dt above;
-                        // add the guider offset back so the measurement is consistent
-                        // with the injected control input (innovation ~0 and the
-                        // correction survives in the filter output).
-                        position_kf_->update(axis1_position_ + guider_offset_1,
-                                             axis2_position_ + guider_offset_2);
+                        // axis1_position_ now includes rate*dt + guide_step, which is
+                        // consistent with the injected control input above
+                        // (innovation ~0 and the correction survives in the output).
+                        position_kf_->update(axis1_position_, axis2_position_);
                     }
                     axis1_position_ = position_kf_->pos1();
                     axis2_position_ = position_kf_->pos2();
                 } else {
-                    // Kalman filter unavailable — apply the guider correction
-                    // directly to the integrated position (legacy behaviour).
-                    axis1_position_ += guider_offset_1;
-                    axis2_position_ += guider_offset_2;
+                    // Kalman filter unavailable — the guide-pulse displacement
+                    // was already added to the integrated position above.
                 }
                 
                 // Guard against NaN/Inf propagation from Kalman filter.
@@ -4968,6 +4993,21 @@ public:
                                     pos_vel_axis2 = std::max(pos_vel_axis2,
                                         exactStopVelocity(catch_res2, catch_acc2, catchup_vel_cap));
                                 }
+                                // Guide pulses execute at the 0.5x sidereal guide
+                                // rate.  Override the position-command velocity with
+                                // |tracking rate + guide rate| for the pulse duration
+                                // so PHD2 sees the correction promptly (the tracking
+                                // position-profile velocity is far too slow for
+                                // guiding).  The direction is set by the shifted
+                                // position target; this sets only the speed.
+                                if (snap_guide_remaining_1 > 0.0 && std::abs(snap_guide_rate_1) > 1e-12) {
+                                    pos_vel_axis1 = std::clamp(std::abs(snap_rate_1 + snap_guide_rate_1),
+                                                               0.0, config_.mount_config.max_slew_rate);
+                                }
+                                if (snap_guide_remaining_2 > 0.0 && std::abs(snap_guide_rate_2) > 1e-12) {
+                                    pos_vel_axis2 = std::clamp(std::abs(snap_rate_2 + snap_guide_rate_2),
+                                                               0.0, config_.mount_config.max_slew_rate);
+                                }
 
                                 // P0.2: fail fast when the Dec axis is commanded to
                                 // chase a target MORE than half a Dec turn away at well
@@ -5456,6 +5496,21 @@ public:
                                     pos_vel_axis2 = std::max(pos_vel_axis2,
                                         exactStopVelocity(catch_res2, catch_acc2, catchup_vel_cap));
                                 }
+                                // Guide pulses execute at the 0.5x sidereal guide
+                                // rate.  Override the position-command velocity with
+                                // |tracking rate + guide rate| for the pulse duration
+                                // so PHD2 sees the correction promptly (the tracking
+                                // position-profile velocity is far too slow for
+                                // guiding).  The direction is set by the shifted
+                                // position target; this sets only the speed.
+                                if (snap_guide_remaining_1 > 0.0 && std::abs(snap_guide_rate_1) > 1e-12) {
+                                    pos_vel_axis1 = std::clamp(std::abs(snap_rate_1 + snap_guide_rate_1),
+                                                               0.0, config_.mount_config.max_slew_rate);
+                                }
+                                if (snap_guide_remaining_2 > 0.0 && std::abs(snap_guide_rate_2) > 1e-12) {
+                                    pos_vel_axis2 = std::clamp(std::abs(snap_rate_2 + snap_guide_rate_2),
+                                                               0.0, config_.mount_config.max_slew_rate);
+                                }
                             }
 
                             try {
@@ -5853,8 +5908,10 @@ public:
                     axis2_rate_ = 0.0;
                     guider_pos_offset_axis1_ = 0.0;
                     guider_pos_offset_axis2_ = 0.0;
-                    guider_delta_axis1_ = 0.0;
-                    guider_delta_axis2_ = 0.0;
+                    guide_rate_axis1_ = 0.0;
+                    guide_rate_axis2_ = 0.0;
+                    guide_remaining_s_axis1_ = 0.0;
+                    guide_remaining_s_axis2_ = 0.0;
                     drift_trim_axis1_ = 0.0;
                     drift_trim_axis2_ = 0.0;
                     drift_correction_initialized_ = false;
@@ -8104,10 +8161,25 @@ public:
         // as seconds of RA time and added a second declination projection, amplifying
         // RA pulses by 15/cos(δ) (15× at the equator, ~21× at Dec 45°) — a calibration
         // step moved the star several times further than planned.
+        // Guide pulses must be EXECUTED at the 0.5x sidereal guide rate
+        // (7.5205 arcsec/s), not chased at the slow tracking position-profile
+        // velocity.  Convert each correction into a signed velocity command
+        // lasting the equivalent pulse duration (arcsec / 7.5205 arcsec/s).
+        // The tracking loop applies the velocity and folds the displacement
+        // into the persistent position offset.
+        constexpr double kGuiderRateArcsecPerSec = 0.5 * 15.041067;
         const double ha_gear_g = haGear();
         const double dec_gear_g = decGear();
-        guider_delta_axis1_ += ra_correction / 3600.0 * ha_gear_g;   // arcsec of HA axis → servo degrees
-        guider_delta_axis2_ += dec_correction / 3600.0 * dec_gear_g; // arcsec of Dec axis → servo degrees
+        if (ra_correction != 0.0) {
+            guide_rate_axis1_ = std::copysign(kGuiderRateArcsecPerSec / 3600.0 * ha_gear_g,
+                                              ra_correction);
+            guide_remaining_s_axis1_ = std::abs(ra_correction) / kGuiderRateArcsecPerSec;
+        }
+        if (dec_correction != 0.0) {
+            guide_rate_axis2_ = std::copysign(kGuiderRateArcsecPerSec / 3600.0 * dec_gear_g,
+                                              dec_correction);
+            guide_remaining_s_axis2_ = std::abs(dec_correction) / kGuiderRateArcsecPerSec;
+        }
         if (ra_correction != 0.0 || dec_correction != 0.0) {
             // Let the drive-stall detector know the target was deliberately
             // shifted (see the stall block in the tracking loop).
@@ -12273,16 +12345,18 @@ private:
     std::atomic<int64_t> auto_bootstrap_last_activity_ms_{0};
     static constexpr int64_t kAutoBootstrapStaleMs = 30 * 60 * 1000;  // 30 minutes
 
-    // Guider delta corrections — stored as POSITION OFFSETS in degrees.
-    // Written by applyGuiderCorrection() under rate_mutex_ as arcsec→deg
-    // conversions (both axes /3600, arcseconds of axis angle), read and reset
-    // each tracking loop iteration as direct position additions (not rate
-    // modulations).  This position-offset approach ensures correction magnitude
-    // is independent of the loop iteration interval (dt).
-    double guider_delta_axis1_{0.0};
-    double guider_delta_axis2_{0.0};
+    // Active guide-pulse rate command (signed, servo deg/s) plus the remaining
+    // pulse duration.  applyGuiderCorrection() writes them under rate_mutex_ as
+    // a velocity pulse at the 0.5x sidereal guide rate; the tracking loop
+    // applies the velocity, folds the resulting displacement into
+    // guider_pos_offset_axis* (so the recomputed absolute target stays shifted)
+    // and clears the rate once the duration expires.
+    double guide_rate_axis1_{0.0};
+    double guide_rate_axis2_{0.0};
+    double guide_remaining_s_axis1_{0.0};
+    double guide_remaining_s_axis2_{0.0};
     // Persistent guider position offset (servo degrees), accumulated from the
-    // per-iteration guider_delta_axis* values and applied to EVERY position /
+    // guide-pulse velocity steps and applied to EVERY position /
     // velocity target.  A guide correction must shift the absolute tracking
     // target persistently — a one-shot target shift would be undone by the next
     // recomputed absolute target, moving the drive back and cancelling the pulse.
