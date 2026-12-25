@@ -63,6 +63,7 @@ TEST_F(ConfigurationTest, GetMountConfig) {
     EXPECT_NEAR(mount.max_tracking_rate, 1.504, 1e-6);
     EXPECT_NEAR(mount.slew_acceleration, 1.0, 1e-6);
     EXPECT_NEAR(mount.tracking_acceleration, 0.001, 1e-6);
+    EXPECT_NEAR(mount.meridian_flip_max_dec_deg, 85.0, 1e-6);
 }
 
 TEST_F(ConfigurationTest, GetTelescopeConfig) {

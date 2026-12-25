@@ -34,6 +34,10 @@ struct SafetyConfig {
     double meridian_flip_delay_minutes{5.0};
     double meridian_flip_hysteresis_degrees{0.5};
     double meridian_flip_timeout_seconds{120.0};  ///< Max time for flip slew before ERROR state
+    /// Declination threshold for the automatic meridian flip [degrees].
+    /// Targets with |Dec| above this value (near the celestial pole) must not
+    /// trigger a flip — the hour angle is degenerate there.
+    double meridian_flip_max_dec_deg{85.0};
     /// Maximum acceptable accumulated winding (rotation from Home) of axis1
     /// [degrees].  During equatorial tracking the automatic flip is armed as
     /// soon as |winding| >= this value (in addition to the meridian-crossing

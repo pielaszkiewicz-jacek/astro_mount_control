@@ -2452,9 +2452,15 @@ public:
                     const double dec_gear_safe_st = dec_gear > 0.0 ? dec_gear : 360.0;
                     const double cur_dec_tel_st = axis2_position_ / dec_gear_safe_st;
                     axis2_target_ = resolveDecTarget(dec, cur_dec_tel_st) * dec_gear_safe_st - home_offset_axis2_;
-                    // Store celestial target for the tracking loop so it can
-                    // compute HA = LST - RA correctly as sidereal time advances.
-                    tracking_target_ra_hours_ = ra;
+                    // Store an RA target consistent with the wrapped HA chosen
+                    // above (ha_hours = shortest-path equivalent).  Storing the
+                    // raw 'ra' here can differ from that HA by 12h for targets
+                    // near the celestial pole (RA degenerate), which made the
+                    // tracking loop command a 180° HA swing after the slew.
+                    double effective_ra_st = lst - ha_hours;
+                    effective_ra_st = std::fmod(effective_ra_st, 24.0);
+                    if (effective_ra_st < 0.0) effective_ra_st += 24.0;
+                    tracking_target_ra_hours_ = effective_ra_st;
                     tracking_target_dec_deg_ = dec;
                 }
             } else if (config_.mount_config.mount_type == config::MountType::CASUAL) {
@@ -3976,7 +3982,9 @@ public:
                             // near-pole target (e.g. Polaris, Dec≈89°) does not
                             // meaningfully cross the meridian — keep tracking
                             // through it instead of flipping.
-                            const bool near_pole = std::abs(folded_dec_chk) > 85.0;
+                            const bool near_pole =
+                                std::abs(folded_dec_chk) >
+                                config_.safety_config.meridian_flip_max_dec_deg;
                             const bool flip_feasible = !near_pole &&
                                 flipped_dec_chk >= config_.safety_config.soft_limit_axis2_min - 1e-9 &&
                                 flipped_dec_chk <= config_.safety_config.soft_limit_axis2_max + 1e-9;

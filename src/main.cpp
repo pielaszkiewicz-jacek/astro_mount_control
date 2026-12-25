@@ -343,6 +343,7 @@ int main(int argc, char* argv[]) {
         safety_cfg.meridian_flip_delay_minutes = cfg_mount.meridian_flip_delay_minutes;
         safety_cfg.meridian_flip_hysteresis_degrees = cfg_mount.meridian_flip_hysteresis_degrees;
         safety_cfg.meridian_flip_timeout_seconds = cfg_mount.meridian_flip_timeout_seconds;
+        safety_cfg.meridian_flip_max_dec_deg = cfg_mount.meridian_flip_max_dec_deg;
         safety_cfg.meridian_flip_dec_mode = cfg_mount.meridian_flip_dec_mode;
         safety_cfg.max_winding_axis1_degrees = cfg_mount.max_winding_axis1_degrees;
         safety_cfg.max_winding_axis2_degrees = cfg_mount.max_winding_axis2_degrees;

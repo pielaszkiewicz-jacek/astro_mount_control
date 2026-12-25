@@ -113,6 +113,11 @@ public:
         double meridian_flip_delay_minutes{5.0};
         double meridian_flip_hysteresis_degrees{0.5};
         double meridian_flip_timeout_seconds{120.0};
+        /// Declination threshold for the automatic meridian flip [degrees].
+        /// Targets with |Dec| above this value (near the celestial pole) must
+        /// NOT trigger a flip: the hour angle is degenerate there and a flip
+        /// degenerates into a meaningless ~180° HA swing (e.g. Polaris, Dec≈89°).
+        double meridian_flip_max_dec_deg{85.0};
         // Maximum acceptable accumulated winding from Home per axis [degrees].
         // axis1 (HA) is the automatic-flip trigger when |winding| >= this value;
         // axis2 (Dec) bounds the winding of computed flip targets.
