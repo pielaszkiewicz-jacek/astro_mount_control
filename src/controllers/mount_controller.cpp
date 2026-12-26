@@ -6588,7 +6588,16 @@ public:
 
         // Tracking target info
         status.tracking_active = (state_ == MountStatus::State::TRACKING);
-        status.tracking_target_ra = tracking_target_ra_hours_;
+        // tracking_target_ra_hours_ is stored in the RAW HA frame (so the
+        // tracking loop can compute HA = LST - RA without a post-flip 180°
+        // swing).  Report the on-sky target, matching current_ra below.
+        {
+            double target_ra_sky = tracking_target_ra_hours_;
+            if (meridian_flipped_) target_ra_sky += 12.0;
+            target_ra_sky = std::fmod(target_ra_sky, 24.0);
+            if (target_ra_sky < 0.0) target_ra_sky += 24.0;
+            status.tracking_target_ra = target_ra_sky;
+        }
         status.tracking_target_dec = tracking_target_dec_deg_;
 
         // Tracking telemetry / diagnostics — read under state_mutex_.
@@ -6669,7 +6678,12 @@ public:
             // methodology used by tools/analysis/analyze_tracking_csv.py.
             if (state_ == MountStatus::State::TRACKING ||
                 state_ == MountStatus::State::MERIDIAN_FLIP) {
-                double dra_h = std::remainder(ra_hours - tracking_target_ra_hours_,
+                // Compare in the SAME (on-sky) frame: ra_hours already
+                // includes the meridian_flipped_ 180° offset, while
+                // tracking_target_ra_hours_ is the raw-frame HA target.
+                double target_ra_sky_err = tracking_target_ra_hours_;
+                if (meridian_flipped_) target_ra_sky_err += 12.0;
+                double dra_h = std::remainder(ra_hours - target_ra_sky_err,
                                               24.0);
                 status.tracking_error_ra =
                     dra_h * 15.0 * 3600.0 *
