@@ -6,7 +6,7 @@
     "_comment4": "Node IDs: axis 0 = 1, axis 1 = 2",
     "_comment5": "====================================================================",
     "calibration": {
-        "auto_track_after_calibration": true,
+        "auto_track_after_calibration": false,
         "auto_track_after_slew": true
     },
     "external_services": {
@@ -40,6 +40,7 @@
     },
     "guider": {
         "aggression": 1.0,
+        "guide_rate_arcsec_per_sec": 7.5205335,
         "binning": 2,
         "connection_string": "",
         "enabled": false,

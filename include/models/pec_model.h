@@ -21,8 +21,10 @@ class PECModel {
 public:
     PECModel();
 
-    /// Start training: begin accumulating encoder error samples
-    void startTraining(double worm_cycle_s = 638.0, double sample_rate = 10.0);
+    /// Start training: begin accumulating encoder error samples over
+    /// `duration_cycles` worm cycles.
+    void startTraining(double worm_cycle_s = 638.0, double sample_rate = 10.0,
+                       int duration_cycles = 3);
 
     /// Add a single error sample during training
     void addSample(double position_deg, double expected_deg, double actual_deg);
@@ -49,6 +51,8 @@ public:
     double getRMSError() const { return data_.rms_error_arcsec; }
     bool isTrained() const { return data_.trained; }
     double getTrainingProgress() const;
+    int64_t getCollectedSamples() const { return samples_collected_; }
+    int32_t getTargetSamples() const { return target_samples_; }
 
 private:
     /// Perform FFT on error samples to extract harmonics

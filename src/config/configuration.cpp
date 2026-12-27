@@ -552,6 +552,8 @@ public:
         config.connection_string = guider.value("connection_string", "");
         config.max_correction = guider.value("max_correction", 10.0);
         config.aggression = guider.value("aggression", 0.5);
+        config.guide_rate_arcsec_per_sec =
+            guider.value("guide_rate_arcsec_per_sec", 7.5205335);
         config.exposure_time_ms = guider.value("exposure_time_ms", 2000);
         config.binning = guider.value("binning", 2);
         
@@ -785,6 +787,7 @@ public:
         guider["connection_string"] = config.connection_string;
         guider["max_correction"] = config.max_correction;
         guider["aggression"] = config.aggression;
+        guider["guide_rate_arcsec_per_sec"] = config.guide_rate_arcsec_per_sec;
         guider["exposure_time_ms"] = config.exposure_time_ms;
         guider["binning"] = config.binning;
         
@@ -1172,6 +1175,7 @@ private:
         guider_default.connection_string = "";
         guider_default.max_correction = 10.0;
         guider_default.aggression = 0.5;
+        guider_default.guide_rate_arcsec_per_sec = 7.5205335;
         guider_default.exposure_time_ms = 2000;
         guider_default.binning = 2;
         setGuiderConfig(guider_default);

@@ -254,6 +254,7 @@ public:
         std::string connection_string;
         double max_correction;
         double aggression;
+        double guide_rate_arcsec_per_sec;  // Guide pulse rate [arcsec/s], default 0.5× sidereal
         int exposure_time_ms;
         int binning;
     };

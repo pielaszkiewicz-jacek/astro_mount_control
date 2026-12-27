@@ -53,6 +53,10 @@ public:
                              const astro_mount::Coordinates* request,
                              google::protobuf::Empty* response) override;
     
+    grpc::Status Sync(grpc::ServerContext* context,
+                      const astro_mount::SyncRequest* request,
+                      astro_mount::SyncResponse* response) override;
+    
     grpc::Status Stop(grpc::ServerContext* context,
                       const google::protobuf::Empty* request,
                       google::protobuf::Empty* response) override;

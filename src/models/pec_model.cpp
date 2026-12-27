@@ -26,7 +26,8 @@ double sanitizePositive(double value, double fallback, double upper_bound) {
 
 PECModel::PECModel() = default;
 
-void PECModel::startTraining(double worm_cycle_s, double sample_rate) {
+void PECModel::startTraining(double worm_cycle_s, double sample_rate,
+                             int duration_cycles) {
     // A zero/negative/NaN period would later divide by zero in
     // getCorrectionAtTime(), and a zero sample rate would make the DFT
     // denominator inf.  Clamp to documented, finite operating ranges.
@@ -43,10 +44,12 @@ void PECModel::startTraining(double worm_cycle_s, double sample_rate) {
     training_ = true;
     samples_collected_ = 0;
 
-    // 3 worm cycles at the configured cadence.  Compute in double and clamp
-    // before the int32 cast (a huge product is undefined behaviour on cast).
+    // `duration_cycles` worm cycles at the configured cadence.  Compute in
+    // double and clamp before the int32 cast (a huge product is undefined
+    // behaviour on cast).
+    const int cycles = std::max(1, duration_cycles);
     const double requested_samples =
-        data_.worm_cycle_seconds * data_.sample_rate_hz * 3.0;
+        data_.worm_cycle_seconds * data_.sample_rate_hz * static_cast<double>(cycles);
     const double clamped_samples = std::clamp(
         requested_samples, 1.0, static_cast<double>(std::numeric_limits<int32_t>::max()));
     target_samples_ = static_cast<int32_t>(clamped_samples);

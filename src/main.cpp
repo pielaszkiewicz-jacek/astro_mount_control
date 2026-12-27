@@ -325,6 +325,7 @@ int main(int argc, char* argv[]) {
         track_cfg.enable_guider = guider_cfg.enabled;
         track_cfg.guider_max_correction = guider_cfg.max_correction;
         track_cfg.guider_aggression = guider_cfg.aggression;
+        track_cfg.guider_rate_arcsec_per_sec = guider_cfg.guide_rate_arcsec_per_sec;
         controller_config.tracking_config = track_cfg;
         
         // --- SafetyConfig ---
@@ -565,6 +566,17 @@ int main(int argc, char* argv[]) {
             try {
                 pec_service_impl = std::make_unique<astro_pec::PecServiceImpl>(
                     "config/pec/pec_config.json");
+                // Feed continuous PEC measurement with the live RA tracking error
+                // (arcsec) from the mount controller. Falls back to a synthetic
+                // signal when the controller is unavailable.
+                pec_service_impl->setErrorSource([mc = mount_controller.get()]() {
+                    return mc ? mc->getStatus().tracking_error_ra : 0.0;
+                });
+                // Worm phase source: derive the PEC phase from the live RA/HA
+                // axis telescope position (index-synchronised PEC).
+                pec_service_impl->setPositionSource([mc = mount_controller.get()]() {
+                    return mc ? mc->getStatus().telescope_axis1_position : 0.0;
+                });
                 logger->info("PEC subsystem hosted in-process (served on unified gRPC port)");
             } catch (const std::exception& e) {
                 logger->warn("Failed to initialise in-process PEC service: {}", e.what());

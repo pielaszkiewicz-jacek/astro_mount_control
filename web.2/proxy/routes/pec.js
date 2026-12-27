@@ -58,6 +58,12 @@ router.get('/status', async (req, res) => {
       harmonic_amplitudes: Array.from(status.harmonic_amplitudes || []),
       harmonic_phases: Array.from(status.harmonic_phases || []),
       error_samples: Array.from(status.error_samples || []),
+      // Continuous PEC measurement session state.
+      continuous_measuring: status.continuous_measuring || false,
+      measured_cycles: status.measured_cycles || 0,
+      total_cycles: status.total_cycles || 0,
+      progress_percent: status.progress_percent || 0,
+      current_error_arcsec: status.current_error_arcsec || 0,
     });
   } catch (err) {
     errorResponse(res, 503, 'PEC service unavailable', err.message);
@@ -176,6 +182,41 @@ router.post('/train/stop', async (req, res) => {
   try {
     await pecGrpcCall('StopTraining', {});
     res.json({ success: true, message: 'PEC training stopped' });
+  } catch (err) {
+    errorResponse(res, 503, 'PEC service unavailable', err.message);
+  }
+});
+
+/**
+ * POST /api/pec/continuous/start
+ * Start continuous PEC measurement — samples the live mount RA error in the
+ * background for `duration_cycles` worm cycles. Progress is polled via
+ * GET /api/pec/status.
+ * Body: { worm_cycle_seconds, num_harmonics, sample_rate_hz, duration_cycles }
+ */
+router.post('/continuous/start', async (req, res) => {
+  try {
+    const b = req.body || {};
+    await pecGrpcCall('StartContinuousMeasurement', {
+      worm_cycle_seconds: b.worm_cycle_seconds || 638,
+      num_harmonics: b.num_harmonics || 8,
+      sample_rate_hz: b.sample_rate_hz || 10,
+      duration_cycles: b.duration_cycles || 3,
+    });
+    res.json({ success: true, message: 'Continuous PEC measurement started' });
+  } catch (err) {
+    errorResponse(res, 503, 'PEC service unavailable', err.message);
+  }
+});
+
+/**
+ * POST /api/pec/continuous/stop
+ * Stop continuous PEC measurement and compute the PEC correction curve.
+ */
+router.post('/continuous/stop', async (req, res) => {
+  try {
+    await pecGrpcCall('StopContinuousMeasurement', {});
+    res.json({ success: true, message: 'Continuous PEC measurement stopped' });
   } catch (err) {
     errorResponse(res, 503, 'PEC service unavailable', err.message);
   }

@@ -229,6 +229,43 @@ grpc::Status MountControllerServiceImpl::Stop(grpc::ServerContext* context,
     }
 }
 
+grpc::Status MountControllerServiceImpl::Sync(grpc::ServerContext* context,
+                                              const astro_mount::SyncRequest* request,
+                                              astro_mount::SyncResponse* response) {
+    try {
+        // Frame Sync (INDI Sync / plate-solve): re-anchor the telescope frame to
+        // the known celestial position WITHOUT re-running bootstrap calibration.
+        // The previous INDI path routed Sync through RunBootstrapCalibration,
+        // which stopped tracking, applied a possibly degenerate Wahba fit and
+        // then auto-tracked a wrong target (the "mount rotates after Sync" bug).
+        const auto pre_state = controller_.getStatus().state;
+        const bool was_tracking =
+            (pre_state == controllers::MountController::MountStatus::State::TRACKING);
+
+        if (was_tracking) {
+            controller_.stop();
+        }
+
+        const bool ok = controller_.syncToEquatorial(request->ra(), request->dec());
+
+        if (ok && was_tracking) {
+            controller_.startTracking(request->ra(), request->dec(),
+                                      config::TrackingMode::SIDEREAL);
+        }
+
+        response->set_success(ok);
+        if (!ok) {
+            response->set_message(
+                "Sync rejected — mount must be stationary (IDLE) and EQUATORIAL");
+        }
+        return grpc::Status::OK;
+    } catch (const std::exception& e) {
+        response->set_success(false);
+        response->set_message(std::string("Error: ") + e.what());
+        return grpc::Status(grpc::StatusCode::INTERNAL, std::string("Error: ") + e.what());
+    }
+}
+
 grpc::Status MountControllerServiceImpl::Park(grpc::ServerContext* context,
                                              const google::protobuf::Empty* request,
                                              google::protobuf::Empty* response) {
@@ -1179,6 +1216,7 @@ grpc::Status MountControllerServiceImpl::SendGuiderCorrection(grpc::ServerContex
         response->set_enable_guider(config.tracking_config.enable_guider);
         response->set_guider_max_correction(config.tracking_config.guider_max_correction);
         response->set_guider_aggression(config.tracking_config.guider_aggression);
+        response->set_guider_rate_arcsec_per_sec(config.tracking_config.guider_rate_arcsec_per_sec);
         
         // Atmospheric refraction correction
         response->set_enable_refraction_correction(config.safety_config.enable_refraction_correction);
@@ -1437,6 +1475,7 @@ grpc::Status MountControllerServiceImpl::UpdateConfiguration(grpc::ServerContext
     if (request->has_enable_guider()) config.tracking_config.enable_guider = request->enable_guider();
     if (request->guider_max_correction() != 0.0) config.tracking_config.guider_max_correction = request->guider_max_correction();
     if (request->guider_aggression() != 0.0) config.tracking_config.guider_aggression = request->guider_aggression();
+    if (request->guider_rate_arcsec_per_sec() != 0.0) config.tracking_config.guider_rate_arcsec_per_sec = request->guider_rate_arcsec_per_sec();
     
     // ── Atmospheric refraction correction ────────────────────────
     if (request->has_enable_refraction_correction()) config.safety_config.enable_refraction_correction = request->enable_refraction_correction();

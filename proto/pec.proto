@@ -6,6 +6,10 @@ import "google/protobuf/timestamp.proto";
 service PECService {
     rpc StartTraining(PECTrainingConfig) returns (stream PECTrainingProgress);
     rpc StopTraining(google.protobuf.Empty) returns (google.protobuf.Empty);
+    // Continuous PEC measurement: samples the live mount error in a background
+    // thread for `duration_cycles` worm cycles. Progress is polled via GetPECStatus.
+    rpc StartContinuousMeasurement(PECTrainingConfig) returns (google.protobuf.Empty);
+    rpc StopContinuousMeasurement(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc GetPECStatus(google.protobuf.Empty) returns (PECStatus);
     rpc SetPECEnabled(PECEnableRequest) returns (google.protobuf.Empty);
     rpc SavePECData(google.protobuf.Empty) returns (google.protobuf.Empty);
@@ -44,6 +48,12 @@ message PECStatus {
     repeated double harmonic_amplitudes = 10;  // Extracted harmonic amplitudes [arcsec]
     repeated double harmonic_phases = 11;      // Extracted harmonic phases [rad]
     repeated double error_samples = 12;        // Raw PE samples over the worm cycle [arcsec]
+    // Continuous PEC measurement session state.
+    bool continuous_measuring = 13;   // A continuous measurement session is running
+    int32 measured_cycles = 14;       // Completed worm cycles in the current session
+    int32 total_cycles = 15;          // Requested worm cycles
+    double progress_percent = 16;     // 0..100
+    double current_error_arcsec = 17; // Latest sampled error [arcsec]
 }
 
 message PECEnableRequest { bool enabled = 1; }

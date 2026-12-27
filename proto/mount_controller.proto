@@ -86,6 +86,19 @@ message MountPosition {
     google.protobuf.Timestamp timestamp = 3;
 }
 
+// Sync request — re-anchor the telescope frame to a known celestial position
+// (INDI Sync / plate-solve) without moving the mount.
+message SyncRequest {
+    double ra = 1;   // Right ascension in hours (JNow of date)
+    double dec = 2;  // Declination in degrees (JNow of date)
+}
+
+// Sync response
+message SyncResponse {
+    bool success = 1;
+    string message = 2;
+}
+
 // Measurement data
 message Measurement {
     Coordinates observed = 1;
@@ -438,6 +451,9 @@ service MountControllerService {
     rpc SlewToCoordinates(Coordinates) returns (google.protobuf.Empty);
     rpc SlewToHorizontal(HorizontalCoordinates) returns (google.protobuf.Empty);
     rpc TrackObject(Coordinates) returns (google.protobuf.Empty);
+    // Sync the telescope frame to a known celestial position (INDI Sync /
+    // plate-solve). Does not move the mount; re-anchors home offsets.
+    rpc Sync(SyncRequest) returns (SyncResponse);
     rpc Stop(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc Park(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc Unpark(google.protobuf.Empty) returns (google.protobuf.Empty);
@@ -770,6 +786,7 @@ message Configuration {
     optional bool enable_guider = 33;
     double guider_max_correction = 34;
     double guider_aggression = 35;
+    double guider_rate_arcsec_per_sec = 123;  // Guide pulse rate [arcsec/s] (0.5× sidereal = 7.5205)
     
     // Atmospheric refraction correction
     optional bool enable_refraction_correction = 36;  // Apply real-time refraction correction in tracking loop

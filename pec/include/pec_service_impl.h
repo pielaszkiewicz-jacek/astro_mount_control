@@ -4,6 +4,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <atomic>
+#include <functional>
+#include <thread>
 #include <grpcpp/grpcpp.h>
 #include "proto/pec.grpc.pb.h"
 
@@ -48,8 +51,24 @@ public:
                              google::protobuf::Empty* response) override;
 
     grpc::Status LoadPECData(grpc::ServerContext* context,
-                             const google::protobuf::Empty* request,
-                             google::protobuf::Empty* response) override;
+                              const google::protobuf::Empty* request,
+                              google::protobuf::Empty* response) override;
+
+    grpc::Status StartContinuousMeasurement(grpc::ServerContext* context,
+                                            const astro_mount::PECTrainingConfig* request,
+                                            google::protobuf::Empty* response) override;
+
+    grpc::Status StopContinuousMeasurement(grpc::ServerContext* context,
+                                           const google::protobuf::Empty* request,
+                                           google::protobuf::Empty* response) override;
+
+    /// Install a live PEC error source returning arcseconds. When null (default),
+    /// continuous measurement falls back to a synthetic periodic signal.
+    void setErrorSource(std::function<double()> source);
+
+    /// Install a source returning the RA/HA axis position in TELESCOPE degrees.
+    /// Used to derive the worm phase (index-synchronised) for status reporting.
+    void setPositionSource(std::function<double()> source);
 
     // Generic service configuration API (ServiceConfigManager).
     std::string getConfigJson() const;
@@ -59,6 +78,9 @@ private:
     void populateStatus(astro_mount::PECStatus* status) const;
     bool saveToJson() const;
     bool loadFromJson();
+    void runContinuousMeasurement(double worm_cycle_s, double sample_rate,
+                                  int num_harmonics, int duration_cycles);
+    double readErrorSample(double elapsed_s, double worm_cycle_s);
 
     std::unique_ptr<astro_mount::models::PECModel> pec_;
     std::string config_path_;
@@ -68,6 +90,15 @@ private:
     int default_num_harmonics_{8};
     double default_sample_rate_hz_{10.0};
     mutable std::mutex mutex_;
+
+    std::function<double()> error_source_;      // guarded by mutex_
+    std::function<double()> position_source_;   // guarded by mutex_
+    std::atomic<bool> continuous_measuring_{false};
+    std::atomic<bool> continuous_stop_{false};
+    std::thread continuous_thread_;
+    int measured_cycles_{0};                    // guarded by mutex_
+    int total_cycles_{1};                       // guarded by mutex_
+    double current_error_arcsec_{0.0};          // guarded by mutex_
 };
 
 } // namespace astro_pec

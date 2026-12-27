@@ -103,6 +103,13 @@ public:
     void trackObject(const astro_mount::Coordinates& coords);
 
     /**
+     * @brief Sync the telescope frame to a known celestial position (INDI Sync).
+     * Re-anchors the mount's home offsets without moving it.
+     * @return true if the frame was re-anchored successfully.
+     */
+    bool sync(double ra, double dec);
+
+    /**
      * @brief Stop all mount motion immediately.
      */
     void stop();

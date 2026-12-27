@@ -50,6 +50,7 @@ struct TrackingConfig {
     bool enable_guider{false};
     double guider_max_correction{5.0};
     double guider_aggression{0.8};
+    double guider_rate_arcsec_per_sec{7.5205335}; // 0.5× sidereal (15.041067″/s)
     
     // Field rotation parameters
     bool field_rotation_enabled{false};

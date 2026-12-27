@@ -7337,6 +7337,22 @@ public:
                                bootstrap_estimated_quaternion_error_arcsec_,
                                BOOTSTRAP_RMS_WARN_ARCSEC);
             }
+
+            // Quality gate: reject the fit outright when the residual is so large
+            // that the computed orientation cannot represent the real mount frame
+            // (e.g. no Home/reference established — observed RMS ~36°).  Applying
+            // such a fit previously set bootstrap_calibrated_=true and, with
+            // auto_track_after_calibration, started sidereal tracking on a wrong
+            // target (the "mount rotates after Sync" symptom).
+            const double BOOTSTRAP_RMS_REJECT_ARCSEC = 3600.0;  // 1°
+            if (bootstrap_estimated_quaternion_error_arcsec_ > BOOTSTRAP_RMS_REJECT_ARCSEC) {
+                MOUNT_LOG_ERROR("Bootstrap calibration rejected by quality gate: "
+                                "RMS={:.2f}\" exceeds {:.0f}\" (1°) — establish a "
+                                "valid Home/reference and distribute calibration stars.",
+                                bootstrap_estimated_quaternion_error_arcsec_,
+                                BOOTSTRAP_RMS_REJECT_ARCSEC);
+                return false;
+            }
             
             // Apply estimated orientation to the mount
             mount_orientation_ = estimated_q;
@@ -8208,7 +8224,13 @@ public:
         // lasting the equivalent pulse duration (arcsec / 7.5205 arcsec/s).
         // The tracking loop applies the velocity and folds the displacement
         // into the persistent position offset.
-        constexpr double kGuiderRateArcsecPerSec = 0.5 * 15.041067;
+        // Configurable guide rate (default 0.5× sidereal = 7.5205 arcsec/s).
+        // Professional mounts expose this as the guide speed; PHD2/INDI/ST4
+        // must report the SAME rate so pulse durations convert correctly.
+        const double kGuiderRateArcsecPerSec =
+            (config_.tracking_config.guider_rate_arcsec_per_sec > 0.0)
+                ? config_.tracking_config.guider_rate_arcsec_per_sec
+                : 0.5 * 15.041067;
         const double ha_gear_g = haGear();
         const double dec_gear_g = decGear();
         if (ra_correction != 0.0) {

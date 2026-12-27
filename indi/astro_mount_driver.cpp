@@ -1156,18 +1156,18 @@ bool AstroMountINDI::Sync(double ra, double dec)
             return true;
         }
 
-        if (!addSyncMeasurement(ra, dec))
-            return false;
-
-        auto result = m_grpc->runBootstrapCalibration();
-        if (result.success())
+        // Sync is a FRAME correction (re-anchor home offsets), not a bootstrap
+        // recalibration. Routing Sync through runBootstrapCalibration() stopped
+        // tracking, applied a possibly degenerate Wahba fit and then
+        // auto_track_after_calibration restarted sidereal tracking on a wrong
+        // target — the observed "mount slowly rotates after Sync" symptom.
+        if (m_grpc->sync(ra, dec))
         {
-            LOGF_INFO("Sync successful. Error: %.2f arcsec",
-                     result.alignment_error_arcsec());
+            LOGF_INFO("Sync successful: RA=%.6f Dec=%.4f", ra, dec);
             return true;
         }
 
-        LOGF_ERROR("Sync failed: %s", result.error_message().c_str());
+        LOG_ERROR("Sync failed (see mount controller log for details)");
         return false;
     }
     catch (const std::exception& e)

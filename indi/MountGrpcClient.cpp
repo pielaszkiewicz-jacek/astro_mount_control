@@ -205,6 +205,27 @@ void MountGrpcClient::stop()
     }
 }
 
+bool MountGrpcClient::sync(double ra, double dec)
+{
+    ensureConnected();
+
+    grpc::ClientContext context;
+    astro_mount::SyncRequest request;
+    astro_mount::SyncResponse response;
+
+    request.set_ra(ra);
+    request.set_dec(dec);
+
+    auto status = stub_->Sync(&context, request, &response);
+    if (!status.ok())
+    {
+        throw std::runtime_error(
+            "MountGrpcClient::sync failed: " + status.error_message());
+    }
+
+    return response.success();
+}
+
 void MountGrpcClient::park()
 {
     ensureConnected();

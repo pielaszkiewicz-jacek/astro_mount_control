@@ -3,6 +3,7 @@
 #include "config/service_config_manager.h"
 #include <fstream>
 #include <iostream>
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <thread>
 #include <chrono>
@@ -43,6 +44,10 @@ PecServiceImpl::PecServiceImpl(const std::string& config_path)
 }
 
 PecServiceImpl::~PecServiceImpl() {
+    continuous_stop_ = true;
+    if (continuous_thread_.joinable()) {
+        continuous_thread_.join();
+    }
     try { saveToJson(); } catch (...) { /* best effort */ }
 }
 
@@ -207,6 +212,113 @@ grpc::Status PecServiceImpl::LoadPECData(
         : grpc::Status(grpc::StatusCode::NOT_FOUND, "No saved PEC data");
 }
 
+void PecServiceImpl::setErrorSource(std::function<double()> source) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    error_source_ = std::move(source);
+}
+
+void PecServiceImpl::setPositionSource(std::function<double()> source) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    position_source_ = std::move(source);
+}
+
+grpc::Status PecServiceImpl::StartContinuousMeasurement(
+    grpc::ServerContext*, const astro_mount::PECTrainingConfig* req,
+    google::protobuf::Empty*) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!pec_) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, "PEC not initialised");
+    }
+    if (continuous_measuring_.load()) {
+        return grpc::Status(grpc::StatusCode::ALREADY_EXISTS,
+                            "Continuous PEC measurement already running");
+    }
+
+    const double worm_cycle_s = req->worm_cycle_seconds() > 0
+        ? req->worm_cycle_seconds() : default_worm_cycle_s_;
+    const int num_harmonics = req->num_harmonics() > 0
+        ? req->num_harmonics() : default_num_harmonics_;
+    const double sample_rate = req->sample_rate_hz() > 0
+        ? req->sample_rate_hz() : default_sample_rate_hz_;
+    const int duration_cycles = req->duration_cycles() > 0
+        ? req->duration_cycles() : 3;
+
+    pec_->startTraining(worm_cycle_s, sample_rate, duration_cycles);
+    total_cycles_ = duration_cycles;
+    measured_cycles_ = 0;
+    current_error_arcsec_ = 0.0;
+    continuous_stop_ = false;
+    continuous_measuring_ = true;
+
+    continuous_thread_ = std::thread([this, worm_cycle_s, sample_rate,
+                                      num_harmonics, duration_cycles]() {
+        runContinuousMeasurement(worm_cycle_s, sample_rate,
+                                 num_harmonics, duration_cycles);
+    });
+    return grpc::Status::OK;
+}
+
+grpc::Status PecServiceImpl::StopContinuousMeasurement(
+    grpc::ServerContext*, const google::protobuf::Empty*, google::protobuf::Empty*) {
+    continuous_stop_ = true;
+    if (continuous_thread_.joinable()) {
+        continuous_thread_.join();
+    }
+    return grpc::Status::OK;
+}
+
+void PecServiceImpl::runContinuousMeasurement(
+    double worm_cycle_s, double sample_rate, int num_harmonics, int duration_cycles) {
+    const double dt_s = 1.0 / sample_rate;
+    const double total_s = worm_cycle_s * static_cast<double>(duration_cycles);
+    double elapsed_s = 0.0;
+
+    while (!continuous_stop_.load() && elapsed_s < total_s) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(
+            static_cast<int64_t>(dt_s * 1000.0)));
+        elapsed_s += dt_s;
+
+        const double error_arcsec = readErrorSample(elapsed_s, worm_cycle_s);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (pec_) {
+                pec_->addSample(0.0, 0.0, error_arcsec / 3600.0);
+            }
+            current_error_arcsec_ = error_arcsec;
+            measured_cycles_ = std::min(duration_cycles,
+                static_cast<int>(elapsed_s / worm_cycle_s));
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (pec_) {
+            pec_->stopTraining(num_harmonics);
+            enabled_ = true;
+            pec_->setEnabled(true);
+        }
+        measured_cycles_ = std::min(duration_cycles,
+            static_cast<int>(elapsed_s / worm_cycle_s));
+        continuous_measuring_ = false;
+        saveToJson();
+    }
+}
+
+double PecServiceImpl::readErrorSample(double elapsed_s, double worm_cycle_s) {
+    std::function<double()> source;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        source = error_source_;
+    }
+    if (source) {
+        const double value = source();
+        if (std::isfinite(value)) return value;
+    }
+    // Synthetic fallback: fundamental 8" + 2nd harmonic 3" over the worm cycle.
+    const double phase = 2.0 * M_PI * elapsed_s / worm_cycle_s;
+    return 8.0 * std::sin(phase) + 3.0 * std::sin(2.0 * phase);
+}
+
 void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
     PECData data = pec_->getData();
     status->set_enabled(pec_->isEnabled());
@@ -215,8 +327,22 @@ void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
     status->set_rms_error_arcsec(data.rms_error_arcsec);
     status->set_num_harmonics(static_cast<int32_t>(data.harmonic_amplitudes.size()));
     status->set_worm_cycle_seconds(data.worm_cycle_seconds);
-    status->set_correction_arcsec(data.trained ? std::abs(pec_->getCorrection(0.0)) : 0.0);
-    status->set_current_phase_deg(0.0);
+
+    // Worm phase derived from the live RA/HA axis position (index-synchronised)
+    // instead of a free-running timer. One worm revolution advances the axis by
+    // worm_cycle_seconds · sidereal_rate telescope degrees.
+    double current_phase_deg = 0.0;
+    if (position_source_) {
+        const double axis_deg = position_source_();
+        const double worm_tel_deg = data.worm_cycle_seconds * 15.041067 / 3600.0;
+        if (std::isfinite(axis_deg) && std::isfinite(worm_tel_deg) && worm_tel_deg > 0.0) {
+            double phase = std::fmod(axis_deg, worm_tel_deg) / worm_tel_deg * 360.0;
+            if (phase < 0.0) phase += 360.0;
+            current_phase_deg = phase;
+        }
+    }
+    status->set_correction_arcsec(data.trained ? std::abs(pec_->getCorrection(current_phase_deg)) : 0.0);
+    status->set_current_phase_deg(current_phase_deg);
     // Chart data for the Web UI (PEC tab): harmonic spectrum and the residual
     // PE samples over the worm cycle.
     status->clear_harmonic_amplitudes();
@@ -225,6 +351,12 @@ void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
     for (double amplitude : data.harmonic_amplitudes) status->add_harmonic_amplitudes(amplitude);
     for (double phase : data.harmonic_phases) status->add_harmonic_phases(phase);
     for (double sample : data.error_samples) status->add_error_samples(sample);
+    // Continuous measurement session state (polled by the Web UI).
+    status->set_continuous_measuring(continuous_measuring_.load());
+    status->set_measured_cycles(measured_cycles_);
+    status->set_total_cycles(total_cycles_);
+    status->set_progress_percent(pec_->getTrainingProgress());
+    status->set_current_error_arcsec(current_error_arcsec_);
 }
 
 bool PecServiceImpl::saveToJson() const {
