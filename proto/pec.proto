@@ -12,6 +12,8 @@ service PECService {
     rpc StopContinuousMeasurement(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc GetPECStatus(google.protobuf.Empty) returns (PECStatus);
     rpc SetPECEnabled(PECEnableRequest) returns (google.protobuf.Empty);
+    // Enable/disable applying the trained PEC correction in the tracking loop.
+    rpc SetPECCorrectionEnabled(PECEnableRequest) returns (google.protobuf.Empty);
     rpc SavePECData(google.protobuf.Empty) returns (google.protobuf.Empty);
     rpc LoadPECData(google.protobuf.Empty) returns (google.protobuf.Empty);
 }
@@ -54,6 +56,7 @@ message PECStatus {
     int32 total_cycles = 15;          // Requested worm cycles
     double progress_percent = 16;     // 0..100
     double current_error_arcsec = 17; // Latest sampled error [arcsec]
+    bool apply_correction = 18;       // Apply trained PEC correction in the tracking loop
 }
 
 message PECEnableRequest { bool enabled = 1; }

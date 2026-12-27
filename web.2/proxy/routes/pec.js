@@ -64,6 +64,7 @@ router.get('/status', async (req, res) => {
       total_cycles: status.total_cycles || 0,
       progress_percent: status.progress_percent || 0,
       current_error_arcsec: status.current_error_arcsec || 0,
+      apply_correction: status.apply_correction || false,
     });
   } catch (err) {
     errorResponse(res, 503, 'PEC service unavailable', err.message);
@@ -80,6 +81,21 @@ router.post('/enable', async (req, res) => {
     const { enabled } = req.body;
     await pecGrpcCall('SetPECEnabled', { enabled: !!enabled });
     res.json({ success: true });
+  } catch (err) {
+    errorResponse(res, 503, 'PEC service unavailable', err.message);
+  }
+});
+
+/**
+ * POST /api/pec/correction
+ * Enable/disable applying the trained PEC correction in the tracking loop.
+ * Body: { enabled: boolean }
+ */
+router.post('/correction', async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    await pecGrpcCall('SetPECCorrectionEnabled', { enabled: !!enabled });
+    res.json({ success: true, apply_correction: !!enabled });
   } catch (err) {
     errorResponse(res, 503, 'PEC service unavailable', err.message);
   }

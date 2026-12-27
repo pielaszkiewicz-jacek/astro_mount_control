@@ -43,8 +43,18 @@ public:
                               astro_mount::PECStatus* response) override;
 
     grpc::Status SetPECEnabled(grpc::ServerContext* context,
-                               const astro_mount::PECEnableRequest* request,
-                               google::protobuf::Empty* response) override;
+                                const astro_mount::PECEnableRequest* request,
+                                google::protobuf::Empty* response) override;
+
+    grpc::Status SetPECCorrectionEnabled(grpc::ServerContext* context,
+                                          const astro_mount::PECEnableRequest* request,
+                                          google::protobuf::Empty* response) override;
+
+    /// Return the PEC correction to APPLY (arcsec) for the given RA/HA axis
+    /// telescope position [deg]. Returns 0 when correction is disabled,
+    /// untrained, or the position is invalid. Sign: negative of the reconstructed
+    /// error curve.
+    double getCorrectionForAxisPosition(double telescope_axis_deg);
 
     grpc::Status SavePECData(grpc::ServerContext* context,
                              const google::protobuf::Empty* request,
@@ -99,6 +109,7 @@ private:
     int measured_cycles_{0};                    // guarded by mutex_
     int total_cycles_{1};                       // guarded by mutex_
     double current_error_arcsec_{0.0};          // guarded by mutex_
+    bool apply_correction_{false};              // guarded by mutex_
 };
 
 } // namespace astro_pec

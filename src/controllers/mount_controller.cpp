@@ -8169,6 +8169,10 @@ public:
         return dec_deg;
     }
 
+    void setPecCorrectionProvider(std::function<double(double)> provider) {
+        pec_correction_provider_ = std::move(provider);
+    }
+
     void applyGuiderCorrection(double ra_correction, double dec_correction) {
         // Fast check if tracking is active (under state_mutex_)
         bool is_tracking = false;
@@ -12231,6 +12235,32 @@ private:
                 return false;
             }
         }
+        // Apply internal PEC correction (periodic gear/worm error) as a delta on
+        // the RA axis. The provider returns the correction to APPLY in arcsec
+        // (sign already flipped relative to the measured error). Disabled by
+        // default (PEC config "apply_correction") so it must be explicitly enabled.
+        if (pec_correction_provider_) {
+            const double telescope_axis1 = axis1_position_ / ha_gear_eq;
+            const double pec_arcsec = pec_correction_provider_(telescope_axis1);
+            if (std::isfinite(pec_arcsec) && pec_arcsec != 0.0) {
+                const double pec_servo_deg = pec_arcsec / 3600.0 * ha_gear_eq;
+                const double pec_delta = corrections_primed_
+                    ? (pec_servo_deg - last_pec_correction_axis1_) : 0.0;
+                axis1_position_ += pec_delta;
+                accumulated_correction_axis1_ += pec_delta;
+                last_pec_correction_axis1_ = pec_servo_deg;
+                if (!std::isfinite(axis1_position_)) {
+                    MOUNT_LOG_ERROR("PEC correction produced non-finite position: "
+                             "axis1={}, pec={:.4f} arcsec",
+                             axis1_position_, pec_arcsec);
+                    state_ = MountStatus::State::ERROR;
+                    error_message_ = "Numerical error: NaN/Inf after PEC correction";
+                    return false;
+                }
+            } else {
+                last_pec_correction_axis1_ = 0.0;
+            }
+        }
         corrections_primed_ = true;
         return true;
     }
@@ -12484,6 +12514,7 @@ private:
     double last_tpoint_correction_axis2_{0.0};
     double last_refraction_correction_axis1_{0.0};
     double last_refraction_correction_axis2_{0.0};
+    double last_pec_correction_axis1_{0.0};
     bool corrections_primed_{false};   // true after the first correction cycle primes the deltas
     bool refraction_masked_{false};    // refraction masked off while below the horizon (hysteresis)
     // Cumulative time-varying astronomical correction (servo degrees) since the
@@ -12492,6 +12523,10 @@ private:
     // (§4.1 loop closure) instead of remaining diagnostic-only.
     double accumulated_correction_axis1_{0.0};
     double accumulated_correction_axis2_{0.0};
+
+    // Internal PEC correction provider: telescope axis1 position [deg] → arcsec
+    // correction to apply. Installed by main.cpp; null when unused.
+    std::function<double(double)> pec_correction_provider_;
 
     // Soft-limit deceleration-zone rate factor smoothing state.
     double smoothed_rate_factor_{1.0};
@@ -13337,6 +13372,10 @@ bool MountController::slewToHorizontal(double altitude, double azimuth) {
 bool MountController::syncToEquatorial(double ra, double dec) {
     pimpl->noteCommandReason("Sync command (equatorial)");
     return pimpl->syncToEquatorial(ra, dec);
+}
+
+void MountController::setPecCorrectionProvider(std::function<double(double)> provider) {
+    pimpl->setPecCorrectionProvider(std::move(provider));
 }
 
 bool MountController::startTracking(double ra, double dec, config::TrackingMode mode,

@@ -577,6 +577,15 @@ int main(int argc, char* argv[]) {
                 pec_service_impl->setPositionSource([mc = mount_controller.get()]() {
                     return mc ? mc->getStatus().telescope_axis1_position : 0.0;
                 });
+                // Bridge the trained internal PEC model into the mount tracking
+                // loop: the controller passes its own axis1 telescope position
+                // (no callback into getStatus, avoiding lock re-entry), and PEC
+                // returns the correction to apply. Disabled until "apply_correction"
+                // is enabled in config/pec/pec_config.json or via the Web UI.
+                mount_controller->setPecCorrectionProvider(
+                    [pec = pec_service_impl.get()](double telescope_axis_deg) {
+                        return pec ? pec->getCorrectionForAxisPosition(telescope_axis_deg) : 0.0;
+                    });
                 logger->info("PEC subsystem hosted in-process (served on unified gRPC port)");
             } catch (const std::exception& e) {
                 logger->warn("Failed to initialise in-process PEC service: {}", e.what());

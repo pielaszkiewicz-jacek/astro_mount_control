@@ -35,6 +35,7 @@ PecServiceImpl::PecServiceImpl(const std::string& config_path)
             nlohmann::json cfg;
             f >> cfg;
             enabled_ = cfg.value("enabled", false);
+            apply_correction_ = cfg.value("apply_correction", false);
             default_worm_cycle_s_ = cfg.value("worm_cycle_seconds", default_worm_cycle_s_);
             default_num_harmonics_ = cfg.value("num_harmonics", default_num_harmonics_);
             default_sample_rate_hz_ = cfg.value("sample_rate_hz", default_sample_rate_hz_);
@@ -89,6 +90,7 @@ bool PecServiceImpl::applyConfigJson(const std::string& json_text,
 
     std::lock_guard<std::mutex> lock(mutex_);
     enabled_ = cfg.value("enabled", enabled_);
+    apply_correction_ = cfg.value("apply_correction", apply_correction_);
     default_worm_cycle_s_ = cfg.value("worm_cycle_seconds", default_worm_cycle_s_);
     default_num_harmonics_ = cfg.value("num_harmonics", default_num_harmonics_);
     default_sample_rate_hz_ = cfg.value("sample_rate_hz", default_sample_rate_hz_);
@@ -188,6 +190,35 @@ grpc::Status PecServiceImpl::SetPECEnabled(
     pec_->setEnabled(enabled_);
     saveToJson();
     return grpc::Status::OK;
+}
+
+grpc::Status PecServiceImpl::SetPECCorrectionEnabled(
+    grpc::ServerContext*, const astro_mount::PECEnableRequest* req, google::protobuf::Empty*) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!pec_) {
+        return grpc::Status(grpc::StatusCode::UNAVAILABLE, "PEC not initialised");
+    }
+    apply_correction_ = req->enabled();
+    saveToJson();
+    return grpc::Status::OK;
+}
+
+double PecServiceImpl::getCorrectionForAxisPosition(double telescope_axis_deg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!pec_ || !apply_correction_) return 0.0;
+    const PECData data = pec_->getData();
+    if (!data.trained) return 0.0;
+
+    const double worm_tel_deg = data.worm_cycle_seconds * 15.041067 / 3600.0;
+    if (!std::isfinite(telescope_axis_deg) ||
+        !std::isfinite(worm_tel_deg) || worm_tel_deg <= 0.0) {
+        return 0.0;
+    }
+    double phase = std::fmod(telescope_axis_deg, worm_tel_deg) / worm_tel_deg * 360.0;
+    if (phase < 0.0) phase += 360.0;
+    // getCorrection() reconstructs the measured ERROR curve; the correction to
+    // APPLY is its negative.
+    return -pec_->getCorrection(phase);
 }
 
 grpc::Status PecServiceImpl::SavePECData(
@@ -357,6 +388,7 @@ void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
     status->set_total_cycles(total_cycles_);
     status->set_progress_percent(pec_->getTrainingProgress());
     status->set_current_error_arcsec(current_error_arcsec_);
+    status->set_apply_correction(apply_correction_);
 }
 
 bool PecServiceImpl::saveToJson() const {
@@ -365,6 +397,7 @@ bool PecServiceImpl::saveToJson() const {
 
     nlohmann::json j;
     j["enabled"] = enabled_;
+    j["apply_correction"] = apply_correction_;
     j["worm_cycle_seconds"] = data.worm_cycle_seconds;
     j["sample_rate_hz"] = data.sample_rate_hz;
     j["peak_error_arcsec"] = data.peak_error_arcsec;
@@ -400,6 +433,7 @@ bool PecServiceImpl::loadFromJson() {
     pec_->setData(data);
 
     enabled_ = j.value("enabled", false);
+    apply_correction_ = j.value("apply_correction", false);
     pec_->setEnabled(enabled_);
     return true;
 }

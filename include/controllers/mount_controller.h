@@ -671,6 +671,13 @@ public:
     void applyGuiderCorrection(double ra_correction, double dec_correction);
 
     /**
+     * @brief Install the internal PEC correction provider.
+     * @param provider Returns the PEC correction to apply [arcsec] for a given
+     *                 RA/HA axis TELESCOPE position [degrees]. May be null.
+     */
+    void setPecCorrectionProvider(std::function<double(double)> provider);
+
+    /**
      * @brief Determine pole position using drift method
      * @param duration_hours Duration of drift measurement in hours
      * @return Pole position (latitude, longitude, accuracy)
