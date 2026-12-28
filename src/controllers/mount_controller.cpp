@@ -341,6 +341,14 @@ constexpr double kWindingWarningIntervalSeconds = 900.0;
 /// this multiple of the configured max tracking rate.
 constexpr double kCatchupVelocityFactor = 200.0;
 
+/// Cable-wrap equivalent selection (preferLowWindingEquivalent): when the
+/// shortest path to the target is this small (telescope degrees), the mount is
+/// already essentially at the target (e.g. a re-issued Goto to fine-centre the
+/// current object).  A whole-turn equivalent chosen only to reduce the winding
+/// would then be a surprising full 360° rotation with no pointing benefit, so
+/// the shortest-path equivalent is kept instead.
+constexpr double kNearTargetKeepShortestPathDeg = 1.0;
+
 /// Exact-stop corrective velocity [deg/s]: the peak velocity of a triangular
 /// profile with equal accel/decel so the drive decelerates to a full stop
 /// exactly at 'residual_deg'.  Commanding more than this (e.g. residual*2)
@@ -456,6 +464,11 @@ inline double preferLowWindingEquivalent(double target, double current,
     if (d > full_turn / 2.0) d -= full_turn;
     else if (d < -full_turn / 2.0) d += full_turn;
     const double nearest = current + d;
+    // The mount is already essentially at the target (a re-issued Goto to
+    // precisely reach the current object).  Keep the shortest-path equivalent:
+    // searching for a lower-winding whole-turn equivalent here would command a
+    // full 360° rotation purely to rewind the cable, with no pointing gain.
+    if (std::abs(d) <= kNearTargetKeepShortestPathDeg) return nearest;
     if (std::abs(nearest) <= max_winding) return nearest;
     if (nearest < min_v || nearest > max_v) return nearest;   // handled as out-of-limit
 
