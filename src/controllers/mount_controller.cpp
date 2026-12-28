@@ -6941,20 +6941,24 @@ public:
             // update axis1_position_/axis2_position_ so getStatus() returns
             // the correct drive position for UI display and status queries.
             if (!tracking_active_) {
-                // MF7025V2 (absolute multi-turn 0x92 read) and SIMULATED HALs
-                // report the TRUE physical position, and 0.0 is a valid position
-                // rather than "unknown".  The old guard below treated zero as
-                // "incremental encoder not yet moved" and therefore kept the
-                // park-position initialisation (e.g. Dec=90°) forever, so the
-                // controller reported Dec=90° while the physical axis actually
-                // sat at 0° — the "position far from current" symptom.
+                // Adopt the physical drive position into the internal working
+                // position ONLY when the drive frame is trusted.  Before Home a
+                // CANopen drive with incremental-encoder treatment still reports
+                // its persisted absolute multi-turn counter (thousands of turns);
+                // the old `|| std::abs(axisN_position_) < 0.001` fallback leaked
+                // that raw counter into axis1_position_ whenever the internal
+                // position happened to be ~0 (the pre-Home park/zero init), and
+                // getStatus() then reported the winding as e.g. "10842.6°" until
+                // a fresh Home re-anchored the frame.  drivePositionIsTrusted()
+                // is already true for the authoritative HALs (MF7025V2, SIMULATED)
+                // and after Home, so dropping the fallback loses nothing.
                 // Apply home_offset so axis1/2_position_ stays in the
                 // offset-adjusted (homed) reference frame.  Without this,
                 // getStatus()'s fallback would override the home reference
                 // when raw_servo_axis* is near zero (e.g. after Home(0,0)).
-                if (drivePositionIsTrusted() || std::abs(axis1_position_) < 0.001)
+                if (drivePositionIsTrusted())
                     axis1_position_ = pos0 + home_offset_axis1_;
-                if (drivePositionIsTrusted() || std::abs(axis2_position_) < 0.001)
+                if (drivePositionIsTrusted())
                     axis2_position_ = pos1 + home_offset_axis2_;
             }
             // Store actual motor velocities in dedicated fields.
