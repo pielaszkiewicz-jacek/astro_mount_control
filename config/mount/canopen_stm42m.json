@@ -422,7 +422,7 @@
         "max_winding_axis1_degrees": 270.0,
         "max_winding_axis2_degrees": 180.0,
         "meridian_flip_delay_minutes": 5.0,
-        "meridian_flip_enabled": true,
+        "meridian_flip_enabled": false,
         "meridian_flip_meridian_trigger_enabled": true,
         "meridian_flip_dec_mode": "unchanged",
         "meridian_flip_hysteresis_degrees": 0.5,
