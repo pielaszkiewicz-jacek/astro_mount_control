@@ -44,7 +44,10 @@ const SETTLE_DELAY_MS = 2500;            // let the mount settle after slewing
 // can be taken while the axis is still moving, producing an inconsistent
 // measurement (mount axes recorded before the star was actually centered).
 const SETTLE_POLL_INTERVAL_MS = 250;
-const SETTLE_TIMEOUT_MS = 10000;
+// A precise operator GOTO (issued from INDI to re-center the star) plus the
+// settle time can exceed the original 10 s window, which then recorded the
+// measurement while the axis was still moving.
+const SETTLE_TIMEOUT_MS = 30000;
 const SETTLED_RATE_DEG_PER_SEC = 0.05;
 // The orchestration RPCs (slew/track/stop/calibrate) can block on CANopen SDO
 // reads that occasionally exceed the default 5 s proxy deadline when the bus is
@@ -98,6 +101,9 @@ function readMountState() {
 async function waitForMountSettled(s) {
   const deadline = Date.now() + SETTLE_TIMEOUT_MS;
   let state = await readMountState();
+  let prevRate1 = null;
+  let prevRate2 = null;
+  let stablePolls = 0;
 
   while (Date.now() < deadline) {
     if (s.cancelled) throw new Error('Cancelled');
@@ -106,15 +112,38 @@ async function waitForMountSettled(s) {
     if (status === 'ERROR') {
       throw new Error(`Mount entered ERROR state while centering ${s.currentTarget.name}`);
     }
-    if (status === 'TRACKING' || status === 'PARKED') {
+    if (status === 'PARKED') {
       return state;
     }
 
     const rate1 = Math.abs(Number(state.actual_rate_axis1) || 0);
     const rate2 = Math.abs(Number(state.actual_rate_axis2) || 0);
-    if (status !== 'SLEWING' && status !== 'UNKNOWN' &&
-        rate1 <= SETTLED_RATE_DEG_PER_SEC && rate2 <= SETTLED_RATE_DEG_PER_SEC) {
-      return state;
+
+    if (status !== 'SLEWING' && status !== 'UNKNOWN') {
+      if (status === 'TRACKING') {
+        // Tracking keeps the axes moving at the sidereal rate, so the rates
+        // never drop to ~0.  Treat the mount as settled once the actual rates
+        // have been stable across consecutive polls — an operator correction
+        // made via INDI/GOTO raises them and they fall back to the tracking
+        // rate when the correction finishes.
+        if (prevRate1 !== null && prevRate2 !== null &&
+            Math.abs(rate1 - prevRate1) <= SETTLED_RATE_DEG_PER_SEC &&
+            Math.abs(rate2 - prevRate2) <= SETTLED_RATE_DEG_PER_SEC) {
+          stablePolls += 1;
+          if (stablePolls >= 2) return state;
+        } else {
+          stablePolls = 0;
+        }
+        prevRate1 = rate1;
+        prevRate2 = rate2;
+      } else if (rate1 <= SETTLED_RATE_DEG_PER_SEC && rate2 <= SETTLED_RATE_DEG_PER_SEC) {
+        return state;
+      }
+    } else {
+      // SLEWING / UNKNOWN: reset the stability window and keep polling.
+      prevRate1 = null;
+      prevRate2 = null;
+      stablePolls = 0;
     }
 
     await sleep(SETTLE_POLL_INTERVAL_MS);
@@ -170,8 +199,22 @@ async function waitForSlewComplete(s) {
       throw new Error(`Mount entered ERROR state while slewing to ${s.currentTarget.name}`);
     }
     if (status !== 'SLEWING' && status !== 'UNKNOWN' && status !== '') {
-      // Give the mechanics a moment to settle before the operator confirms.
+      // Give the mechanics a moment to settle, then re-verify the state before
+      // proceeding.  An operator correction issued from INDI right after the
+      // orchestrated slew can briefly re-enter SLEWING; recording a measurement
+      // during that correction produced an inconsistent position and a
+      // calibration failure.
       await sleep(SETTLE_DELAY_MS);
+      let confirmStatus = '';
+      try {
+        confirmStatus = String((await readMountState()).status || '');
+      } catch (err) {
+        confirmStatus = '';
+      }
+      if (confirmStatus === 'SLEWING') continue;
+      if (confirmStatus === 'ERROR') {
+        throw new Error(`Mount entered ERROR state while slewing to ${s.currentTarget.name}`);
+      }
       return;
     }
     await sleep(SLEW_POLL_INTERVAL_MS);
