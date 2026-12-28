@@ -318,14 +318,18 @@ const PECComponent = (() => {
     const toggleEl = document.getElementById('pec-toggle');
     if (!toggleEl) return;
     const enabled = !!toggleEl.checked;
-    setMessage(enabled ? 'Enabling PEC...' : 'Disabling PEC...', false);
+    // The checkbox is labelled "Enable PEC Correction": it must toggle the
+    // apply_correction flag (SetPECCorrectionEnabled), which is what actually
+    // gates the correction in the tracking loop — not the model 'enabled' flag
+    // (SetPECEnabled), which stays on from the config.
+    setMessage(enabled ? 'Enabling PEC correction...' : 'Disabling PEC correction...', false);
     try {
-      await Api.post('/api/pec/enable', { enabled }, { timeout: 10000 });
+      await Api.post('/api/pec/correction', { enabled }, { timeout: 10000 });
       await refreshStatus({ keepMessage: true });
-      setMessage(enabled ? 'PEC enabled.' : 'PEC disabled.', false);
+      setMessage(enabled ? 'PEC correction enabled.' : 'PEC correction disabled.', false);
     } catch (err) {
       toggleEl.checked = !enabled;
-      setMessage(`Failed to ${enabled ? 'enable' : 'disable'} PEC: ${err.message}`, true);
+      setMessage(`Failed to ${enabled ? 'enable' : 'disable'} PEC correction: ${err.message}`, true);
       App.showServiceUnavailable('panel-pec', 'PEC service');
     }
   }
@@ -472,6 +476,14 @@ const PECComponent = (() => {
     const total = Number(data.total_cycles) || 0;
     const pct = Number(data.progress_percent) || 0;
     setContinuousProgress(measuring || pct > 0 ? pct : 0);
+    // Feed the live "Training error" chart from the continuous measurement
+    // samples (the poll returns the latest current_error_arcsec value).
+    if (measuring && typeof data.current_error_arcsec === 'number' &&
+        Number.isFinite(data.current_error_arcsec)) {
+      _trainSamples.push(data.current_error_arcsec);
+      if (_trainSamples.length > 1000) _trainSamples.shift();
+      updateTrainChart();
+    }
     const contMsg = document.getElementById('pec-cont-message');
     if (contMsg && !options.keepMessage) {
       if (measuring) {
@@ -499,6 +511,9 @@ const PECComponent = (() => {
       setContinuousMessage('Invalid measurement parameters.', true);
       return;
     }
+    // Reset the live error chart for the new continuous measurement run.
+    _trainSamples = [];
+    updateTrainChart();
     setContinuousMessage('Starting continuous PEC measurement...', false);
     setContinuousProgress(0);
     try {
@@ -563,7 +578,7 @@ const PECComponent = (() => {
       document.getElementById('pec-harmonics').textContent = data.num_harmonics || '--';
       document.getElementById('pec-phase').textContent = (data.current_phase_deg || 0).toFixed(1) + '°';
       const toggle = document.getElementById('pec-toggle');
-      if (toggle) toggle.checked = !!data.enabled;
+      if (toggle) toggle.checked = !!data.apply_correction;
       // Continuous measurement state (progress polled by the global poll).
       renderContinuousState(data, options);
       // Draw the spectrum / residual-PE charts from the status payload.
