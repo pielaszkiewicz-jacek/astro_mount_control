@@ -69,6 +69,24 @@ const PECComponent = (() => {
           <div id="pec-message" style="margin-top:6px; font-size:0.85rem; min-height:1.2em; color:var(--color-text-secondary);"></div>
         </div>
 
+        <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Continuous Measurement</h3>
+        <div class="control-form">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="pec-sample-rate" class="form-label">Sample Rate (Hz)</label>
+              <input type="number" id="pec-sample-rate" class="form-input" value="10" min="1" max="1000">
+            </div>
+          </div>
+          <div class="form-row" style="gap:8px;">
+            <button id="pec-cont-start-btn" class="btn btn-primary" onclick="PECComponent.startContinuous()">▶ Start Continuous</button>
+            <button id="pec-cont-stop-btn" class="btn btn-danger" onclick="PECComponent.stopContinuous()">⏹ Stop Continuous</button>
+          </div>
+          <div class="progress-bar" style="margin-top:8px;">
+            <div id="pec-cont-progress" style="width:0%; height:100%; background:var(--color-primary); border-radius:4px; transition:width 0.3s ease;"></div>
+          </div>
+          <div id="pec-cont-message" style="margin-top:6px; font-size:0.85rem; min-height:1.2em; color:var(--color-text-secondary);">Idle — start continuous measurement.</div>
+        </div>
+
         <h3 style="margin:16px 0 8px; font-size:0.9rem; color:var(--color-text-secondary);">Data Management</h3>
         <div class="action-grid" style="grid-template-columns:1fr 1fr;">
           <button id="pec-save-btn" class="btn btn-secondary" onclick="PECComponent.save()">💾 Save PEC Data</button>
@@ -434,6 +452,83 @@ const PECComponent = (() => {
     }
   }
 
+  function setContinuousMessage(text, isError) {
+    const el = document.getElementById('pec-cont-message');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = isError ? 'var(--color-danger, #ef5350)' : 'var(--color-text-secondary)';
+  }
+
+  function setContinuousProgress(percent) {
+    const el = document.getElementById('pec-cont-progress');
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+    el.style.width = clamped + '%';
+  }
+
+  function renderContinuousState(data, options) {
+    const measuring = !!data.continuous_measuring;
+    const cycles = Number(data.measured_cycles) || 0;
+    const total = Number(data.total_cycles) || 0;
+    const pct = Number(data.progress_percent) || 0;
+    setContinuousProgress(measuring || pct > 0 ? pct : 0);
+    const contMsg = document.getElementById('pec-cont-message');
+    if (contMsg && !options.keepMessage) {
+      if (measuring) {
+        contMsg.textContent = `Measuring: ${cycles}/${total} cycles (${pct.toFixed(0)}%)`;
+        contMsg.style.color = 'var(--color-text-secondary)';
+      } else if (pct >= 100) {
+        contMsg.textContent = 'Idle — measurement complete.';
+        contMsg.style.color = 'var(--color-text-secondary)';
+      } else {
+        contMsg.textContent = 'Idle — start continuous measurement.';
+        contMsg.style.color = 'var(--color-text-secondary)';
+      }
+    }
+  }
+
+  async function startContinuous() {
+    const worm = parseFloat(document.getElementById('pec-worm-cycle').value);
+    const harm = parseInt(document.getElementById('pec-harmonics-count').value, 10);
+    const dur = parseInt(document.getElementById('pec-duration').value, 10);
+    const rate = parseFloat(document.getElementById('pec-sample-rate').value);
+    if (!Number.isFinite(worm) || worm <= 0 ||
+        !Number.isFinite(harm) || harm <= 0 ||
+        !Number.isFinite(dur) || dur <= 0 ||
+        !Number.isFinite(rate) || rate <= 0) {
+      setContinuousMessage('Invalid measurement parameters.', true);
+      return;
+    }
+    setContinuousMessage('Starting continuous PEC measurement...', false);
+    setContinuousProgress(0);
+    try {
+      await Api.post('/api/pec/continuous/start', {
+        worm_cycle_seconds: worm,
+        num_harmonics: harm,
+        sample_rate_hz: rate,
+        duration_cycles: dur,
+      }, { timeout: 10000 });
+      setContinuousMessage('Continuous measurement running.', false);
+      await refreshStatus({ keepMessage: true });
+    } catch (err) {
+      setContinuousMessage(`Failed to start continuous PEC: ${err.message}`, true);
+      App.showServiceUnavailable('panel-pec', 'PEC service');
+    }
+  }
+
+  async function stopContinuous() {
+    setContinuousMessage('Stopping continuous PEC measurement...', false);
+    try {
+      await Api.post('/api/pec/continuous/stop', {}, { timeout: 10000 });
+      setContinuousProgress(100);
+      setContinuousMessage('Continuous measurement stopped — model computed.', false);
+      await refreshStatus({ keepMessage: true });
+    } catch (err) {
+      setContinuousMessage(`Failed to stop continuous PEC: ${err.message}`, true);
+      App.showServiceUnavailable('panel-pec', 'PEC service');
+    }
+  }
+
   async function save() {
     setMessage('Saving PEC data...', false);
     try {
@@ -469,6 +564,8 @@ const PECComponent = (() => {
       document.getElementById('pec-phase').textContent = (data.current_phase_deg || 0).toFixed(1) + '°';
       const toggle = document.getElementById('pec-toggle');
       if (toggle) toggle.checked = !!data.enabled;
+      // Continuous measurement state (progress polled by the global poll).
+      renderContinuousState(data, options);
       // Draw the spectrum / residual-PE charts from the status payload.
       updatePECCharts(data);
     } catch (err) {
@@ -479,5 +576,5 @@ const PECComponent = (() => {
     }
   }
 
-  return { render, toggle, startTraining, stopTraining, save, load, refreshStatus };
+  return { render, toggle, startTraining, stopTraining, startContinuous, stopContinuous, save, load, refreshStatus };
 })();
