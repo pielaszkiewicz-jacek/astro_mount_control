@@ -260,6 +260,16 @@ grpc::Status PecServiceImpl::StartContinuousMeasurement(
     if (!pec_) {
         return grpc::Status(grpc::StatusCode::UNAVAILABLE, "PEC not initialised");
     }
+    // Reap a previously FINISHED measurement thread before starting a new one.
+    // Assigning a fresh std::thread to a still-joinable member would call
+    // std::terminate and crash the controller after the first session completed
+    // naturally (without an explicit Stop).  Only join when the session is not
+    // running — runContinuousMeasurement() clears continuous_measuring_ under
+    // this same mutex on its way out, so a joinable thread with the flag false
+    // has already finished and join() returns immediately.
+    if (!continuous_measuring_.load() && continuous_thread_.joinable()) {
+        continuous_thread_.join();
+    }
     if (continuous_measuring_.load()) {
         return grpc::Status(grpc::StatusCode::ALREADY_EXISTS,
                             "Continuous PEC measurement already running");
@@ -295,6 +305,9 @@ grpc::Status PecServiceImpl::StopContinuousMeasurement(
     if (continuous_thread_.joinable()) {
         continuous_thread_.join();
     }
+    // Guarantee the flag is cleared even if the worker thread never reached its
+    // final block (e.g. it was already finished and its teardown raced Stop).
+    continuous_measuring_ = false;
     return grpc::Status::OK;
 }
 

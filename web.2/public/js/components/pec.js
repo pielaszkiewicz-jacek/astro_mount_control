@@ -147,6 +147,7 @@ const PECComponent = (() => {
   //   pec-harmonics-canvas  extracted harmonic amplitudes (bar chart, from status)
   let _trainSamples = [];   // live samples collected while the stream is open
   let _statusData = null;   // last /api/pec/status payload
+  let _continuousMeasuring = false;  // continuous session running (drives button state)
 
   function chartPalette() {
     const night = document.body.classList.contains('red-theme');
@@ -472,6 +473,13 @@ const PECComponent = (() => {
 
   function renderContinuousState(data, options) {
     const measuring = !!data.continuous_measuring;
+    _continuousMeasuring = measuring;
+    // Disable Start while a session is running (and vice versa) so the UI
+    // cannot trigger the backend ALREADY_EXISTS error.
+    const startBtn = document.getElementById('pec-cont-start-btn');
+    const stopBtn = document.getElementById('pec-cont-stop-btn');
+    if (startBtn) startBtn.disabled = measuring;
+    if (stopBtn) stopBtn.disabled = !measuring;
     const cycles = Number(data.measured_cycles) || 0;
     const total = Number(data.total_cycles) || 0;
     const pct = Number(data.progress_percent) || 0;
@@ -500,6 +508,10 @@ const PECComponent = (() => {
   }
 
   async function startContinuous() {
+    if (_continuousMeasuring) {
+      setContinuousMessage('Continuous measurement is already running.', false);
+      return;
+    }
     const worm = parseFloat(document.getElementById('pec-worm-cycle').value);
     const harm = parseInt(document.getElementById('pec-harmonics-count').value, 10);
     const dur = parseInt(document.getElementById('pec-duration').value, 10);
