@@ -172,11 +172,25 @@ grpc::Status PecServiceImpl::StopTraining(
 
 grpc::Status PecServiceImpl::GetPECStatus(
     grpc::ServerContext*, const google::protobuf::Empty*, astro_mount::PECStatus* response) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!pec_) {
-        return grpc::Status(grpc::StatusCode::UNAVAILABLE, "PEC not initialised");
+    // Snapshot the position source under the lock, then invoke it OUTSIDE the
+    // lock.  The source calls MountController::getStatus() (which acquires the
+    // controller's state_mutex_), while the tracking loop holds state_mutex_
+    // while calling getCorrectionForAxisPosition() (which acquires mutex_).
+    // Holding mutex_ here while calling getStatus() is an ABBA deadlock that
+    // wedged the controller with ~144 stuck gRPC worker threads.
+    std::function<double()> pos_src;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!pec_) {
+            return grpc::Status(grpc::StatusCode::UNAVAILABLE, "PEC not initialised");
+        }
+        pos_src = position_source_;
     }
-    populateStatus(response);
+    const double axis_deg = pos_src ? pos_src() : 0.0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        populateStatus(response, axis_deg);
+    }
     return grpc::Status::OK;
 }
 
@@ -363,7 +377,7 @@ double PecServiceImpl::readErrorSample(double elapsed_s, double worm_cycle_s) {
     return 8.0 * std::sin(phase) + 3.0 * std::sin(2.0 * phase);
 }
 
-void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
+void PecServiceImpl::populateStatus(astro_mount::PECStatus* status, double axis_deg) const {
     PECData data = pec_->getData();
     status->set_enabled(pec_->isEnabled());
     status->set_trained(data.trained);
@@ -374,16 +388,16 @@ void PecServiceImpl::populateStatus(astro_mount::PECStatus* status) const {
 
     // Worm phase derived from the live RA/HA axis position (index-synchronised)
     // instead of a free-running timer. One worm revolution advances the axis by
-    // worm_cycle_seconds · sidereal_rate telescope degrees.
+    // worm_cycle_seconds · sidereal_rate telescope degrees.  The axis position
+    // is passed in by the caller, which reads it WITHOUT holding mutex_ (see
+    // GetPECStatus) so the live getStatus() call cannot deadlock against the
+    // tracking loop's state_mutex_ → mutex_ ordering.
     double current_phase_deg = 0.0;
-    if (position_source_) {
-        const double axis_deg = position_source_();
-        const double worm_tel_deg = data.worm_cycle_seconds * 15.041067 / 3600.0;
-        if (std::isfinite(axis_deg) && std::isfinite(worm_tel_deg) && worm_tel_deg > 0.0) {
-            double phase = std::fmod(axis_deg, worm_tel_deg) / worm_tel_deg * 360.0;
-            if (phase < 0.0) phase += 360.0;
-            current_phase_deg = phase;
-        }
+    const double worm_tel_deg = data.worm_cycle_seconds * 15.041067 / 3600.0;
+    if (std::isfinite(axis_deg) && std::isfinite(worm_tel_deg) && worm_tel_deg > 0.0) {
+        double phase = std::fmod(axis_deg, worm_tel_deg) / worm_tel_deg * 360.0;
+        if (phase < 0.0) phase += 360.0;
+        current_phase_deg = phase;
     }
     status->set_correction_arcsec(data.trained ? std::abs(pec_->getCorrection(current_phase_deg)) : 0.0);
     status->set_current_phase_deg(current_phase_deg);

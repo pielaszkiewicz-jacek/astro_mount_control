@@ -85,7 +85,7 @@ public:
     bool applyConfigJson(const std::string& json, std::string& message);
 
 private:
-    void populateStatus(astro_mount::PECStatus* status) const;
+    void populateStatus(astro_mount::PECStatus* status, double axis_deg) const;
     bool saveToJson() const;
     bool loadFromJson();
     void runContinuousMeasurement(double worm_cycle_s, double sample_rate,
